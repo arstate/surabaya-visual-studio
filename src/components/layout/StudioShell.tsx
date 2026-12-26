@@ -288,8 +288,8 @@ export function StudioShell({
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#F2EFEA] p-2 sm:p-3 lg:h-dvh lg:overflow-hidden lg:p-4">
-      <div className="flex w-full gap-3 lg:h-full lg:gap-4">
+    <div className="min-h-screen w-full bg-[#F2EFEA] p-2 sm:p-3 lg:h-dvh lg:min-h-0 lg:overflow-hidden lg:p-4">
+      <div className="flex w-full gap-3 lg:h-full lg:min-h-0 lg:gap-4">
         <Sidebar
           active={active}
           profile={activeProfile}

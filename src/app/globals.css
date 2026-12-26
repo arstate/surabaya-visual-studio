@@ -14,6 +14,15 @@
     font-feature-settings: "tnum" on, "lnum" on;
   }
 
+  /* Prevent inner lg:overflow-y-auto scroller from inflating html.scrollHeight */
+  @media (min-width: 64rem) {
+    html,
+    body {
+      height: 100dvh;
+      overflow: hidden;
+    }
+  }
+
   * {
     box-sizing: border-box;
   }
