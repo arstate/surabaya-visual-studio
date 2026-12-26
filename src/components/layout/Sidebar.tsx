@@ -190,7 +190,7 @@ export function Sidebar({
 
   return (
     <>
-      <div className="hidden lg:block lg:sticky lg:top-4 lg:h-[calc(100vh-32px)]">{navContent}</div>
+      <div className="hidden lg:block lg:h-full lg:shrink-0">{navContent}</div>
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-[#141414]/50 backdrop-blur-xs" onClick={onCloseMobile} />

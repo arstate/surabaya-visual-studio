@@ -288,8 +288,8 @@ export function StudioShell({
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#F2EFEA] p-2 sm:p-3 lg:p-4">
-      <div className="flex w-full gap-3 lg:gap-4">
+    <div className="min-h-screen w-full bg-[#F2EFEA] p-2 sm:p-3 lg:h-dvh lg:overflow-hidden lg:p-4">
+      <div className="flex w-full gap-3 lg:h-full lg:gap-4">
         <Sidebar
           active={active}
           profile={activeProfile}
@@ -303,8 +303,8 @@ export function StudioShell({
         <main
           className={
             active === "chat"
-              ? "flex min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-[#141414] h-[calc(100dvh-16px)] sm:h-[calc(100dvh-24px)] lg:h-[calc(100dvh-32px)]"
-              : "flex min-w-0 flex-1 flex-col rounded-[24px] border border-[#EAE6E0] bg-white lg:h-[calc(100dvh-32px)] lg:overflow-hidden"
+              ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-[#141414] h-[calc(100dvh-16px)] sm:h-[calc(100dvh-24px)] lg:h-full"
+              : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white lg:h-full"
           }
         >
           {/* Top Header */}

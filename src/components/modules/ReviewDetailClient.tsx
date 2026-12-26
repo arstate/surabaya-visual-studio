@@ -449,8 +449,8 @@ export function ReviewDetailClient({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#F2EFEA] p-2 sm:p-3 lg:p-4">
-      <div className="flex w-full gap-3 lg:gap-4">
+    <div className="min-h-screen w-full bg-[#F2EFEA] p-2 sm:p-3 lg:h-dvh lg:overflow-hidden lg:p-4">
+      <div className="flex w-full gap-3 lg:h-full lg:gap-4">
         <Sidebar
           active="review"
           profile={activeProfile}
@@ -461,7 +461,7 @@ export function ReviewDetailClient({
           onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col rounded-[24px] border border-[#EAE6E0] bg-white lg:h-[calc(100dvh-32px)] lg:overflow-hidden">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white">
         {/* Top bar */}
         <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-t-[24px] border-b border-[#EAE6E0] bg-white/95 px-4 py-3.5 backdrop-blur-sm sm:px-6 sm:py-4">
           <div className="flex items-center gap-2.5 min-w-0 sm:gap-3">
