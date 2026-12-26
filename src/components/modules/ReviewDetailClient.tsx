@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Trash2,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -26,6 +27,7 @@ import { SettingsModal } from "@/components/ui/SettingsModal";
 import { StatusPill } from "@/components/ui/CopyButton";
 import { CustomDropdown } from "@/components/ui/CustomDropdown";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
+import { ProjectTeamModal, buildProjectTeamMembers } from "@/components/ui/ProjectTeamModal";
 import { ProfileLoginGate } from "@/components/auth/ProfileLoginGate";
 import { BoardPanel } from "@/components/modules/BoardPanel";
 import { BriefDocEditor } from "@/components/modules/BriefDocEditor";
@@ -75,6 +77,7 @@ export function ReviewDetailClient({
   const [allProfiles, setAllProfiles] = useState<PublicUserProfile[]>(initialProfiles);
   const [settings, setSettings] = useState<StudioSettings>(initialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [project, setProject] = useState<ReviewProject>(initialProject);
   const [slideIdx, setSlideIdx] = useState(0);
@@ -444,6 +447,8 @@ export function ReviewDetailClient({
     );
   }
 
+  const teamMembers = buildProjectTeamMembers(project, allProfiles);
+
   const handleSidebarSelect = (mod: StudioModule) => {
     router.push(mod === "beranda" ? "/" : `/?tab=${mod}`);
   };
@@ -502,6 +507,26 @@ export function ReviewDetailClient({
 
           <div className="flex flex-col items-end gap-1">
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTeamModalOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] py-1.5 pl-2 pr-3.5 text-xs font-semibold text-[#141414] transition-colors hover:border-[#141414]/30 hover:bg-white"
+              >
+                <span className="flex -space-x-1.5">
+                  {teamMembers.slice(0, 3).map((m) => (
+                    <ProfileAvatar
+                      key={m.id}
+                      name={m.name}
+                      src={m.avatarPath}
+                      size="xs"
+                      className="rounded-full ring-2 ring-white"
+                    />
+                  ))}
+                </span>
+                <Users className="h-3.5 w-3.5 text-[#5C5752]" />
+                <span>Tim ({teamMembers.length})</span>
+              </button>
+
               {isApproved ? (
                 videoAsset ? (
                   <a
@@ -1524,6 +1549,13 @@ export function ReviewDetailClient({
         aiOnline={initialAiStatus.online}
         aiModels={initialAiStatus.models}
         onSaved={setSettings}
+      />
+
+      <ProjectTeamModal
+        open={teamModalOpen}
+        onClose={() => setTeamModalOpen(false)}
+        project={project}
+        profiles={allProfiles}
       />
     </div>
   );

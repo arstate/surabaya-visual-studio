@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   Film,
+  FolderOpen,
   Image as ImageIcon,
   LayoutGrid,
   Layers,
@@ -17,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { AvatarStack, StatusPill } from "@/components/ui/CopyButton";
+import { ProjectFolderCard } from "@/components/ui/ProjectFolderCard";
 import { ReviewGlowCard } from "@/components/ui/ReviewGlowCard";
 import { PROJECT_KIND_META, inferProjectKind } from "@/lib/brief-doc";
 import { formatShortDateId } from "@/lib/format";
@@ -46,7 +48,7 @@ export function ReviewListView({
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"semua" | "menunggu" | "revisi" | "acc">("semua");
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [viewMode, setViewMode] = useState<"folder" | "grid" | "list">("folder");
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(initialCreateOpen);
 
@@ -230,6 +232,20 @@ export function ReviewListView({
             >
               <button
                 type="button"
+                onClick={() => setViewMode("folder")}
+                aria-pressed={viewMode === "folder"}
+                title="Tampilan folder"
+                className={`ai-btn-press inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold ${
+                  viewMode === "folder"
+                    ? "bg-[#141414] text-white"
+                    : "text-[#5C5752] hover:text-[#141414]"
+                }`}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Folder</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setViewMode("grid")}
                 aria-pressed={viewMode === "grid"}
                 title="Tampilan kartu"
@@ -264,6 +280,12 @@ export function ReviewListView({
           {filtered.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#EAE6E0] bg-[#F7F5F2] py-10 text-center text-xs text-[#5C5752]">
               Tidak ada proyek yang cocok dengan filter aktif.
+            </div>
+          ) : viewMode === "folder" ? (
+            <div className="grid grid-cols-1 gap-x-5 gap-y-6 pt-2 md:grid-cols-2 xl:grid-cols-3">
+              {filtered.map((proj) => (
+                <ProjectFolderCard key={proj.id} project={proj} />
+              ))}
             </div>
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
