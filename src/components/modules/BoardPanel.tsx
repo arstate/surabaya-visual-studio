@@ -100,6 +100,11 @@ export function BoardPanel({
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [composerOpen, setComposerOpen] = useState(() =>
+    mode === "moodboard"
+      ? (project.moodboard?.length ?? 0) === 0
+      : (project.storyboard?.length ?? 0) === 0,
+  );
 
   // Moodboard composer state
   const [mbKind, setMbKind] = useState<MoodboardItem["kind"]>("image");
@@ -257,6 +262,7 @@ export function BoardPanel({
       setMbTitle("");
       setMbUrl("");
       setMbNote("");
+      setComposerOpen(false);
       onFeedback("Item moodboard tersimpan ke database.");
     } catch (e) {
       onError(e instanceof Error ? e.message : "Gagal menambah item moodboard.");
@@ -314,6 +320,7 @@ export function BoardPanel({
       setSbOnScreen("");
       setSbVoiceover("");
       setSbFrameUrl("");
+      setComposerOpen(false);
       onFeedback("Scene storyboard tersimpan ke database.");
     } catch (e) {
       onError(e instanceof Error ? e.message : "Gagal menambah scene storyboard.");
@@ -382,21 +389,54 @@ export function BoardPanel({
   if (mode === "moodboard") {
     return (
       <div className="mt-5 space-y-5" onPaste={(e) => void handlePaste(e)}>
-        <div className="card-warm p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="card-warm p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div>
               <h2 className="text-sm font-bold text-[#141414]">
                 Moodboard Proyek ({moodboard.length})
               </h2>
               <p className="mt-0.5 text-xs text-[#5C5752]">
-                Tekan <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> langsung di area ini untuk tempel gambar dari internet atau tangkapan layar.
+                Tekan <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> untuk tempel gambar langsung.
               </p>
             </div>
-            <CopyButton text={waSummary} label="Salin Ringkasan WA" variant="dark" />
+            <div className="flex flex-wrap items-center gap-2">
+              {!isLocked ? (
+                <>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
+                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                    <span>Unggah PDF</span>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      disabled={busy}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void uploadBoardFile(f, { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined });
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setComposerOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      composerOpen
+                        ? "border border-[#EAE6E0] bg-[#F7F5F2] text-[#141414]"
+                        : "bg-[#BE2930] text-white hover:bg-[#8E1E24]"
+                    }`}
+                  >
+                    <Plus className={`h-3.5 w-3.5 transition-transform ${composerOpen ? "rotate-45" : ""}`} />
+                    <span>{composerOpen ? "Tutup Form" : "Tambah Item"}</span>
+                  </button>
+                </>
+              ) : null}
+              <CopyButton text={waSummary} label="Salin Ringkasan WA" variant="dark" />
+            </div>
           </div>
 
-          {!isLocked ? (
-            <div className="mt-4 space-y-4 border-t border-[#EAE6E0] pt-4">
+          {!isLocked && composerOpen ? (
+            <div className="mt-4 space-y-3 border-t border-[#EAE6E0] pt-4">
               {/* Paste / Drag-Drop zone */}
               <div
                 onDragOver={(e) => {
@@ -415,53 +455,33 @@ export function BoardPanel({
                   );
                   if (f) void uploadBoardFile(f, { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined });
                 }}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed p-4 transition-colors ${
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-3.5 py-2.5 transition-colors ${
                   dragOver
                     ? "border-[#BE2930] bg-[#FCECEC]/70"
                     : "border-[#C9C2B8] bg-[#F7F5F2]"
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-[#EAE6E0] text-[#BE2930]">
-                    <ClipboardPaste className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#141414]">Tempel Gambar (Ctrl+V), Tarik File, atau Unggah PDF</p>
-                    <p className="text-[11px] text-[#5C5752]">PNG/JPG/WebP/GIF (maks 10 MB) atau PDF moodboard (maks 25 MB). Bisa digabung dengan item manual di bawah.</p>
-                  </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ClipboardPaste className="h-4 w-4 shrink-0 text-[#BE2930]" />
+                  <p className="text-[11px] text-[#5C5752]">
+                    Tarik file ke sini atau tempel gambar (PNG/JPG/WebP maks 10 MB · PDF maks 25 MB).
+                  </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
-                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                    <span>Unggah PDF</span>
-                    <input
-                      type="file"
-                      accept="application/pdf,.pdf"
-                      disabled={busy}
-                      className="sr-only"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void uploadBoardFile(f, { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined });
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#141414] px-3.5 py-2 text-[11px] font-semibold text-white hover:bg-[#333333]">
-                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                    <span>Pilih Gambar</span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      disabled={busy}
-                      className="sr-only"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void uploadBoardFile(f, { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined });
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                </div>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#141414] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#333333]">
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  <span>Pilih Gambar</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={busy}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void uploadBoardFile(f, { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined });
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
               </div>
 
               {/* Manual item form */}
@@ -562,11 +582,7 @@ export function BoardPanel({
                 </div>
               </form>
             </div>
-          ) : (
-            <p className="mt-3 rounded-xl border border-[#F6BA42]/60 bg-[#FEF6E4] px-3.5 py-2 text-xs font-medium text-[#8B420F]">
-              Proyek sudah di-ACC sehingga moodboard terkunci (hanya baca).
-            </p>
-          )}
+          ) : null}
         </div>
 
         {/* Moodboard grid */}
@@ -723,8 +739,8 @@ export function BoardPanel({
   // Storyboard mode
   return (
     <div className="mt-5 space-y-5" onPaste={(e) => void handlePaste(e)}>
-      <div className="card-warm p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="card-warm p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div>
             <h2 className="text-sm font-bold text-[#141414]">
               Storyboard ({storyboard.filter((s) => s.kind !== "pdf").length} scene
@@ -734,14 +750,15 @@ export function BoardPanel({
               {" · "}Total {formatDurationTotal(storyboard)})
             </h2>
             <p className="mt-0.5 text-xs text-[#5C5752]">
-              Susun urutan adegan, durasi, teks layar, dan VO. Tekan <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> pada scene atau form untuk tempel gambar frame langsung.
+              Susun urutan adegan, durasi, teks layar, dan VO. Tekan <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 font-mono text-[10px]">Ctrl+V</kbd> pada scene untuk tempel frame.
             </p>
           </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {!isLocked ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {!isLocked ? (
+              <>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                  <span>Unggah PDF Storyboard</span>
+                  <span>Unggah PDF</span>
                   <input
                     type="file"
                     accept="application/pdf,.pdf"
@@ -754,17 +771,30 @@ export function BoardPanel({
                     }}
                   />
                 </label>
-              ) : null}
-              <CopyButton text={waSummary} label="Salin Ringkasan WA" variant="dark" />
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    composerOpen
+                      ? "border border-[#EAE6E0] bg-[#F7F5F2] text-[#141414]"
+                      : "bg-[#BE2930] text-white hover:bg-[#8E1E24]"
+                  }`}
+                >
+                  <Plus className={`h-3.5 w-3.5 transition-transform ${composerOpen ? "rotate-45" : ""}`} />
+                  <span>{composerOpen ? "Tutup Form" : "Tambah Scene"}</span>
+                </button>
+              </>
+            ) : null}
+            <CopyButton text={waSummary} label="Salin Ringkasan WA" variant="dark" />
+          </div>
         </div>
 
-        {!isLocked ? (
+        {!isLocked && composerOpen ? (
           <form
             onSubmit={handleAddScene}
-            className="mt-4 space-y-3 border-t border-[#EAE6E0] pt-4"
+            className="mt-4 space-y-2.5 border-t border-[#EAE6E0] pt-4"
           >
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_120px]">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_104px]">
               <input
                 required
                 value={sbTitle}
@@ -795,7 +825,7 @@ export function BoardPanel({
               className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
             />
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 value={sbOnScreen}
                 onChange={(e) => setSbOnScreen(e.target.value)}
@@ -828,11 +858,7 @@ export function BoardPanel({
               </button>
             </div>
           </form>
-        ) : (
-          <p className="mt-3 rounded-xl border border-[#F6BA42]/60 bg-[#FEF6E4] px-3.5 py-2 text-xs font-medium text-[#8B420F]">
-            Proyek sudah di-ACC sehingga storyboard terkunci (hanya baca).
-          </p>
-        )}
+        ) : null}
       </div>
 
       {storyboard.length === 0 ? (
