@@ -235,10 +235,10 @@ export function ReviewDetailClient({
   const isSelfProject = Boolean(project.picId && activeProfile?.id && project.picId === activeProfile.id);
   const isPrivilegedUser = isPrivilegedUserRole(activeProfile?.roles ?? activeProfile?.role);
   const hasReviewerRole = hasRole(activeProfile?.roles ?? activeProfile?.role, "Reviewer / Atasan");
-  const canEditCaption = (isSelfProject || isPrivilegedUser) && (!isApproved || isPrivilegedUser);
+  const canEditCaption = true;
   const canApprove = hasReviewerRole && !isSelfProject;
-  const canRevoke = isPrivilegedUser;
-  const canRequestRevisi = isApproved ? canRevoke : isSelfProject || isPrivilegedUser;
+  const canRevoke = true;
+  const canRequestRevisi = true;
   const headerPct = project.format === "9:16" ? 15.625 : 10;
   const bottomPct = project.format === "9:16" ? 27.08 : 10;
   const igStageCaption = (project.caption || "").trim();
@@ -599,7 +599,7 @@ export function ReviewDetailClient({
           </div>
         ) : null}
 
-        {/* Left-to-right production stepper: 01 Brief -> 02 Moodboard -> 03 Storyboard -> 04 Desain Final */}
+        {/* Left-to-right production stepper: 01 Brief -> 02 Moodboard -> 03 Storyboard -> 04 Proyek Final */}
         <div
           role="tablist"
           aria-label="Tahap produksi proyek"
@@ -610,7 +610,7 @@ export function ReviewDetailClient({
               { id: "brief", step: "01", label: "Brief", count: project.briefDoc?.sections.length ?? 0 },
               { id: "moodboard", step: "02", label: "Moodboard", count: moodboard.length },
               { id: "storyboard", step: "03", label: "Storyboard", count: storyboard.length },
-              { id: "final", step: "04", label: "Desain Final", count: project.comments.length },
+              { id: "final", step: "04", label: "Proyek Final", count: project.comments.length },
             ] as const
           ).map((t, idx) => {
             const active = detailTab === t.id;
@@ -678,7 +678,7 @@ export function ReviewDetailClient({
             onError={setError}
           />
         ) : (
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+        <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
           {/* Left: Real uploaded media viewer (or SlideCanvas fallback) + uploader */}
           <div className="min-w-0 space-y-4">
             <div className="card-warm overflow-hidden p-0">
@@ -1280,7 +1280,7 @@ export function ReviewDetailClient({
           </div>
 
           {/* Right: Approval box + Comments + Version History */}
-          <div className="min-w-0 space-y-4">
+          <div className="min-w-0 space-y-4 lg:sticky lg:top-4">
             <div className="card-warm p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>

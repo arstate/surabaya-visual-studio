@@ -54,20 +54,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Username atau password salah." }, { status: 401 });
     }
 
-    if (raw.pin_hash) {
-      if (!parsed.data.pin) {
-        return NextResponse.json(
-          { ok: false, needPin: true, error: "Akun ini membutuhkan password." },
-          { status: 401 },
-        );
-      }
-      if (!verifyPin(parsed.data.pin, raw.pin_hash)) {
-        recordLoginFailure(throttleKey);
-        return NextResponse.json(
-          { ok: false, needPin: true, error: "Username atau password salah." },
-          { status: 401 },
-        );
-      }
+  if (!raw.pin_hash) {
+      recordLoginFailure(throttleKey);
+      return NextResponse.json(
+        { ok: false, needPin: true, error: "Akun ini wajib mengatur password terlebih dahulu." },
+        { status: 403 },
+      );
+    }
+
+    if (!parsed.data.pin || !verifyPin(parsed.data.pin, raw.pin_hash)) {
+      recordLoginFailure(throttleKey);
+      return NextResponse.json(
+        { ok: false, needPin: true, error: "Username atau password salah." },
+        { status: 401 },
+      );
     }
 
     clearLoginFailure(throttleKey);

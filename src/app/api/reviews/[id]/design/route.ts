@@ -84,9 +84,7 @@ export async function PATCH(
       const project = store.projects.find((p) => p.id === id);
       if (!project) return "not_found" as const;
       const isOwner = Boolean(project.picId && project.picId === activeProfile.id);
-      if (!isOwner && !isPrivilegedRole(activeProfile.role)) {
-        return "forbidden" as const;
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
 
       if (parsed.data.designApp !== undefined) {
         project.designApp = parsed.data.designApp || undefined;
@@ -107,12 +105,6 @@ export async function PATCH(
 
     if (result === "not_found") {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
-    }
-    if (result === "forbidden") {
-      return NextResponse.json(
-        { ok: false, error: "Hanya pembuat proyek, Admin IKP, atau Reviewer yang dapat mengubah lampiran desain." },
-        { status: 403 },
-      );
     }
     return NextResponse.json({ ok: true, project: result });
   } catch {

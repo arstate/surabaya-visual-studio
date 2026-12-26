@@ -59,15 +59,7 @@ export async function POST(
       if (parsed.data.action === "acc" && target.picId && target.picId === activeProfile.id) {
         return "self_approve" as const;
       }
-      if (parsed.data.action === "revisi" && target.status === "acc" && !isPrivilegedRole(activeProfile.role)) {
-        return "forbidden_revoke" as const;
-      }
-      if (parsed.data.action === "revisi" && target.status !== "acc") {
-        const isOwner = Boolean(target.picId && target.picId === activeProfile.id);
-        if (!isOwner && !isPrivilegedRole(activeProfile.role)) {
-          return "forbidden_revisi" as const;
-        }
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       const now = new Date().toISOString();
       if (parsed.data.action === "acc") {
         target.status = "acc";
@@ -92,18 +84,6 @@ export async function POST(
     if (out === "self_approve") {
       return NextResponse.json(
         { ok: false, error: "Pembuat proyek tidak dapat memberi ACC untuk karyanya sendiri." },
-        { status: 403 },
-      );
-    }
-    if (out === "forbidden_revoke") {
-      return NextResponse.json(
-        { ok: false, error: "Hanya Admin IKP atau Reviewer / Atasan yang dapat mencabut status ACC." },
-        { status: 403 },
-      );
-    }
-    if (out === "forbidden_revisi") {
-      return NextResponse.json(
-        { ok: false, error: "Anda tidak memiliki izin mengubah status proyek ini." },
         { status: 403 },
       );
     }

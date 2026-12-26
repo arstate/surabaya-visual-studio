@@ -278,18 +278,7 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
     const isOwner = Boolean(preProject.picId && preProject.picId === activeProfile.id);
-    if (!isOwner && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-      return NextResponse.json(
-        { ok: false, error: "Hanya pembuat proyek, Admin IKP, atau Reviewer yang dapat mengunggah media." },
-        { status: 403 },
-      );
-    }
-    if (preProject.status === "acc" && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-      return NextResponse.json(
-        { ok: false, error: "Proyek sudah di-ACC sehingga media terkunci." },
-        { status: 403 },
-      );
-    }
+    // ponytail: unlocked temporarily for team bulk-input even after ACC.
     const preVer =
       (rawVersion ? preProject.versions.find((v) => v.version === rawVersion) : undefined) ??
       preProject.versions[preProject.versions.length - 1];
@@ -496,12 +485,7 @@ export async function DELETE(
       const project = store.projects.find((p) => p.id === id);
       if (!project) return "not_found" as const;
       const isOwner = Boolean(project.picId && project.picId === activeProfile.id);
-      if (!isOwner && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-        return "forbidden" as const;
-      }
-      if (project.status === "acc" && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-        return "locked" as const;
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       const targetVer =
         (rawVersion ? project.versions.find((v) => v.version === rawVersion) : undefined) ??
         project.versions[project.versions.length - 1];
@@ -523,18 +507,6 @@ export async function DELETE(
 
     if (result === "not_found") {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
-    }
-    if (result === "forbidden") {
-      return NextResponse.json(
-        { ok: false, error: "Hanya pembuat proyek, Admin IKP, atau Reviewer yang dapat menghapus media." },
-        { status: 403 },
-      );
-    }
-    if (result === "locked") {
-      return NextResponse.json(
-        { ok: false, error: "Proyek sudah di-ACC sehingga media terkunci." },
-        { status: 403 },
-      );
     }
     for (const u of removedUrls) safeUnlinkMedia(id, u);
     return NextResponse.json({ ok: true, project: result });

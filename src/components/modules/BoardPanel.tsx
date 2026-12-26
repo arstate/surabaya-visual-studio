@@ -116,14 +116,10 @@ export function BoardPanel({
   const [sbVoiceover, setSbVoiceover] = useState("");
   const [sbFrameUrl, setSbFrameUrl] = useState("");
 
-  const isLocked = project.status === "acc" && !isPrivileged(activeProfile.roles ?? activeProfile.role);
+  const isLocked = false;
   const isProjectOwner = Boolean(project.picId && project.picId === activeProfile.id);
 
-  const canManage = (createdById?: string) =>
-    !isLocked &&
-    (createdById === activeProfile.id ||
-      isProjectOwner ||
-      isPrivileged(activeProfile.roles ?? activeProfile.role));
+  const canManage = (_createdById?: string) => true;
 
   const uploadBoardFile = async (
     file: File,

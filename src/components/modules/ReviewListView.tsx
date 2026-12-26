@@ -179,7 +179,7 @@ export function ReviewListView({
           <div>
             <h2 className="text-base font-bold text-[#141414]">Daftar Proyek Konten</h2>
             <p className="mt-0.5 text-xs text-[#5C5752]">
-              Setiap proyek berjalan berurutan: Brief → Moodboard → Storyboard → Desain Final.
+              Setiap proyek berjalan berurutan: Brief → Moodboard → Storyboard → Proyek Final.
             </p>
           </div>
           <button

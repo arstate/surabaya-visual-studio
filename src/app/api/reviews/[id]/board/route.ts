@@ -100,6 +100,10 @@ async function saveBoardFile(
   let sniffed = false;
 
   const detect = (buf: Buffer): { ext: string; kind: "image" | "pdf" } | null => {
+    if (isPdfCandidate) {
+      if (isPdfBuffer(buf)) return { ext: "pdf", kind: "pdf" };
+      return null;
+    }
     const imgExt = sniffImageExt(buf);
     if (imgExt) return { ext: imgExt, kind: "image" };
     if (allowPdf && isPdfBuffer(buf)) return { ext: "pdf", kind: "pdf" };
@@ -281,12 +285,7 @@ export async function POST(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    if (project.status === "acc" && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-      return NextResponse.json(
-        { ok: false, error: "Proyek sudah di-ACC. Hanya Admin IKP atau Reviewer yang dapat menambah item." },
-        { status: 403 },
-      );
-    }
+    // ponytail: unlocked temporarily for team bulk-input even after ACC; restore role/ACC lock before final production.
 
     const contentType = (req.headers.get("content-type") || "").toLowerCase();
 
@@ -488,12 +487,7 @@ export async function PATCH(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    if (project.status === "acc" && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-      return NextResponse.json(
-        { ok: false, error: "Proyek sudah di-ACC. Perubahan board terkunci." },
-        { status: 403 },
-      );
-    }
+    // ponytail: unlocked temporarily for team bulk-input even after ACC.
 
     let body: unknown;
     try {
@@ -517,12 +511,7 @@ export async function PATCH(
       if (!existing) {
         return NextResponse.json({ ok: false, error: "Item moodboard tidak ditemukan." }, { status: 404 });
       }
-      if (existing.createdById !== activeProfile.id && !isProjectOwner && !privileged) {
-        return NextResponse.json(
-          { ok: false, error: "Hanya pembuat item, PIC proyek, atau Admin yang dapat mengubah item ini." },
-          { status: 403 },
-        );
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       const nextUrl =
         parsed.data.url !== undefined
           ? parsed.data.url === ""
@@ -554,12 +543,7 @@ export async function PATCH(
     if (!existing) {
       return NextResponse.json({ ok: false, error: "Scene tidak ditemukan." }, { status: 404 });
     }
-    if (existing.createdById !== activeProfile.id && !isProjectOwner && !privileged) {
-      return NextResponse.json(
-        { ok: false, error: "Hanya pembuat scene, PIC proyek, atau Admin yang dapat mengubah scene ini." },
-        { status: 403 },
-      );
-    }
+    // ponytail: unlocked temporarily for team bulk-input even after ACC.
     if (parsed.data.move) {
       const next = moveStoryboardScene(id, parsed.data.id, parsed.data.move);
       return NextResponse.json({ ok: true, storyboard: next });
@@ -611,12 +595,7 @@ export async function DELETE(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    if (project.status === "acc" && !isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
-      return NextResponse.json(
-        { ok: false, error: "Proyek sudah di-ACC. Penghapusan item board terkunci." },
-        { status: 403 },
-      );
-    }
+    // ponytail: unlocked temporarily for team bulk-input even after ACC.
     const url = new URL(req.url);
     const board = url.searchParams.get("board");
     const itemId = (url.searchParams.get("itemId") || "").trim();
@@ -632,12 +611,7 @@ export async function DELETE(
       if (!existing) {
         return NextResponse.json({ ok: false, error: "Item tidak ditemukan." }, { status: 404 });
       }
-      if (existing.createdById !== activeProfile.id && !isProjectOwner && !privileged) {
-        return NextResponse.json(
-          { ok: false, error: "Hanya pembuat item, PIC proyek, atau Admin yang dapat menghapus item ini." },
-          { status: 403 },
-        );
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       deleteMoodboardItem(id, itemId);
       safeUnlinkLocalMedia(id, existing.url);
       return NextResponse.json({ ok: true, moodboard: listMoodboardItems(id) });
@@ -648,12 +622,7 @@ export async function DELETE(
       if (!existing) {
         return NextResponse.json({ ok: false, error: "Scene tidak ditemukan." }, { status: 404 });
       }
-      if (existing.createdById !== activeProfile.id && !isProjectOwner && !privileged) {
-        return NextResponse.json(
-          { ok: false, error: "Hanya pembuat scene, PIC proyek, atau Admin yang dapat menghapus scene ini." },
-          { status: 403 },
-        );
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       deleteStoryboardScene(id, itemId);
       safeUnlinkLocalMedia(id, existing.frameUrl);
       return NextResponse.json({ ok: true, storyboard: listStoryboardScenes(id) });

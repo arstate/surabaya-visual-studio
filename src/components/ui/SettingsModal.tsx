@@ -21,8 +21,6 @@ export function SettingsModal({
 }) {
   const [wordsText, setWordsText] = useState(settings.forbiddenWords.join(", "));
   const [mode, setMode] = useState<"auto" | "offline">(settings.preferredAiMode);
-  const [defaultPic, setDefaultPic] = useState(settings.defaultPic);
-  const [defaultOpd, setDefaultOpd] = useState(settings.defaultOpd);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -31,12 +29,19 @@ export function SettingsModal({
     if (open) {
       setWordsText(settings.forbiddenWords.join(", "));
       setMode(settings.preferredAiMode);
-      setDefaultPic(settings.defaultPic);
-      setDefaultOpd(settings.defaultOpd);
       setSavedMsg("");
       setErrorMsg("");
     }
   }, [open, settings]);
+
+  useEffect(() => {
+    if (!savedMsg) return;
+    const t = setTimeout(() => {
+      setSavedMsg("");
+      onClose();
+    }, 900);
+    return () => clearTimeout(t);
+  }, [savedMsg, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,8 +69,6 @@ export function SettingsModal({
         body: JSON.stringify({
           forbiddenWords,
           preferredAiMode: mode,
-          defaultPic: defaultPic.trim() || "Bachtiar",
-          defaultOpd: defaultOpd.trim() || "Bidang IKP Diskominfo Surabaya",
         }),
       });
       const json = await res.json().catch(() => ({} as { ok?: boolean; error?: string; settings?: StudioSettings }));
@@ -82,10 +85,6 @@ export function SettingsModal({
       }
       if (json.settings) onSaved(json.settings);
       setSavedMsg("Pengaturan tersimpan.");
-      setTimeout(() => {
-        setSavedMsg("");
-        onClose();
-      }, 900);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Gagal menyimpan pengaturan.");
     } finally {
@@ -132,7 +131,11 @@ export function SettingsModal({
                 <span>Asisten AI Lokal</span>
               </div>
               <p className="mt-1 text-[11px] text-[#5C5752]">
-                {aiOnline ? "Aktif" : "Nonaktif — memakai aturan dasar"}
+                {aiOnline
+                  ? aiModels.length > 0
+                    ? `Aktif (${aiModels.join(", ")})`
+                    : "Aktif"
+                  : "Nonaktif — memakai aturan dasar"}
               </p>
             </div>
             <div className="rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3">
@@ -173,25 +176,6 @@ export function SettingsModal({
                 Aturan Dasar Cepat
               </button>
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-[#141414]">PIC Bawaan</span>
-              <input
-                value={defaultPic}
-                onChange={(e) => setDefaultPic(e.target.value)}
-                className="w-full rounded-xl border border-[#EAE6E0] bg-white px-3 py-2 text-sm text-[#141414] focus:border-[#BE2930] focus:outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-[#141414]">Unit OPD Bawaan</span>
-              <input
-                value={defaultOpd}
-                onChange={(e) => setDefaultOpd(e.target.value)}
-                className="w-full rounded-xl border border-[#EAE6E0] bg-white px-3 py-2 text-sm text-[#141414] focus:border-[#BE2930] focus:outline-none"
-              />
-            </label>
           </div>
 
           <label className="block">

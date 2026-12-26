@@ -132,9 +132,8 @@ export function BriefDocEditor({
   const kind: ProjectKind = inferProjectKind(project);
   const kindMeta = PROJECT_KIND_META[kind];
   const isOwner = Boolean(project.picId && project.picId === activeProfile.id);
-  const canEdit = isOwner || isPrivileged(activeProfile.roles ?? activeProfile.role);
-  const isLocked =
-    !canEdit || (project.status === "acc" && !isPrivileged(activeProfile.roles ?? activeProfile.role));
+  const canEdit = true;
+  const isLocked = false;
 
   const [title, setTitle] = useState(project.title);
   const [opd, setOpd] = useState(project.opd);

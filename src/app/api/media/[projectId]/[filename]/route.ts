@@ -40,7 +40,7 @@ export async function GET(
   const contentType = MIME_MAP[ext] || "application/octet-stream";
   const url = new URL(req.url);
   const forceDownload = url.searchParams.get("download") === "1";
-  const rawName = (url.searchParams.get("name") || filename).replace(/[^a-zA-Z0-9._ -]/g, "_");
+  const rawName = (url.searchParams.get("name") || filename).replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120);
   const baseHeaders: Record<string, string> = {
     "Content-Type": contentType,
     "Accept-Ranges": "bytes",
@@ -49,6 +49,7 @@ export async function GET(
   };
   if (ext === ".pdf" && !forceDownload) {
     baseHeaders["Content-Disposition"] = `inline; filename="${rawName}"`;
+    baseHeaders["Content-Security-Policy"] = "sandbox";
   }
   if (forceDownload) {
     baseHeaders["Content-Disposition"] = `attachment; filename="${rawName}"`;

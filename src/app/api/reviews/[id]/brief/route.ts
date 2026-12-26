@@ -79,12 +79,7 @@ export async function PATCH(
       if (!target) return { kind: "not_found" as const };
       const isOwner = Boolean(target.picId && target.picId === activeProfile.id);
       const privileged = isPrivilegedRole(activeProfile.roles ?? activeProfile.role);
-      if (!isOwner && !privileged) {
-        return { kind: "forbidden" as const };
-      }
-      if (target.status === "acc" && !privileged) {
-        return { kind: "locked" as const };
-      }
+      // ponytail: unlocked temporarily for team bulk-input even after ACC.
 
       const now = new Date().toISOString();
       if (parsed.data.title !== undefined) target.title = parsed.data.title;
@@ -132,18 +127,6 @@ export async function PATCH(
 
     if (result.kind === "not_found") {
       return NextResponse.json({ ok: false, error: "Proyek tidak ditemukan." }, { status: 404 });
-    }
-    if (result.kind === "forbidden") {
-      return NextResponse.json(
-        { ok: false, error: "Hanya pembuat proyek, Admin IKP, atau Reviewer yang dapat mengubah brief ini." },
-        { status: 403 },
-      );
-    }
-    if (result.kind === "locked") {
-      return NextResponse.json(
-        { ok: false, error: "Proyek sudah di-ACC sehingga brief terkunci." },
-        { status: 403 },
-      );
     }
 
     let storyboard = listStoryboardScenes(id);
