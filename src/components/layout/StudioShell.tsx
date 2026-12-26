@@ -303,8 +303,8 @@ export function StudioShell({
         <main
           className={
             active === "chat"
-              ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-[#141414] h-[calc(100dvh-16px)] sm:h-[calc(100dvh-24px)] lg:h-full"
-              : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white lg:h-full"
+              ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-[#141414] h-[calc(100dvh-16px)] sm:h-[calc(100dvh-24px)] lg:h-full lg:[contain:layout_size]"
+              : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white lg:h-full lg:[contain:layout_size]"
           }
         >
           {/* Top Header */}
