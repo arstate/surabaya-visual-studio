@@ -1,0 +1,332 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #F2EFEA;
+    color: #141414;
+    overflow-x: clip;
+    font-feature-settings: "tnum" on, "lnum" on;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+.slide-headline-font {
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.slide-sub-font {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-warm {
+  background: #FFFFFF;
+  border: 1px solid #EAE6E0;
+  border-radius: 16px;
+}
+
+/* Word/Notes Brief Editor typography & GSM highlight marks */
+.brief-editor-body ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  margin: 0.25rem 0;
+}
+.brief-editor-body ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  margin: 0.25rem 0;
+}
+.brief-editor-body li {
+  margin: 0.15rem 0;
+}
+.brief-editor-body p {
+  margin: 0.25rem 0;
+}
+.brief-editor-body mark {
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: #141414;
+  background-color: #FEF0C7;
+}
+.brief-editor-body mark[data-hl="red"] {
+  background-color: #FCECEC;
+  color: #8E1E24;
+}
+.brief-editor-body mark[data-hl="yellow"] {
+  background-color: #FEF0C7;
+  color: #141414;
+}
+.brief-editor-body mark[data-hl="mint"] {
+  background-color: #E3F6ED;
+  color: #141414;
+}
+.brief-editor-body mark[data-hl="orange"] {
+  background-color: #FDEFE8;
+  color: #8B420F;
+}
+.brief-editor-body mark[data-hl="green"] {
+  background-color: #ECF4EC;
+  color: #141414;
+}
+.brief-editor-body:empty::before {
+  content: attr(data-placeholder);
+  color: #9A938A;
+  pointer-events: none;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: #DDD7CE;
+  border-radius: 999px;
+}
+
+/* ── AI Chat Motion (OpenCode Web Remote inspired: calm deceleration, generous settling, zero snappy jerk) ── */
+@keyframes agent-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes agent-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes agent-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes agent-stop-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+
+@keyframes ai-pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.955); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ai-modal-in {
+  from { opacity: 0.92; transform: translate3d(0, 12px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes ai-msg-in {
+  0% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.99); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes ai-user-msg-in {
+  0% { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.975); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes ai-bot-msg-in {
+  0% { opacity: 0; transform: translate3d(0, 14px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ai-dock-in {
+  0% { opacity: 0.78; transform: translate3d(0, 26px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ai-drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes ai-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ai-hero-in {
+  0% { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.99); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes ai-icon-pop {
+  0% { opacity: 0; transform: scale(0.76); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes ai-pill-in {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ai-caret-blink {
+  0%, 45% { opacity: 1; }
+  55%, 100% { opacity: 0.15; }
+}
+
+@keyframes ai-dot-pulse {
+  0%, 80%, 100% { opacity: 0.35; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1.1); }
+}
+
+.ai-stream-caret {
+  animation: ai-caret-blink 950ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ai-dot-pulse {
+  animation: ai-dot-pulse 1.35s ease-in-out infinite;
+}
+
+.ai-btn-press {
+  transition-property: transform, background-color, border-color, color, opacity, box-shadow;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.ai-btn-press:active:not(:disabled) {
+  transform: scale(0.955);
+  transition-duration: 120ms;
+}
+
+.ai-popover-up {
+  transform-origin: bottom left;
+  animation: ai-pop-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-popover-up-right {
+  transform-origin: bottom right;
+  animation: ai-pop-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-modal-in {
+  transform-origin: center center;
+  animation: ai-modal-in 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ai-msg-in {
+  animation: ai-msg-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-user-msg-in {
+  animation: ai-user-msg-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ai-bot-msg-in {
+  animation: ai-bot-msg-in 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ai-dock-in {
+  animation: ai-dock-in 540ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-drawer-in {
+  animation: ai-drawer-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-backdrop-in {
+  animation: ai-backdrop-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-hero-in {
+  animation: ai-hero-in 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-pill-in {
+  animation: ai-pill-in 540ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-icon-pop {
+  animation: ai-icon-pop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ai-sidebar-panel {
+  transition:
+    width 400ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 300ms ease;
+}
+
+.ai-composer-card {
+  transition:
+    border-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ai-composer-card:focus-within {
+  box-shadow:
+    0 0 0 3px rgba(246, 186, 66, 0.14),
+    0 22px 48px -22px rgba(0, 0, 0, 0.88);
+}
+
+.ai-textarea-smooth {
+  transition: height 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.review-card-glow {
+  transition:
+    transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 260ms ease,
+    box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.review-card-glow:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px -18px rgba(20, 20, 20, 0.2);
+}
+
+.review-card-bar {
+  transition: width 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ai-dark-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ai-dark-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ai-dark-scroll::-webkit-scrollbar-thumb {
+  background: #33302B;
+  border-radius: 999px;
+}
+
+.ai-dark-scroll::-webkit-scrollbar-thumb:hover {
+  background: #4A463F;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
