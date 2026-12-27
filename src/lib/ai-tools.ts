@@ -1,6 +1,8 @@
 import "server-only";
 import { fetchRadarIssues } from "@/lib/radar-rss";
 import { fetchSurabayaAllFeeds, fetchSurabayaMonth } from "@/lib/meta-ig";
+import { fetchIgReferencePosts, type IgRefTopicCategory } from "@/lib/ig-references";
+import { listSavedCollections, listSavedReferences } from "@/lib/sqlite";
 import { buildLocalBrief, buildLocalIdeaTest } from "@/lib/heuristics";
 import { readStore } from "@/lib/store";
 import { ALLOWED_MODULES, pushUiCommand } from "@/lib/ui-control";
@@ -172,6 +174,39 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
           payload: { type: "string", description: "Opsional teks rilis jika menuju brief." },
         },
         required: ["tab"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_saved_references",
+      description:
+        "Baca daftar kelompok koleksi dan item referensi Instagram / Fresh Idea yang tersimpan di Radar & Ide.",
+      parameters: {
+        type: "object",
+        properties: {
+          collectionId: { type: "string", description: "Opsional ID kelompok koleksi tertentu." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_ig_trends",
+      description:
+        "Cari referensi konten Instagram yang sedang ramai dari berbagai akun publik Surabaya atau username tertentu.",
+      parameters: {
+        type: "object",
+        properties: {
+          username: { type: "string", description: "Opsional @username IG target." },
+          query: { type: "string", description: "Kata kunci topik (mis: kota lama, kuliner, banjir)." },
+          category: {
+            type: "string",
+            enum: ["semua", "kota", "wisata", "transportasi", "kuliner", "event", "edukasi"],
+          },
+        },
       },
     },
   },
@@ -564,6 +599,59 @@ export async function executeAiTool(
             type: "action",
             label: labels[target],
             detail: options.allowUiPush ? "Perintah dikirim" : "Tautan disiapkan",
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "get_saved_references": {
+        const colId = typeof args.collectionId === "string" ? args.collectionId.trim() : undefined;
+        const collections = listSavedCollections();
+        const items = listSavedReferences(colId).slice(0, 15).map((i) => ({
+          id: i.id,
+          collectionName: i.collectionName,
+          kind: i.kind,
+          title: i.title,
+          sourceAccount: i.sourceAccount,
+          mediaType: i.mediaType,
+          caption: i.caption.slice(0, 300),
+          permalink: i.permalink,
+          likes: i.likes,
+        }));
+        return {
+          result: { ok: true, collections, totalItems: items.length, items },
+          traceNode: {
+            id: `tool-saved-${Date.now()}`,
+            type: "data",
+            label: "Baca Koleksi Tersimpan",
+            detail: `${items.length} item dari ${collections.length} kelompok`,
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "search_ig_trends": {
+        const username = typeof args.username === "string" ? args.username : "";
+        const query = typeof args.query === "string" ? args.query : "";
+        const category = (typeof args.category === "string" ? args.category : "semua") as IgRefTopicCategory;
+        const data = await fetchIgReferencePosts({ username, query, category, sort: "trending" });
+        const picked = data.posts.slice(0, 8).map((p) => ({
+          account: p.accountLabel,
+          mediaType: p.mediaType,
+          date: p.date,
+          title: p.title,
+          likes: p.likes,
+          comments: p.comments,
+          permalink: p.permalink,
+          caption: p.caption.slice(0, 260),
+        }));
+        return {
+          result: { ok: data.ok, source: data.source, total: picked.length, posts: picked },
+          traceNode: {
+            id: `tool-ig-trends-${Date.now()}`,
+            type: "tool",
+            label: "Cari Tren Akun IG Lain",
+            detail: `${picked.length} referensi (${data.source})`,
             status: "done",
             durationMs: Date.now() - started,
           },

@@ -24,7 +24,7 @@ function renderInline(text: string, depth = 0): ReactNode[] {
             href={lm[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[#F6BA42] underline decoration-[#F6BA42]/45 underline-offset-2 transition-colors hover:text-[#F8CC72] hover:decoration-[#F6BA42]"
+            className="font-medium text-[#8E1E24] underline decoration-[#BE2930]/45 underline-offset-2 transition-colors hover:text-[#BE2930] hover:decoration-[#BE2930]"
           >
             {lm[1]}
           </a>,
@@ -34,7 +34,7 @@ function renderInline(text: string, depth = 0): ReactNode[] {
       }
     } else if (raw.startsWith("**") && raw.endsWith("**") && raw.length > 4) {
       tokens.push(
-        <strong key={`b${idx++}`} className="font-semibold text-[#FAF7F2]">
+        <strong key={`b${idx++}`} className="font-semibold text-[#141414]">
           {renderInline(raw.slice(2, -2), depth + 1)}
         </strong>,
       );
@@ -42,14 +42,14 @@ function renderInline(text: string, depth = 0): ReactNode[] {
       tokens.push(
         <code
           key={`c${idx++}`}
-          className="rounded-md border border-[#34302A] bg-[#24221E] px-1.5 py-0.5 font-mono text-[11.5px] normal-case text-[#F6BA42]"
+          className="rounded-md border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 font-mono text-[11.5px] normal-case text-[#8E1E24]"
         >
           {raw.slice(1, -1)}
         </code>,
       );
     } else if (raw.startsWith("*") && raw.endsWith("*") && raw.length > 2) {
       tokens.push(
-        <em key={`i${idx++}`} className="italic text-[#DDD7CC]">
+        <em key={`i${idx++}`} className="italic text-[#5C5752]">
           {renderInline(raw.slice(1, -1), depth + 1)}
         </em>,
       );
@@ -100,7 +100,7 @@ export function AiMessageMarkdown({
 
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push(<hr key={`hr${key++}`} className="my-2 border-[#2D2A25]" />);
+      blocks.push(<hr key={`hr${key++}`} className="my-2 border-[#EAE6E0]" />);
       i += 1;
       continue;
     }
@@ -117,7 +117,7 @@ export function AiMessageMarkdown({
       blocks.push(
         <pre
           key={`pre${key++}`}
-          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#2F2C27] bg-[#141312] p-3 font-mono text-[12px] leading-relaxed text-[#E5E0D7]"
+          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 font-mono text-[12px] leading-relaxed text-[#141414]"
         >
           <code>{codeLines.join("\n")}</code>
         </pre>,
@@ -141,15 +141,15 @@ export function AiMessageMarkdown({
       blocks.push(
         <div
           key={`tbl${key++}`}
-          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#2D2A26] bg-[#161513]"
+          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#EAE6E0] bg-white"
         >
           <table className="w-full border-collapse text-left text-[12.5px]">
             <thead>
-              <tr className="border-b border-[#2D2A26] bg-[#1D1B18]">
+              <tr className="border-b border-[#EAE6E0] bg-[#F7F5F2]">
                 {headers.map((h, hi) => (
                   <th
                     key={hi}
-                    className="whitespace-nowrap px-3 py-2 text-[11px] font-semibold tracking-wide text-[#F6BA42]"
+                    className="whitespace-nowrap px-3 py-2 text-[11px] font-semibold tracking-wide text-[#8E1E24]"
                   >
                     {renderInline(h)}
                   </th>
@@ -158,9 +158,9 @@ export function AiMessageMarkdown({
             </thead>
             <tbody>
               {rows.map((r, ri) => (
-                <tr key={ri} className="border-b border-[#25231F] last:border-b-0">
+                <tr key={ri} className="border-b border-[#EAE6E0] last:border-b-0">
                   {headers.map((_, ci) => (
-                    <td key={ci} className="px-3 py-2 align-top text-[#E7E2D9]">
+                    <td key={ci} className="px-3 py-2 align-top text-[#141414]">
                       {renderInline(r[ci] ?? "")}
                     </td>
                   ))}
@@ -180,12 +180,12 @@ export function AiMessageMarkdown({
       blocks.push(
         <h3
           key={`h${key++}`}
-          className={`flex items-center gap-2 font-semibold tracking-tight text-[#F6F3ED] ${
+          className={`flex items-center gap-2 font-semibold tracking-tight text-[#141414] ${
             lvl === 1
               ? "pt-1.5 text-[15.5px]"
               : lvl === 2
                 ? "pt-1 text-[14.5px]"
-                : "border-l-2 border-[#F6BA42]/70 pl-2.5 pt-0.5 text-[13.5px]"
+                : "border-l-2 border-[#BE2930]/70 pl-2.5 pt-0.5 text-[13.5px]"
           }`}
         >
           <span>{renderInline(hMatch[2])}</span>
@@ -205,7 +205,7 @@ export function AiMessageMarkdown({
       blocks.push(
         <blockquote
           key={`q${key++}`}
-          className="rounded-r-xl border-l-2 border-[#F6BA42]/65 bg-[#23211E]/75 px-3.5 py-2.5 text-[13px] leading-relaxed text-[#DDD7CC]"
+          className="rounded-r-xl border-l-2 border-[#BE2930]/65 bg-[#F7F5F2] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#5C5752]"
         >
           {renderInline(qLines.join(" "))}
         </blockquote>,
@@ -230,7 +230,7 @@ export function AiMessageMarkdown({
         blocks.push(
           <div
             key={`slides${key++}`}
-            className="space-y-1.5 rounded-xl border border-[#2D2A26] bg-[#161513]/90 p-2.5"
+            className="space-y-1.5 rounded-xl border border-[#EAE6E0] bg-[#FCFBF9] p-2.5"
           >
             {items.map((it, idx) => {
               const splitMatch = /^\*\*([^*]+?)(?::)?\*\*(?::)?\s*(.*)$/.exec(it);
@@ -238,12 +238,12 @@ export function AiMessageMarkdown({
                 return (
                   <div
                     key={idx}
-                    className="flex flex-col gap-0.5 rounded-lg border border-[#25231F] bg-[#1C1B18] px-3 py-2 sm:flex-row sm:items-baseline sm:gap-3"
+                    className="flex flex-col gap-0.5 rounded-lg border border-[#EAE6E0] bg-white px-3 py-2 sm:flex-row sm:items-baseline sm:gap-3"
                   >
-                    <span className="shrink-0 text-[11px] font-semibold tracking-wide text-[#F6BA42]">
+                    <span className="shrink-0 text-[11px] font-semibold tracking-wide text-[#8E1E24]">
                       {splitMatch[1].replace(/:$/, "")}
                     </span>
-                    <span className="min-w-0 text-[13px] leading-relaxed text-[#EAE5DC]">
+                    <span className="min-w-0 text-[13px] leading-relaxed text-[#141414]">
                       {renderInline(splitMatch[2])}
                     </span>
                   </div>
@@ -252,7 +252,7 @@ export function AiMessageMarkdown({
               return (
                 <div
                   key={idx}
-                  className="rounded-lg border border-[#25231F] bg-[#1C1B18] px-3 py-2 text-[13px] leading-relaxed text-[#EAE5DC]"
+                  className="rounded-lg border border-[#EAE6E0] bg-white px-3 py-2 text-[13px] leading-relaxed text-[#141414]"
                 >
                   {renderInline(it)}
                 </div>
@@ -264,13 +264,13 @@ export function AiMessageMarkdown({
         blocks.push(
           <ul
             key={`kv${key++}`}
-            className="divide-y divide-[#25231F] overflow-hidden rounded-xl border border-[#2D2A26] bg-[#161513]/85"
+            className="divide-y divide-[#EAE6E0] overflow-hidden rounded-xl border border-[#EAE6E0] bg-[#FCFBF9]"
           >
             {items.map((it, idx) => {
               const kv = /^\*\*([^*]+?)(?::)?\*\*(?::)?\s*(.*)$/.exec(it);
               if (!kv) {
                 return (
-                  <li key={idx} className="px-3.5 py-2.5 text-[13px] leading-relaxed text-[#EAE5DC]">
+                  <li key={idx} className="px-3.5 py-2.5 text-[13px] leading-relaxed text-[#141414]">
                     {renderInline(it)}
                   </li>
                 );
@@ -280,10 +280,10 @@ export function AiMessageMarkdown({
                   key={idx}
                   className="flex flex-col gap-0.5 px-3.5 py-2.5 text-[13px] leading-relaxed sm:flex-row sm:items-baseline sm:gap-3"
                 >
-                  <span className="shrink-0 text-[11.5px] font-semibold text-[#F6BA42] sm:min-w-[128px]">
+                  <span className="shrink-0 text-[11.5px] font-semibold text-[#8E1E24] sm:min-w-[128px]">
                     {kv[1].replace(/:$/, "")}
                   </span>
-                  <span className="min-w-0 flex-1 text-[#EAE5DC]">
+                  <span className="min-w-0 flex-1 text-[#141414]">
                     {renderInline(kv[2])}
                   </span>
                 </li>
@@ -297,11 +297,11 @@ export function AiMessageMarkdown({
             {items.map((it, idx) => (
               <li
                 key={idx}
-                className="flex items-start gap-2.5 text-[13.5px] leading-[1.6] text-[#EAE5DC]"
+                className="flex items-start gap-2.5 text-[13.5px] leading-[1.6] text-[#141414]"
               >
                 <span
                   aria-hidden="true"
-                  className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#F6BA42]/80"
+                  className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#BE2930]"
                 />
                 <span className="min-w-0 flex-1">{renderInline(it)}</span>
               </li>
@@ -325,9 +325,9 @@ export function AiMessageMarkdown({
           {items.map((it, idx) => (
             <li
               key={idx}
-              className="flex items-start gap-2.5 text-[13.5px] leading-[1.6] text-[#EAE5DC]"
+              className="flex items-start gap-2.5 text-[13.5px] leading-[1.6] text-[#141414]"
             >
-              <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border border-[#35322C] bg-[#24221E] px-1 font-mono text-[10.5px] font-semibold tabular-nums text-[#F6BA42]">
+              <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border border-[#EAE6E0] bg-[#F7F5F2] px-1 font-mono text-[10.5px] font-semibold tabular-nums text-[#8E1E24]">
                 {it.num}
               </span>
               <span className="min-w-0 flex-1">{renderInline(it.text)}</span>
@@ -359,7 +359,7 @@ export function AiMessageMarkdown({
       i += 1;
     }
     blocks.push(
-      <p key={`p${key++}`} className="text-[13.5px] leading-[1.68] text-[#EAE5DC]">
+      <p key={`p${key++}`} className="text-[13.5px] leading-[1.68] text-[#141414]">
         {renderInline(pLines.join(" "))}
       </p>,
     );
@@ -371,7 +371,7 @@ export function AiMessageMarkdown({
       {streaming ? (
         <span
           aria-hidden="true"
-          className="ai-stream-caret ml-0.5 inline-block h-[14px] w-[2px] align-middle rounded-full bg-[#F6BA42]"
+          className="ai-stream-caret ml-0.5 inline-block h-[14px] w-[2px] align-middle rounded-full bg-[#BE2930]"
         />
       ) : null}
     </div>

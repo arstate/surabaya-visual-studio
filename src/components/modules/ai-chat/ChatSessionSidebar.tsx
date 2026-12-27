@@ -33,15 +33,15 @@ export function ChatSessionSidebar({
   onCompactNow: () => void;
 }) {
   return (
-    <div className="flex h-full flex-col bg-[#10100F] text-[#ECE8E0]">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#22201D] px-3.5">
-        <span className="text-xs font-semibold tracking-tight text-[#D8D3CA]">Riwayat</span>
+    <div className="flex h-full flex-col bg-white text-[#141414]">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#EAE6E0] px-3.5">
+        <span className="text-xs font-semibold tracking-tight text-[#141414]">Riwayat</span>
         <button
           type="button"
           onClick={onClose}
           title="Tutup panel riwayat"
           aria-label="Tutup panel riwayat"
-          className="ai-btn-press inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#8F8A82] hover:bg-white/10 hover:text-white"
+          className="ai-btn-press inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
         >
           <PanelLeftClose className="hidden h-3.5 w-3.5 md:block" />
           <X className="h-3.5 w-3.5 md:hidden" />
@@ -52,18 +52,18 @@ export function ChatSessionSidebar({
         <button
           type="button"
           onClick={onNewSession}
-          className="ai-btn-press flex h-9 w-full cursor-pointer items-center gap-2 rounded-xl border border-[#2C2A26] bg-[#181715] px-3 text-xs font-semibold text-[#F4F1EC] hover:border-[#F6BA42]/50 hover:bg-[#1F1E1B]"
+          className="ai-btn-press flex h-9 w-full cursor-pointer items-center gap-2 rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 text-xs font-semibold text-[#141414] hover:border-[#BE2930]/40 hover:bg-white"
         >
-          <MessageSquarePlus className="h-3.5 w-3.5 text-[#F6BA42]" />
+          <MessageSquarePlus className="h-3.5 w-3.5 text-[#BE2930]" />
           <span>Obrolan Baru</span>
         </button>
       </div>
 
       <div className="ai-dark-scroll flex-1 overflow-y-auto px-2.5 pb-3">
         {loadingSessions ? (
-          <p className="px-2 py-6 text-center text-[11px] text-[#7D776F]">Memuat riwayat…</p>
+          <p className="px-2 py-6 text-center text-[11px] text-[#5C5752]">Memuat riwayat…</p>
         ) : sessions.length === 0 ? (
-          <p className="px-2 py-6 text-center text-[11px] leading-relaxed text-[#7D776F]">
+          <p className="px-2 py-6 text-center text-[11px] leading-relaxed text-[#5C5752]">
             Belum ada riwayat percakapan.
           </p>
         ) : (
@@ -75,8 +75,8 @@ export function ChatSessionSidebar({
                   key={s.id}
                   className={`group flex items-center gap-1.5 rounded-xl px-2.5 py-2 transition-[background-color,color,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     isCurrent
-                      ? "bg-[#22201C] text-[#F4F1EC]"
-                      : "text-[#B8B2A9] hover:bg-white/5 hover:text-[#ECE8E0]"
+                      ? "bg-[#FCECEC] text-[#8E1E24]"
+                      : "text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
                   }`}
                 >
                   <button
@@ -85,7 +85,7 @@ export function ChatSessionSidebar({
                     className="ai-btn-press min-w-0 flex-1 cursor-pointer text-left"
                   >
                     <p className="truncate text-xs font-medium leading-snug">{s.title}</p>
-                    <p className="mt-0.5 truncate text-[10px] text-[#7D776F]">
+                    <p className="mt-0.5 truncate text-[10px] text-[#5C5752]">
                       {s.messageCount} pesan · {formatSessionTime(s.updatedAt)}
                     </p>
                   </button>
@@ -93,7 +93,7 @@ export function ChatSessionSidebar({
                     type="button"
                     onClick={() => onConfirmDelete(s.id)}
                     aria-label={`Hapus ${s.title}`}
-                    className="ai-btn-press inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#7D776F] opacity-100 hover:bg-[#BE2930]/25 hover:text-[#EF844F] md:opacity-0 md:group-hover:opacity-100"
+                    className="ai-btn-press inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#5C5752] opacity-100 hover:bg-[#FCECEC] hover:text-[#BE2930] md:opacity-0 md:group-hover:opacity-100"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -105,12 +105,12 @@ export function ChatSessionSidebar({
       </div>
 
       {activeSessionId && messageCount >= 3 ? (
-        <div className="border-t border-[#22201D] p-2.5">
+        <div className="border-t border-[#EAE6E0] p-2.5">
           <button
             type="button"
             disabled={compacting}
             onClick={onCompactNow}
-            className="ai-btn-press flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2C2A26] bg-[#181715] px-2.5 text-[11px] font-medium text-[#C9C3BA] hover:border-[#F6BA42]/45 hover:text-white disabled:opacity-50"
+            className="ai-btn-press flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 text-[11px] font-medium text-[#141414] hover:border-[#BE2930]/40 hover:bg-white disabled:opacity-50"
           >
             <Minimize2 className={`h-3 w-3 ${compacting ? "animate-pulse" : ""}`} />
             <span>{compacting ? "Meringkas…" : "Ringkas Percakapan"}</span>

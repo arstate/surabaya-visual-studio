@@ -106,10 +106,10 @@ export function ChatComposer({
 }) {
   return (
     <div className="mx-auto w-full max-w-[740px]">
-      <div className="ai-composer-card rounded-[22px] border border-[#2C2A26] bg-[#181715] shadow-[0_14px_40px_-22px_rgba(0,0,0,0.85)] hover:border-[#3A3732] focus-within:border-[#F6BA42]/60">
+      <div className="ai-composer-card rounded-[22px] border border-[#EAE6E0] bg-white shadow-[0_12px_32px_-20px_rgba(20,20,20,0.18)] hover:border-[#D6CFC5] focus-within:border-[#BE2930]/60">
         <div
           className="flex h-8 items-center justify-between gap-2 px-4 pt-1.5 text-[11px] transition-colors duration-250"
-          style={{ color: activeTool ? "#C9C3BA" : "#8E8880" }}
+          style={{ color: activeTool ? "#141414" : "#5C5752" }}
         >
           <span
             key={activeTool?.id ?? "default"}
@@ -127,7 +127,7 @@ export function ChatComposer({
             ) : (
               <span className="truncate">
                 Ketik{" "}
-                <kbd className="rounded bg-white/10 px-1 font-mono text-[10px] text-[#EDE9E1]">
+                <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1 font-mono text-[10px] text-[#141414]">
                   /
                 </kbd>{" "}
                 untuk memilih mode atau tempel link postingan IG
@@ -142,7 +142,7 @@ export function ChatComposer({
               {selectedPosts.map((post) => (
                 <div
                   key={post.code}
-                  className="ai-msg-in flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-[#F6BA42]/40 bg-[#211F1B] p-1 pr-2"
+                  className="ai-msg-in flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-[#F6BA42]/60 bg-[#FEF6E4] p-1 pr-2"
                 >
                   {post.thumb ? (
                     <img
@@ -151,15 +151,15 @@ export function ChatComposer({
                       className="h-9 w-9 shrink-0 rounded-lg object-cover"
                     />
                   ) : (
-                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2A2723] text-[9px] font-bold text-[#9E988F]">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAE6E0] text-[9px] font-bold text-[#5C5752]">
                       IG
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] font-semibold leading-tight text-[#F4F1EC]">
+                    <p className="truncate text-[11px] font-semibold leading-tight text-[#141414]">
                       {post.title}
                     </p>
-                    <p className="truncate text-[9.5px] text-[#9E988F]">
+                    <p className="truncate text-[9.5px] text-[#5C5752]">
                       {post.mediaType === "reel" ? "Reels" : post.mediaType === "carousel" ? "Carousel" : "Foto"} · {post.likes.toLocaleString("id-ID")} suka
                     </p>
                   </div>
@@ -167,7 +167,7 @@ export function ChatComposer({
                     type="button"
                     aria-label={`Hapus konteks ${post.title}`}
                     onClick={() => onSelectedPostsChange((prev) => prev.filter((p) => p.code !== post.code))}
-                    className="ai-btn-press inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#9E988F] hover:bg-white/10 hover:text-white"
+                    className="ai-btn-press inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#5C5752] hover:bg-black/10 hover:text-[#141414]"
                   >
                     <X className="size-3" />
                   </button>
@@ -186,9 +186,9 @@ export function ChatComposer({
                     key={att.localId}
                     className={`ai-msg-in group relative shrink-0 ${
                       isImg
-                        ? "h-16 w-16 rounded-xl border bg-[#1E1C19]"
-                        : "flex h-16 w-[184px] items-center gap-2.5 rounded-xl border bg-[#1E1C19] px-2.5 pr-7"
-                    } ${att.error ? "border-[#BE2930]/80" : "border-[#36322C]"}`}
+                        ? "h-16 w-16 rounded-xl border bg-[#F7F5F2]"
+                        : "flex h-16 w-[184px] items-center gap-2.5 rounded-xl border bg-[#F7F5F2] px-2.5 pr-7"
+                    } ${att.error ? "border-[#BE2930]/80" : "border-[#EAE6E0]"}`}
                   >
                     {isImg ? (
                       <button
@@ -213,10 +213,10 @@ export function ChatComposer({
                         <span
                           className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold ${
                             att.kind === "pdf"
-                              ? "bg-[#BE2930]/20 text-[#EF844F]"
+                              ? "bg-[#FCECEC] text-[#8E1E24]"
                               : ext === "CSV" || ext === "XLSX"
-                                ? "bg-[#6DA06F]/20 text-[#B6E9D2]"
-                                : "bg-[#F6BA42]/15 text-[#F6BA42]"
+                                ? "bg-[#ECF4EC] text-[#1E4D2B]"
+                                : "bg-[#FEF6E4] text-[#8B420F]"
                           }`}
                         >
                           {ext === "CSV" || ext === "XLSX" ? (
@@ -226,12 +226,12 @@ export function ChatComposer({
                           )}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-[11.5px] font-semibold leading-tight text-[#F4F1EC]">
+                          <p className="truncate text-[11.5px] font-semibold leading-tight text-[#141414]">
                             {att.name}
                           </p>
                           <p
                             className={`mt-0.5 truncate text-[10px] ${
-                              att.error ? "text-[#EF844F]" : "text-[#8F8A82]"
+                              att.error ? "text-[#BE2930]" : "text-[#5C5752]"
                             }`}
                           >
                             {att.error
@@ -262,7 +262,7 @@ export function ChatComposer({
                       type="button"
                       onClick={() => onRemovePendingAttachment(att.localId)}
                       aria-label={`Hapus ${att.name}`}
-                      className="ai-btn-press absolute right-1 top-1 z-10 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-[#141414]/90 text-[#F4F1EC] shadow-md backdrop-blur-xs hover:border-[#BE2930] hover:bg-[#BE2930] hover:text-white"
+                      className="ai-btn-press absolute right-1 top-1 z-10 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-[#EAE6E0] bg-white text-[#141414] shadow-md hover:border-[#BE2930] hover:bg-[#BE2930] hover:text-white"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -273,7 +273,7 @@ export function ChatComposer({
           ) : null}
 
           {uploadNotice ? (
-            <p className="px-3.5 pt-2 text-[11px] font-medium text-[#EF844F]">{uploadNotice}</p>
+            <p className="px-3.5 pt-2 text-[11px] font-medium text-[#8E1E24]">{uploadNotice}</p>
           ) : null}
 
           <textarea
@@ -299,9 +299,9 @@ export function ChatComposer({
                 onSelectTool(null);
               }
             }}
-            placeholder={activeTool?.placeholder ?? "Tanya @surabaya atau tempel gambar..."}
+            placeholder={activeTool?.placeholder ?? "Tanya @surabaya, koleksi tersimpan, atau tempel gambar..."}
             style={activeTool ? { caretColor: activeTool.color } : undefined}
-            className="ai-dark-scroll ai-textarea-smooth block min-h-[48px] max-h-[180px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-1 pt-2.5 text-[14px] leading-relaxed text-[#F4F1EC] placeholder:text-[#7D776F] focus:outline-none sm:min-h-[50px] [@media(pointer:coarse)]:text-base"
+            className="ai-dark-scroll ai-textarea-smooth block min-h-[48px] max-h-[180px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-1 pt-2.5 text-[14px] leading-relaxed text-[#141414] placeholder:text-[#8E877E] focus:outline-none sm:min-h-[50px] [@media(pointer:coarse)]:text-base"
           />
 
           <input
@@ -322,7 +322,7 @@ export function ChatComposer({
               onClick={() => fileInputRef.current?.click()}
               title="Lampirkan gambar atau dokumen (maks 10 MB)"
               aria-label="Lampirkan berkas atau gambar"
-              className="ai-btn-press inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#1F1E1C] text-[#C9C3BA] ring-1 ring-[#312E29] hover:bg-white/8 hover:text-white hover:ring-[#4A463F]"
+              className="ai-btn-press inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F7F5F2] text-[#5C5752] ring-1 ring-[#EAE6E0] hover:bg-white hover:text-[#141414] hover:ring-[#BE2930]/40"
             >
               <Paperclip className="size-3.5" aria-hidden="true" />
             </button>
@@ -336,18 +336,18 @@ export function ChatComposer({
                   onSetToolMenuOpen(false);
                   onSetModelMenuOpen(false);
                 }}
-                title="Pilih postingan @surabaya sebagai konteks"
-                aria-label="Pilih postingan @surabaya"
+                title="Pilih postingan @surabaya, Koleksi Tersimpan, atau Tren IG Lain"
+                aria-label="Pilih postingan @surabaya atau referensi"
                 className={`ai-btn-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium ring-1 ${
                   selectedPosts.length > 0 || postPickerOpen
-                    ? "bg-[#F6BA42]/14 text-[#F6BA42] ring-[#F6BA42]/50"
-                    : "bg-[#1F1E1C] text-[#E5E0D7] ring-[#312E29] hover:bg-white/6 hover:ring-[#4A463F]"
+                    ? "bg-[#FEF6E4] text-[#8E1E24] ring-[#F6BA42]"
+                    : "bg-[#F7F5F2] text-[#141414] ring-[#EAE6E0] hover:bg-white hover:ring-[#BE2930]/40"
                 }`}
               >
                 <LayoutGrid className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Postingan</span>
+                <span className="hidden sm:inline">Konteks IG</span>
                 {selectedPosts.length > 0 ? (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F6BA42] px-1 text-[10px] font-bold text-[#141414]">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#BE2930] px-1 text-[10px] font-bold text-white">
                     {selectedPosts.length}
                   </span>
                 ) : null}
@@ -361,7 +361,7 @@ export function ChatComposer({
             </div>
 
             <div ref={toolMenuRef} className="relative">
-              <div className="flex items-center rounded-full bg-[#1F1E1C] ring-1 ring-[#312E29] transition-colors duration-200 hover:ring-[#4A463F]">
+              <div className="flex items-center rounded-full bg-[#F7F5F2] ring-1 ring-[#EAE6E0] transition-colors duration-200 hover:ring-[#BE2930]/40">
                 <button
                   type="button"
                   aria-expanded={toolMenuOpen}
@@ -371,7 +371,7 @@ export function ChatComposer({
                     onSetModelMenuOpen(false);
                     onSetPostPickerOpen(false);
                   }}
-                  className="ai-btn-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-[#E5E0D7] hover:bg-white/6"
+                  className="ai-btn-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-[#141414] hover:bg-white"
                 >
                   {activeTool ? (
                     <activeTool.icon
@@ -381,13 +381,13 @@ export function ChatComposer({
                       aria-hidden="true"
                     />
                   ) : (
-                    <Settings2 className="size-3.5 shrink-0 text-[#9E988F]" aria-hidden="true" />
+                    <Settings2 className="size-3.5 shrink-0 text-[#5C5752]" aria-hidden="true" />
                   )}
                   <span className="max-w-[92px] truncate sm:max-w-none">
                     {activeTool?.label ?? "Mode"}
                   </span>
                   <ChevronDown
-                    className={`size-3 shrink-0 text-[#8F8A82] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    className={`size-3 shrink-0 text-[#5C5752] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                       toolMenuOpen ? "rotate-180" : ""
                     }`}
                   />
@@ -400,7 +400,7 @@ export function ChatComposer({
                       onSelectTool(null);
                       textareaRef.current?.focus();
                     }}
-                    className="ai-btn-press ai-icon-pop mr-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-[#9E988F] hover:bg-white/10 hover:text-white"
+                    className="ai-btn-press ai-icon-pop mr-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-[#5C5752] hover:bg-black/10 hover:text-[#141414]"
                   >
                     <X className="size-3" />
                   </button>
@@ -411,9 +411,9 @@ export function ChatComposer({
                 <div
                   role="menu"
                   aria-label="Pilih mode asisten"
-                  className="ai-popover-up absolute bottom-10 left-0 z-40 w-[268px] rounded-2xl border border-[#3D3933] bg-[#161513] p-1.5 text-[#F4F1EC] shadow-[0_22px_50px_-10px_rgba(0,0,0,0.9)] ring-1 ring-white/5"
+                  className="ai-popover-up absolute bottom-10 left-0 z-40 w-[268px] rounded-2xl border border-[#EAE6E0] bg-white p-1.5 text-[#141414] shadow-xl"
                 >
-                  <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#8F8A82]">
+                  <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#5C5752]">
                     <span>Mode Asisten</span>
                     <span>ESC tutup</span>
                   </div>
@@ -431,25 +431,25 @@ export function ChatComposer({
                           textareaRef.current?.focus();
                         }}
                         className={`ai-btn-press flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-left ${
-                          isSelected ? "bg-white/10" : "hover:bg-white/6"
+                          isSelected ? "bg-[#FCECEC]" : "hover:bg-[#F7F5F2]"
                         }`}
                       >
                         <span
-                          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#252320] transition-transform duration-150"
+                          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F5F2] transition-transform duration-150"
                           style={{ color: item.color }}
                         >
                           <Icon className="size-3.5" aria-hidden="true" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-semibold text-[#F4F1EC]">
+                          <span className="block truncate text-xs font-semibold text-[#141414]">
                             {item.label}
                           </span>
-                          <span className="block truncate text-[10.5px] text-[#9E988F]">
+                          <span className="block truncate text-[10.5px] text-[#5C5752]">
                             {item.hint}
                           </span>
                         </span>
                         {isSelected ? (
-                          <Check className="ai-icon-pop size-3.5 shrink-0 text-[#F6BA42]" />
+                          <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
                         ) : null}
                       </button>
                     );
@@ -470,12 +470,12 @@ export function ChatComposer({
                   onSetToolMenuOpen(false);
                   onSetPostPickerOpen(false);
                 }}
-                className="ai-btn-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-[#C9C3BA] hover:bg-white/8 hover:text-white"
+                className="ai-btn-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
               >
                 <span className="sm:hidden">{activeModelMeta.short}</span>
                 <span className="hidden sm:inline">{activeModelMeta.label}</span>
                 {selectedModel !== "offline" ? (
-                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-[#F6BA42]">
+                  <span className="rounded bg-[#FEF6E4] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-[#8E1E24]">
                     {THINKING_META[selectedThinking].short}
                   </span>
                 ) : null}
@@ -492,15 +492,15 @@ export function ChatComposer({
                     type="button"
                     aria-label="Tutup menu model"
                     onClick={() => onSetModelMenuOpen(false)}
-                    className="fixed inset-0 z-30 cursor-default bg-black/45 md:hidden"
+                    className="fixed inset-0 z-30 cursor-default bg-black/35 md:hidden"
                   />
                   <div
                     role="menu"
                     aria-label="Pilih model dan tingkat berpikir"
                     className="ai-popover-up-right max-md:fixed max-md:inset-x-3 max-md:bottom-24 max-md:z-40 max-md:flex max-md:flex-col-reverse max-md:items-stretch max-md:gap-2 md:absolute md:bottom-10 md:right-0 md:z-40"
                   >
-                    <div className="w-full rounded-2xl border border-[#3D3933] bg-[#161513] p-2 shadow-[0_22px_50px_-10px_rgba(0,0,0,0.9)] ring-1 ring-white/5 md:w-[212px]">
-                      <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#8F8A82]">
+                    <div className="w-full rounded-2xl border border-[#EAE6E0] bg-white p-2 shadow-xl md:w-[212px]">
+                      <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#5C5752]">
                         Model
                       </p>
                       <div className="space-y-0.5">
@@ -517,13 +517,13 @@ export function ChatComposer({
                               }}
                               className={`ai-btn-press flex h-8 w-full cursor-pointer items-center justify-between rounded-xl px-2.5 text-xs ${
                                 active
-                                  ? "bg-white/10 font-semibold text-[#F4F1EC]"
-                                  : "text-[#B5AFA5] hover:bg-white/6 hover:text-white"
+                                  ? "bg-[#FCECEC] font-semibold text-[#8E1E24]"
+                                  : "text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
                               }`}
                             >
                               <span className="truncate">{opt.label}</span>
                               {active ? (
-                                <Check className="ai-icon-pop size-3.5 shrink-0 text-[#F6BA42]" />
+                                <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
                               ) : null}
                             </button>
                           );
@@ -534,10 +534,10 @@ export function ChatComposer({
                     {availableThinkingLevels.length > 0 ? (
                       <div
                         key={selectedModel}
-                        className="ai-popover-up-right w-full rounded-2xl border border-[#3D3933] bg-[#161513] p-2 shadow-[0_22px_50px_-10px_rgba(0,0,0,0.9)] ring-1 ring-white/5 md:absolute md:bottom-0 md:left-[calc(100%+8px)] md:w-[148px]"
+                        className="ai-popover-up-right w-full rounded-2xl border border-[#EAE6E0] bg-white p-2 shadow-xl md:absolute md:bottom-0 md:left-[calc(100%+8px)] md:w-[148px]"
                       >
                         <div className="mb-1 flex items-center justify-between px-2">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8F8A82]">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5C5752]">
                             Thinking
                           </span>
                         </div>
@@ -551,13 +551,13 @@ export function ChatComposer({
                                 onClick={() => onSelectThinking(lvl)}
                                 className={`ai-btn-press flex h-8 cursor-pointer items-center justify-between rounded-xl px-2.5 text-[11px] whitespace-nowrap md:w-full ${
                                   isSel
-                                    ? "bg-[#F6BA42]/16 font-semibold text-[#F6BA42]"
-                                    : "text-[#B5AFA5] hover:bg-white/6 hover:text-[#F4F1EC]"
+                                    ? "bg-[#FEF6E4] font-semibold text-[#8E1E24]"
+                                    : "text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
                                 }`}
                               >
                                 <span>{THINKING_META[lvl].label}</span>
                                 {isSel ? (
-                                  <Check className="ai-icon-pop ml-1.5 hidden size-3.5 shrink-0 text-[#F6BA42] md:block" />
+                                  <Check className="ai-icon-pop ml-1.5 hidden size-3.5 shrink-0 text-[#BE2930] md:block" />
                                 ) : null}
                               </button>
                             );
@@ -577,10 +577,10 @@ export function ChatComposer({
               aria-label={loading || typingMsgId ? "Hentikan proses" : "Kirim pesan"}
               className={`ai-btn-press inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold ${
                 loading || typingMsgId
-                  ? "cursor-pointer bg-[#BE2930] text-white shadow-[0_0_16px_-4px_rgba(190,41,48,0.65)] hover:bg-[#8E1E24]"
+                  ? "cursor-pointer bg-[#BE2930] text-white hover:bg-[#8E1E24]"
                   : canSend
-                    ? "cursor-pointer bg-[#F6BA42] text-[#141414] shadow-[0_0_18px_-6px_rgba(246,186,66,0.7)] hover:bg-[#F7C760]"
-                    : "cursor-not-allowed bg-[#252320] text-[#6E6961]"
+                    ? "cursor-pointer bg-[#141414] text-white hover:bg-[#333333]"
+                    : "cursor-not-allowed bg-[#EAE6E0] text-[#8E877E]"
               }`}
             >
               {loading || typingMsgId ? (
@@ -611,7 +611,7 @@ export function ChatComposer({
               type="button"
               style={{ animationDelay: `${140 + idx * 65}ms` }}
               onClick={() => onSendMessage(q.text, q.tool ?? null)}
-              className="ai-btn-press ai-pill-in cursor-pointer rounded-full border border-[#2F2C28] bg-[#1A1917] px-3.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-[#C9C3BA] hover:-translate-y-px hover:border-[#F6BA42]/50 hover:bg-[#23211E] hover:text-white"
+              className="ai-btn-press ai-pill-in cursor-pointer rounded-full border border-[#EAE6E0] bg-white px-3.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap text-[#5C5752] hover:-translate-y-px hover:border-[#BE2930]/45 hover:bg-[#F7F5F2] hover:text-[#141414]"
             >
               {q.text}
             </button>

@@ -41,8 +41,8 @@ export function ChatConversationStream({
     <div className="ai-dark-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-10">
       <div className="mx-auto flex w-full max-w-[740px] flex-col gap-6">
         {compactSummary ? (
-          <div className="ai-msg-in rounded-xl border border-[#2F2C28] bg-[#1A1917] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#B8B2A9]">
-            <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold text-[#F6BA42]">
+          <div className="ai-msg-in rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#5C5752]">
+            <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold text-[#8E1E24]">
               <Minimize2 className="h-3 w-3" />
               <span>Ringkasan percakapan sebelumnya</span>
             </p>
@@ -80,7 +80,7 @@ export function ChatConversationStream({
               }`}
             >
               {m.role === "assistant" ? (
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#F6BA42] text-[10px] font-extrabold text-[#141414]">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#141414] text-[10px] font-extrabold text-[#F6BA42]">
                   AI
                 </div>
               ) : null}
@@ -100,7 +100,7 @@ export function ChatConversationStream({
                   className={
                     m.role === "user"
                       ? "rounded-[16px_16px_4px_16px] bg-[#BE2930] px-4 py-2.5 text-[13.5px] leading-relaxed text-white"
-                      : "rounded-[4px_16px_16px_16px] border border-[#2C2A26] bg-[#1C1B19] px-4 py-3 text-[13.5px] leading-relaxed text-[#ECE8E0]"
+                      : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414]"
                   }
                 >
                   {m.attachments && m.attachments.length > 0 ? (
@@ -153,7 +153,7 @@ export function ChatConversationStream({
                     <p className="whitespace-pre-line">{m.content}</p>
                   )}
                   {m.actions && m.actions.length > 0 && typingMsgId !== m.id ? (
-                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#2B2824] pt-2.5">
+                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EAE6E0] pt-2.5">
                       {m.actions.map((act, idx) => (
                         <button
                           key={idx}
@@ -165,7 +165,7 @@ export function ChatConversationStream({
                               payload: act.payload,
                             })
                           }
-                          className="group ai-btn-press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#44403A] bg-[#26231F] px-3 py-1 text-[11.5px] font-semibold text-[#F6BA42] hover:border-[#F6BA42]/65 hover:bg-[#2F2B25]"
+                          className="group ai-btn-press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-1 text-[11.5px] font-semibold text-[#141414] hover:border-[#BE2930]/45 hover:bg-[#FCECEC] hover:text-[#8E1E24]"
                         >
                           <span>{act.label}</span>
                           <ArrowRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -183,7 +183,7 @@ export function ChatConversationStream({
                         type="button"
                         style={{ animationDelay: `${180 + fIdx * 75}ms` }}
                         onClick={() => onSendMessage(f.text, f.tool ?? null)}
-                        className="ai-btn-press ai-pill-in cursor-pointer rounded-full border border-[#2C2925] bg-[#181715] px-3 py-1 text-[11px] font-medium whitespace-nowrap text-[#B8B2A9] hover:border-[#F6BA42]/55 hover:bg-[#22201C] hover:text-[#F4F1EC]"
+                        className="ai-btn-press ai-pill-in cursor-pointer rounded-full border border-[#EAE6E0] bg-white px-3 py-1 text-[11px] font-medium whitespace-nowrap text-[#5C5752] hover:border-[#BE2930]/45 hover:bg-[#F7F5F2] hover:text-[#141414]"
                       >
                         {f.text}
                       </button>
@@ -197,20 +197,20 @@ export function ChatConversationStream({
 
         {loading ? (
           <div className="ai-bot-msg-in flex justify-start gap-3">
-            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#F6BA42]/20 text-[10px] font-extrabold text-[#F6BA42]">
+            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#141414] text-[10px] font-extrabold text-[#F6BA42]">
               AI
             </div>
             <div className="min-w-0 flex-1 space-y-2 pt-0.5">
               <AiThinkingTrace nodes={liveNodes} isWorking />
-              <div className="inline-flex items-center gap-2 rounded-[4px_14px_14px_14px] border border-[#2C2A26] bg-[#1C1B19]/85 px-3.5 py-2 text-[11.5px] text-[#B8B2A9]">
+              <div className="inline-flex items-center gap-2 rounded-[4px_14px_14px_14px] border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11.5px] text-[#5C5752]">
                 <span className="inline-flex items-center gap-1" aria-hidden="true">
-                  <span className="ai-dot-pulse size-1.5 rounded-full bg-[#F6BA42]" />
+                  <span className="ai-dot-pulse size-1.5 rounded-full bg-[#BE2930]" />
                   <span
-                    className="ai-dot-pulse size-1.5 rounded-full bg-[#F6BA42]"
+                    className="ai-dot-pulse size-1.5 rounded-full bg-[#BE2930]"
                     style={{ animationDelay: "180ms" }}
                   />
                   <span
-                    className="ai-dot-pulse size-1.5 rounded-full bg-[#F6BA42]"
+                    className="ai-dot-pulse size-1.5 rounded-full bg-[#BE2930]"
                     style={{ animationDelay: "360ms" }}
                   />
                 </span>

@@ -1,6 +1,22 @@
 import "server-only";
 
 export {
+  createSavedCollection,
+  deleteCustomIgAccount,
+  deleteSavedCollection,
+  deleteSavedReference,
+  listCustomIgAccounts,
+  listSavedCollections,
+  listSavedReferences,
+  saveReferenceItem,
+  upsertCustomIgAccount,
+  type CustomIgAccount,
+  type SavedCollection,
+  type SavedReferenceItem,
+  type SavedSlideItem,
+} from "./db/saved-refs";
+
+export {
   getMonthSyncStatuses,
   readFeedFromSqlite,
   readRadarFromSqlite,

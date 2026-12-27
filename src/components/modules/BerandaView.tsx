@@ -116,7 +116,7 @@ export function BerandaView({
               <div className="min-w-0">
                 <p className="text-xs font-medium text-[#5C5752]">Pengikut @surabaya</p>
                 <p className="mt-1 font-mono text-xl font-bold text-[#141414] tabular-nums">
-                  {formatIdNumber(liveIg?.followers ?? 544100)}
+                  {liveIg?.followers ? formatIdNumber(liveIg.followers) : "—"}
                 </p>
               </div>
               <button

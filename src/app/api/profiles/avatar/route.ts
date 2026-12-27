@@ -94,6 +94,12 @@ export async function POST(req: Request) {
               c.authorAvatar = avatarPath;
               dirty = true;
             }
+            for (const r of c.replies ?? []) {
+              if (r.authorId === updated.id) {
+                r.authorAvatar = avatarPath;
+                dirty = true;
+              }
+            }
           }
         }
         if (dirty) await writeStore(store);
@@ -139,6 +145,12 @@ export async function DELETE() {
             if (c.authorId === updated.id) {
               c.authorAvatar = "";
               dirty = true;
+            }
+            for (const r of c.replies ?? []) {
+              if (r.authorId === updated.id) {
+                r.authorAvatar = "";
+                dirty = true;
+              }
             }
           }
         }

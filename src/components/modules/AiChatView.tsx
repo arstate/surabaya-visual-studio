@@ -48,7 +48,7 @@ export function AiChatView({
 }) {
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [compactSummary, setCompactSummary] = useState("");
@@ -748,19 +748,15 @@ export function AiChatView({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="relative flex h-full min-h-0 flex-1 overflow-hidden bg-[#141414] text-[#F4F1EC]"
-      style={{
-        backgroundImage:
-          "radial-gradient(ellipse at 14% 0%, rgba(190,41,48,0.08), transparent 46%), radial-gradient(ellipse at 92% 100%, rgba(246,186,66,0.06), transparent 42%)",
-      }}
+      className="relative flex h-full min-h-0 flex-1 overflow-hidden bg-[#FCFBF9] text-[#141414]"
     >
       {/* Drag & drop overlay */}
       {isDraggingFiles ? (
-        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#141414]/80 p-6 backdrop-blur-xs">
-          <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#F6BA42] bg-[#1C1B19]/95 px-10 py-8 text-center shadow-2xl">
-            <Paperclip className="h-7 w-7 text-[#F6BA42]" />
-            <p className="text-sm font-bold text-[#F4F1EC]">Lepaskan berkas di sini</p>
-            <p className="text-xs text-[#9E988F]">Gambar, PDF, TXT, CSV, JSON, atau dokumen Office (maks 10 MB)</p>
+        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA]/85 p-6 backdrop-blur-xs">
+          <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#BE2930] bg-white px-10 py-8 text-center shadow-2xl">
+            <Paperclip className="h-7 w-7 text-[#BE2930]" />
+            <p className="text-sm font-bold text-[#141414]">Lepaskan berkas di sini</p>
+            <p className="text-xs text-[#5C5752]">Gambar, PDF, TXT, CSV, JSON, atau dokumen Office (maks 10 MB)</p>
           </div>
         </div>
       ) : null}
@@ -772,19 +768,19 @@ export function AiChatView({
           aria-modal="true"
           aria-label={`Pratinjau ${lightboxImage.name}`}
           onClick={() => setLightboxImage(null)}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ai-msg-in relative max-h-[88vh] max-w-[92vw] overflow-hidden rounded-2xl border border-[#35322D] bg-[#141414] shadow-2xl"
+            className="ai-msg-in relative max-h-[88vh] max-w-[92vw] overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-[#2C2A26] px-4 py-2.5">
-              <p className="truncate text-xs font-semibold text-[#F4F1EC]">{lightboxImage.name}</p>
+            <div className="flex items-center justify-between gap-3 border-b border-[#EAE6E0] px-4 py-2.5">
+              <p className="truncate text-xs font-semibold text-[#141414]">{lightboxImage.name}</p>
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
                 aria-label="Tutup pratinjau"
-                className="ai-btn-press inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#B8B2A9] hover:bg-white/10 hover:text-white"
+                className="ai-btn-press inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -800,7 +796,7 @@ export function AiChatView({
       {/* Desktop Left Sessions Sidebar */}
       <aside
         aria-hidden={!sidebarOpen}
-        className={`ai-sidebar-panel hidden h-full shrink-0 overflow-hidden border-r border-[#24221F] md:block ${
+        className={`ai-sidebar-panel hidden h-full shrink-0 overflow-hidden border-r border-[#EAE6E0] md:block ${
           sidebarOpen ? "w-[236px] opacity-100" : "w-0 border-r-transparent opacity-0 pointer-events-none"
         }`}
       >
@@ -811,26 +807,26 @@ export function AiChatView({
       {mobileSessionsOpen ? (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div
-            className="ai-backdrop-in fixed inset-0 bg-black/60 backdrop-blur-xs"
+            className="ai-backdrop-in fixed inset-0 bg-black/45 backdrop-blur-xs"
             onClick={() => setMobileSessionsOpen(false)}
           />
-          <div className="ai-drawer-in relative z-10 h-full w-[264px] border-r border-[#2C2A26] shadow-2xl">
+          <div className="ai-drawer-in relative z-10 h-full w-[264px] border-r border-[#EAE6E0] shadow-2xl">
             {sessionSidebarContent}
           </div>
         </div>
       ) : null}
 
       {/* Main Chat Pane */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#FCFBF9]">
         {/* Minimal Console Header */}
-        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#24221F] px-3 sm:px-5">
+        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#EAE6E0] bg-white px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2 text-xs">
             {onOpenMobileMenu ? (
               <button
                 type="button"
                 onClick={onOpenMobileMenu}
                 aria-label="Buka menu navigasi"
-                className="ai-btn-press inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2F2C28] bg-[#1F1E1C] text-[#EDE9E1] hover:border-[#4A463F] lg:hidden"
+                className="ai-btn-press inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] text-[#141414] hover:border-[#BE2930]/40 lg:hidden"
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -843,7 +839,7 @@ export function AiChatView({
                 onClick={() => setSidebarOpen(true)}
                 title="Buka riwayat"
                 aria-label="Buka panel riwayat"
-                className="ai-btn-press ai-icon-pop hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#2F2C28] bg-[#1F1E1C] text-[#C9C3BA] hover:border-[#F6BA42]/45 hover:text-white md:inline-flex"
+                className="ai-btn-press ai-icon-pop hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] text-[#5C5752] hover:border-[#BE2930]/40 hover:text-[#141414] md:inline-flex"
               >
                 <PanelLeftOpen className="h-4 w-4" />
               </button>
@@ -854,12 +850,12 @@ export function AiChatView({
               type="button"
               onClick={() => setMobileSessionsOpen(true)}
               aria-label="Buka riwayat percakapan"
-              className="ai-btn-press inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2F2C28] bg-[#1F1E1C] text-[#EDE9E1] hover:border-[#4A463F] md:hidden"
+              className="ai-btn-press inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] text-[#141414] hover:border-[#BE2930]/40 md:hidden"
             >
               <PanelLeftOpen className="h-4 w-4" />
             </button>
 
-            <h1 className="truncate text-sm font-semibold text-[#EDE9E1]">
+            <h1 className="truncate text-sm font-semibold text-[#141414]">
               Asisten Surabaya Studio
             </h1>
           </div>
@@ -869,7 +865,7 @@ export function AiChatView({
             onClick={handleNewSession}
             title="Obrolan baru"
             aria-label="Mulai obrolan baru"
-            className={`ai-btn-press ai-icon-pop inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#2F2C28] bg-[#1F1E1C] px-2.5 text-[11px] font-medium text-[#D8D3CA] hover:border-[#F6BA42]/50 hover:text-white ${
+            className={`ai-btn-press ai-icon-pop inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 text-[11px] font-medium text-[#141414] hover:border-[#BE2930]/45 hover:bg-white ${
               sidebarOpen ? "md:hidden" : ""
             }`}
           >
@@ -882,16 +878,16 @@ export function AiChatView({
           <div className="ai-hero-in flex flex-1 flex-col items-center justify-center px-4 pb-24 pt-6 sm:px-8 lg:pb-10">
             <div className="mb-6 max-w-[520px] text-center">
               <h2
-                className="ai-hero-in text-balance text-2xl font-bold tracking-tight text-[#F4F1EC] sm:text-[28px]"
+                className="ai-hero-in text-balance text-2xl font-bold tracking-tight text-[#141414] sm:text-[28px]"
                 style={{ animationDelay: "40ms" }}
               >
                 Mau analisis atau susun apa hari ini?
               </h2>
               <p
-                className="ai-hero-in mt-1.5 text-xs leading-relaxed text-[#9E988F] sm:text-[13px]"
+                className="ai-hero-in mt-1.5 text-xs leading-relaxed text-[#5C5752] sm:text-[13px]"
                 style={{ animationDelay: "110ms" }}
               >
-                Tanya tren unggahan @surabaya, uji ide konten, atau susun brief 5 slide.
+                Tanya tren unggahan @surabaya, pakai koleksi tersimpan, atau susun brief 5 slide.
               </p>
             </div>
             <div className="ai-hero-in w-full" style={{ animationDelay: "160ms" }}>

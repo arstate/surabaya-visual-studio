@@ -41,7 +41,7 @@ function ActivityRail({
   continues: boolean;
   failed: boolean;
 }) {
-  const stroke = failed ? "#BE2930" : "#35322D";
+  const stroke = failed ? "#BE2930" : "#EAE6E0";
   const branchY = ROW_H / 2;
   const bendY = branchY - BEND_R;
   return (
@@ -73,7 +73,7 @@ function ActivityRail({
 }
 
 function nodeIcon(type: ChatTraceNode["type"], failed: boolean) {
-  const cls = `size-3.5 shrink-0 ${failed ? "text-[#EF844F]" : "text-[#9E988F]"}`;
+  const cls = `size-3.5 shrink-0 ${failed ? "text-[#BE2930]" : "text-[#5C5752]"}`;
   if (type === "reasoning") return <Brain className={cls} aria-hidden="true" />;
   if (type === "data") return <Database className={cls} aria-hidden="true" />;
   if (type === "action") return <ArrowRight className={cls} aria-hidden="true" />;
@@ -137,7 +137,7 @@ function TraceRow({
         {isRunning ? (
           <span
             aria-hidden="true"
-            className="size-3 animate-spin rounded-full border-[1.5px] border-[#4A463F] border-t-[#F6BA42]"
+            className="size-3 animate-spin rounded-full border-[1.5px] border-[#EAE6E0] border-t-[#BE2930]"
           />
         ) : (
           nodeIcon(node.type, failed)
@@ -158,26 +158,26 @@ function TraceRow({
           <span
             className={`shrink-0 text-[12px] font-medium leading-[18px] transition-colors ${
               failed
-                ? "text-[#EF844F]"
+                ? "text-[#BE2930]"
                 : expandable
-                  ? "text-[#A8A39B] group-hover/chip:text-[#F4F1EC]"
-                  : "text-[#A8A39B]"
+                  ? "text-[#5C5752] group-hover/chip:text-[#141414]"
+                  : "text-[#5C5752]"
             }`}
           >
             {node.label}
           </span>
           {secs ? (
-            <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[#7C776F]">
+            <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[#5C5752]">
               {secs}
             </span>
           ) : null}
           {node.detail ? (
-            <span className="inline-flex h-[20px] min-w-0 max-w-[56%] shrink items-center overflow-hidden rounded-[5px] bg-[#24221F] px-2 font-mono text-[10.5px] text-[#D8D3CA]">
+            <span className="inline-flex h-[20px] min-w-0 max-w-[56%] shrink items-center overflow-hidden rounded-[5px] bg-[#F7F5F2] px-2 font-mono text-[10.5px] text-[#141414]">
               <span className="truncate">{node.detail}</span>
             </span>
           ) : null}
           {expandable ? (
-            <span className="flex size-4 shrink-0 items-center justify-center text-[#7C776F] transition-colors group-hover/chip:text-[#E5E0D7]">
+            <span className="flex size-4 shrink-0 items-center justify-center text-[#5C5752] transition-colors group-hover/chip:text-[#141414]">
               <ChevronDown
                 className={`size-3 transition-transform duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
                   open ? "rotate-0" : "-rotate-90"
@@ -206,11 +206,11 @@ function TraceRow({
                     maskImage: mask,
                   }}
                 >
-                  <div className="flex flex-col gap-1 border-l border-[#2E2B27] pl-3">
+                  <div className="flex flex-col gap-1 border-l border-[#EAE6E0] pl-3">
                     {lines.map((line, i) => (
                       <p
                         key={i}
-                        className="m-0 text-[12px] leading-[19px] text-[#B5AFA5]"
+                        className="m-0 text-[12px] leading-[19px] text-[#5C5752]"
                         style={{ animation: "agent-fade 320ms cubic-bezier(0.16,1,0.3,1) both" }}
                       >
                         {line}
@@ -219,7 +219,7 @@ function TraceRow({
                   </div>
                 </div>
               ) : (
-                <div className="my-1 rounded-lg border border-[#2B2925] bg-[#191816] px-3 py-2 font-mono text-[11px] leading-[18px] text-[#C4BEB4]">
+                <div className="my-1 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 font-mono text-[11px] leading-[18px] text-[#141414]">
                   {lines.map((line, i) => (
                     <div key={i} className="truncate">
                       {line}
@@ -272,12 +272,12 @@ export function AiThinkingTrace({
         type="button"
         aria-expanded={expanded}
         onClick={() => setManualExpanded((prev) => !(prev !== null ? prev : isWorking))}
-        className="group flex h-[26px] w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-[12px] leading-[18px] text-[#9E988F] transition-colors hover:text-[#F4F1EC] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F6BA42]/60"
+        className="group flex h-[26px] w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-[12px] leading-[18px] text-[#5C5752] transition-colors hover:text-[#141414] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#BE2930]/60"
       >
         <span className="relative h-[18px] w-[22px] shrink-0">
           <ChevronDown
             aria-hidden="true"
-            className="absolute size-3.5 text-[#9E988F] transition-transform duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="absolute size-3.5 text-[#5C5752] transition-transform duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
             style={{
               left: TRUNK_X - 7,
               top: 2,
@@ -286,22 +286,14 @@ export function AiThinkingTrace({
           />
         </span>
         {isWorking ? (
-          <span
-            className="truncate bg-clip-text font-medium text-transparent motion-reduce:animate-none"
-            style={{
-              backgroundImage:
-                "linear-gradient(100deg, #8F8A82 40%, #F4F1EC 50%, #8F8A82 60%)",
-              backgroundSize: "220% 100%",
-              animation: "agent-shimmer 2.8s linear infinite",
-            }}
-          >
+          <span className="truncate font-semibold text-[#141414]">
             {title}
           </span>
         ) : (
           <span className="truncate font-normal">{title}</span>
         )}
         {typeof totalMs === "number" ? (
-          <span className="ml-1 shrink-0 font-mono text-[10.5px] tabular-nums text-[#7C776F]">
+          <span className="ml-1 shrink-0 font-mono text-[10.5px] tabular-nums text-[#5C5752]">
             {(totalMs / 1000).toFixed(1)}s
           </span>
         ) : null}

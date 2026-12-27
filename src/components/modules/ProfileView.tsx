@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
 import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
+import { AvatarCropModal } from "@/components/ui/AvatarCropModal";
 import { Check } from "lucide-react";
 import { DivisionChipPicker } from "@/components/ui/DivisionChipPicker";
 import { StatusPill } from "@/components/ui/CopyButton";
@@ -72,6 +73,7 @@ export function ProfileView({
     });
   };
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [pinBusy, setPinBusy] = useState(false);
   const [confirmProfileAction, setConfirmProfileAction] = useState<"avatar" | "pin" | null>(null);
   const [notice, setNotice] = useState("");
@@ -129,16 +131,22 @@ export function ProfileView({
     }
   };
 
-  const handleAvatarUpload = async (file: File | undefined) => {
+  const handleAvatarSelected = (file: File | undefined) => {
     if (!file) return;
     if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type)) {
       setError("Format foto harus PNG, JPG, atau WebP.");
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setError("Ukuran foto maksimal 2 MB.");
+    if (file.size > 25 * 1024 * 1024) {
+      setError("Ukuran foto sumber maksimal 25 MB.");
       return;
     }
+    setError("");
+    setCropFile(file);
+  };
+
+  const handleAvatarUpload = async (file: File | undefined) => {
+    if (!file) return;
     setUploadingAvatar(true);
     setError("");
     try {
@@ -155,7 +163,8 @@ export function ProfileView({
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Gagal mengunggah foto.");
       onProfileUpdated(json.profile);
-      showNotice("Foto profil 1:1 tersimpan.");
+      setCropFile(null);
+      showNotice("Foto profil 1:1 berhasil dipotong, dikompres, dan disimpan.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengunggah foto.");
     } finally {
@@ -219,17 +228,39 @@ export function ProfileView({
     }
   };
 
-  // Activity stats integrated with ReviewProject store
-  const myComments = projects.flatMap((p) =>
-    p.comments
-      .filter(
-        (c) =>
-          c.authorId === profile.id ||
-          c.author.toLowerCase() === profile.name.toLowerCase() ||
-          c.author.toLowerCase() === profile.username.toLowerCase(),
-      )
-      .map((c) => ({ ...c, projectId: p.id, projectTitle: p.title, projectStatus: p.status })),
-  );
+  // Activity stats integrated with ReviewProject store (including comment replies + teamRoles)
+  const isMe = (authorId?: string, authorName?: string) =>
+    (authorId && authorId === profile.id) ||
+    (authorName || "").trim().toLowerCase() === profile.name.trim().toLowerCase() ||
+    (authorName || "").trim().toLowerCase() === profile.username.trim().toLowerCase();
+
+  const myComments = projects.flatMap((p) => {
+    const direct = p.comments
+      .filter((c) => isMe(c.authorId, c.author))
+      .map((c) => ({
+        id: c.id,
+        projectId: p.id,
+        projectTitle: p.title,
+        slideNumber: c.slideNumber,
+        text: c.text,
+        createdAt: c.createdAt,
+        replyTo: undefined as string | undefined,
+      }));
+    const replies = p.comments.flatMap((c) =>
+      (c.replies ?? [])
+        .filter((r) => isMe(r.authorId, r.author))
+        .map((r) => ({
+          id: r.id,
+          projectId: p.id,
+          projectTitle: p.title,
+          slideNumber: c.slideNumber,
+          text: r.text,
+          createdAt: r.createdAt,
+          replyTo: c.author,
+        })),
+    );
+    return [...direct, ...replies];
+  });
   myComments.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const myProjects = projects.filter((p) =>
@@ -238,12 +269,21 @@ export function ProfileView({
       : p.pic.trim().toLowerCase() === profile.name.trim().toLowerCase(),
   );
 
+  const myCrewProjects = projects.filter((p) =>
+    (p.teamRoles ?? []).some(
+      (tr) =>
+        tr.userId === profile.id ||
+        tr.name.trim().toLowerCase() === profile.name.trim().toLowerCase(),
+    ),
+  );
+
   const myApprovals = projects.filter(
     (p) =>
       p.status === "acc" &&
       (p.approvedById === profile.id ||
         (p.approvedBy || "").toLowerCase() === profile.name.toLowerCase()),
   );
+  const canReviewAcc = hasRole(currentRoles, "Reviewer / Atasan");
 
   return (
     <div className="space-y-5">
@@ -284,7 +324,7 @@ export function ProfileView({
                       className="sr-only"
                       disabled={uploadingAvatar}
                       onChange={(e) => {
-                        void handleAvatarUpload(e.target.files?.[0]);
+                        handleAvatarSelected(e.target.files?.[0]);
                         e.target.value = "";
                       }}
                     />
@@ -302,7 +342,7 @@ export function ProfileView({
                   ) : null}
                 </div>
                 <p className="mt-1.5 text-[10.5px] text-[#5C5752]">
-                  Format PNG/JPG/WebP, maks 2 MB. Dipotong persegi 1:1.
+                  Bebas pilih PNG/JPG/WebP hingga 25 MB. Bisa crop 1:1 &amp; otomatis dikompres.
                 </p>
               </div>
             </div>
@@ -471,7 +511,7 @@ export function ProfileView({
         <div className="min-w-0 space-y-5">
           <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-2xl border border-[#EAE6E0] bg-[#FCFBF9] p-3.5">
-              <p className="text-[11px] font-medium text-[#5C5752]">Komentar</p>
+              <p className="text-[11px] font-medium text-[#5C5752]">Komentar &amp; Balasan</p>
               <p className="mt-0.5 font-mono text-2xl font-bold text-[#141414] tabular-nums">
                 {myComments.length}
               </p>
@@ -483,9 +523,11 @@ export function ProfileView({
               </p>
             </div>
             <div className="rounded-2xl border border-[#6DA06F]/40 bg-[#ECF4EC] p-3.5">
-              <p className="text-[11px] font-medium text-[#141414]">ACC Diberi</p>
+              <p className="text-[11px] font-medium text-[#141414]">
+                {canReviewAcc ? "ACC Diberi" : "Kru Produksi"}
+              </p>
               <p className="mt-0.5 font-mono text-2xl font-bold text-[#141414] tabular-nums">
-                {myApprovals.length}
+                {canReviewAcc ? myApprovals.length : myCrewProjects.length}
               </p>
             </div>
           </div>
@@ -510,6 +552,7 @@ export function ProfileView({
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-[11px] font-bold text-[#8E1E24]">
                         {c.projectTitle} · S{String(c.slideNumber).padStart(2, "0")}
+                        {c.replyTo ? ` · Balas ${c.replyTo}` : ""}
                       </span>
                       <span className="shrink-0 font-mono text-[10px] text-[#5C5752]">
                         {formatTimeWib(c.createdAt)}
@@ -604,6 +647,12 @@ export function ProfileView({
           </section>
         </div>
       </div>
+
+      <AvatarCropModal
+        file={cropFile}
+        onCancel={() => setCropFile(null)}
+        onConfirm={(compressed) => handleAvatarUpload(compressed)}
+      />
 
       <ConfirmDeleteModal
         open={confirmProfileAction !== null}

@@ -1,0 +1,123 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getActiveProfile } from "@/lib/auth";
+import {
+  createSavedCollection,
+  deleteSavedCollection,
+  deleteSavedReference,
+  listSavedCollections,
+  listSavedReferences,
+  saveReferenceItem,
+} from "@/lib/sqlite";
+
+export const dynamic = "force-dynamic";
+
+const postSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("create_collection"),
+    name: z.string().trim().min(2, "Nama kelompok minimal 2 karakter.").max(60),
+    description: z.string().trim().max(160).optional(),
+  }),
+  z.object({
+    action: z.literal("save_item"),
+    collectionId: z.string().trim().min(1),
+    kind: z.enum(["ig_post", "fresh_idea"]).default("ig_post"),
+    title: z.string().trim().min(1).max(200),
+    caption: z.string().max(2000).optional(),
+    sourceAccount: z.string().max(80).optional(),
+    mediaType: z.enum(["reel", "carousel", "photo"]).optional(),
+    aspectRatio: z.enum(["4:5", "9:16", "1:1"]).optional(),
+    thumbUrl: z.string().max(1000).optional(),
+    mediaUrl: z.string().max(1000).optional(),
+    slides: z
+      .array(
+        z.object({
+          id: z.string(),
+          mediaType: z.enum(["image", "video"]),
+          url: z.string(),
+          thumbUrl: z.string(),
+        }),
+      )
+      .optional(),
+    permalink: z.string().max(500).optional(),
+    likes: z.number().optional(),
+    comments: z.number().optional(),
+    ideaJson: z.string().max(4000).optional(),
+  }),
+]);
+
+export async function GET(req: Request) {
+  const activeProfile = await getActiveProfile();
+  if (!activeProfile) {
+    return NextResponse.json({ ok: false, error: "Silakan masuk ke profil terlebih dahulu." }, { status: 401 });
+  }
+  const { searchParams } = new URL(req.url);
+  const collectionId = (searchParams.get("collectionId") || "").trim() || undefined;
+  return NextResponse.json({
+    ok: true,
+    collections: listSavedCollections(),
+    items: listSavedReferences(collectionId),
+  });
+}
+
+export async function POST(req: Request) {
+  const activeProfile = await getActiveProfile();
+  if (!activeProfile) {
+    return NextResponse.json({ ok: false, error: "Silakan masuk ke profil terlebih dahulu." }, { status: 401 });
+  }
+  const body = await req.json().catch(() => null);
+  const parsed = postSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { ok: false, error: parsed.error.issues[0]?.message || "Input tidak valid." },
+      { status: 400 },
+    );
+  }
+
+  if (parsed.data.action === "create_collection") {
+    const collection = createSavedCollection({
+      name: parsed.data.name,
+      description: parsed.data.description,
+      createdById: activeProfile.id,
+      createdBy: activeProfile.name,
+    });
+    return NextResponse.json({
+      ok: true,
+      collection,
+      collections: listSavedCollections(),
+    });
+  }
+
+  const item = saveReferenceItem({
+    ...parsed.data,
+    savedById: activeProfile.id,
+    savedBy: activeProfile.name,
+  });
+  return NextResponse.json({
+    ok: true,
+    item,
+    collections: listSavedCollections(),
+  });
+}
+
+export async function DELETE(req: Request) {
+  const activeProfile = await getActiveProfile();
+  if (!activeProfile) {
+    return NextResponse.json({ ok: false, error: "Silakan masuk ke profil terlebih dahulu." }, { status: 401 });
+  }
+  const { searchParams } = new URL(req.url);
+  const itemId = searchParams.get("itemId");
+  const collectionId = searchParams.get("collectionId");
+  if (itemId) {
+    deleteSavedReference(itemId);
+  } else if (collectionId) {
+    deleteSavedCollection(collectionId);
+  } else {
+    return NextResponse.json({ ok: false, error: "Parameter hapus wajib diisi." }, { status: 400 });
+  }
+  return NextResponse.json({
+    ok: true,
+    collections: listSavedCollections(),
+    items: listSavedReferences(),
+  });
+}

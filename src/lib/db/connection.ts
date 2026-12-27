@@ -147,6 +147,43 @@ export function getDb(): DatabaseSync {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_storyboard_project ON storyboard_scenes(project_id, scene_order ASC, created_at ASC);
+    CREATE TABLE IF NOT EXISTS saved_collections (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_by_id TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS saved_references (
+      id TEXT PRIMARY KEY,
+      collection_id TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'ig_post',
+      title TEXT NOT NULL,
+      caption TEXT NOT NULL DEFAULT '',
+      source_account TEXT NOT NULL DEFAULT '',
+      media_type TEXT NOT NULL DEFAULT 'photo',
+      aspect_ratio TEXT NOT NULL DEFAULT '4:5',
+      thumb_url TEXT NOT NULL DEFAULT '',
+      media_url TEXT NOT NULL DEFAULT '',
+      slides_json TEXT NOT NULL DEFAULT '[]',
+      permalink TEXT NOT NULL DEFAULT '',
+      likes INTEGER NOT NULL DEFAULT 0,
+      comments INTEGER NOT NULL DEFAULT 0,
+      idea_json TEXT NOT NULL DEFAULT '',
+      saved_by_id TEXT NOT NULL DEFAULT '',
+      saved_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(collection_id) REFERENCES saved_collections(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_saved_refs_collection ON saved_references(collection_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS ig_ref_custom_accounts (
+      username TEXT PRIMARY KEY,
+      label TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Favorit Tim',
+      added_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
   // Migration for existing DBs created before attachments_json existed
   const msgCols = db.prepare("PRAGMA table_info(ai_messages)").all() as Array<{ name: string }>;
