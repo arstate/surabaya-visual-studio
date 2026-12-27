@@ -292,20 +292,46 @@ export function MoodboardSection({
                 ? item.url
                 : null;
             const isPdf = item.kind === "pdf" || isPdfItemUrl(safeUrl);
-            return (
-              <article
-                key={item.id}
-                className={`card-warm flex flex-col overflow-hidden ${isPdf ? "sm:col-span-2 lg:col-span-3" : ""}`}
-              >
-                {isPdf && safeUrl ? (
-                  <div className="border-b border-[#EAE6E0]">
-                    <PdfFrameViewer
-                      src={safeUrl}
-                      title={item.title}
-                      heightClass="h-[72vh] min-h-[640px] max-h-[960px]"
-                    />
+            if (isPdf && safeUrl) {
+              return (
+                <article key={item.id} className="card-warm flex flex-col overflow-hidden sm:col-span-2 lg:col-span-3">
+                  <PdfFrameViewer
+                    src={safeUrl}
+                    title={item.title}
+                    badge="PDF"
+                    heightClass="h-[78vh] min-h-[720px] max-h-[1040px]"
+                    actions={
+                      canManage(item.createdById) ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          aria-label="Hapus PDF moodboard"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null
+                    }
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE6E0] bg-white px-4 py-2.5">
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-[#141414]">{item.title}</h3>
+                      {item.note ? (
+                        <p className="mt-0.5 text-[11px] text-[#5C5752]">{item.note}</p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <ProfileAvatar name={item.createdBy} src={item.createdByAvatar} size="xs" />
+                      <span className="text-[10px] font-medium text-[#5C5752]">{item.createdBy}</span>
+                    </div>
                   </div>
-                ) : item.kind === "image" && safeUrl ? (
+                </article>
+              );
+            }
+            return (
+              <article key={item.id} className="card-warm flex flex-col overflow-hidden">
+                {item.kind === "image" && safeUrl ? (
                   <div className="aspect-[4/3] w-full overflow-hidden bg-[#141414]">
                     <img
                       src={safeUrl}
