@@ -1,9 +1,10 @@
 import type { IgInsightMetrics } from "@/lib/ig-insight-estimator";
 import { formatShortDateId } from "@/lib/format";
 
-const PANEL_W = 390;
-const PANEL_H = 844;
-const SCALE = 2; // 780 x 1688 px per panel
+// iPhone SE logical viewport: 375 x 667 px
+const PANEL_W = 375;
+const PANEL_H = 667;
+const SCALE = 2; // High-res 750 x 1334 px per panel (1540 x 1334 for both)
 
 const fmtIg = (n: number) => Math.round(n).toLocaleString("en-US");
 const fmtPctIg = (n: number) => `${n.toFixed(1).replace(".", ",")}%`;
@@ -55,6 +56,71 @@ async function loadProxyImage(rawUrl: string): Promise<HTMLImageElement | null> 
   });
 }
 
+function drawIosStatusBar(ctx: CanvasRenderingContext2D, ox: number, timeStr: string) {
+  ctx.save();
+  const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+  // 10.06 / 10.07 text
+  ctx.fillStyle = "#141414";
+  ctx.font = `700 12px ${font}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(timeStr, ox + 14, 18);
+
+  // Tiny navigation/location arrow next to time
+  const ax = ox + 14 + ctx.measureText(timeStr).width + 3;
+  ctx.beginPath();
+  ctx.moveTo(ax, 15);
+  ctx.lineTo(ax + 7, 18);
+  ctx.lineTo(ax + 2, 22);
+  ctx.lineTo(ax + 2, 19);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cell signal: 4 bars
+  const rx = ox + PANEL_W - 14;
+  const cx = rx - 54;
+  for (let i = 0; i < 4; i++) {
+    const bh = 3.5 + i * 2.3;
+    const by = 22 - bh;
+    ctx.fillRect(cx + i * 3.5, by, 2.2, bh);
+  }
+
+  // WiFi icon
+  const wx = rx - 33;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#141414";
+  ctx.beginPath();
+  ctx.arc(wx, 19, 7.5, -Math.PI * 0.75, -Math.PI * 0.25);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(wx, 19, 4.5, -Math.PI * 0.75, -Math.PI * 0.25);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(wx, 18.5, 1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Battery icon + 84 text
+  const bx = rx - 18;
+  roundRect(ctx, bx, 13, 17, 10, 2.5);
+  ctx.strokeStyle = "#141414";
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  roundRect(ctx, bx + 1.2, 14.2, 14.6, 7.6, 1.5);
+  ctx.fillStyle = "#141414";
+  ctx.fill();
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `700 7px ${font}`;
+  ctx.textAlign = "center";
+  ctx.fillText("84", bx + 8.5, 18);
+  // Battery terminal nipple
+  ctx.fillStyle = "#141414";
+  ctx.fillRect(bx + 17.5, 16, 1.2, 4);
+
+  ctx.restore();
+}
+
 function drawTopBar(ctx: CanvasRenderingContext2D, ox: number, title: string) {
   // Back chevron (<) flush left, matching IG mobile header
   ctx.strokeStyle = "#141414";
@@ -62,23 +128,23 @@ function drawTopBar(ctx: CanvasRenderingContext2D, ox: number, title: string) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  ctx.moveTo(ox + 20, 23);
-  ctx.lineTo(ox + 12, 31);
-  ctx.lineTo(ox + 20, 39);
+  ctx.moveTo(ox + 18, 38);
+  ctx.lineTo(ox + 12, 44);
+  ctx.lineTo(ox + 18, 50);
   ctx.stroke();
 
   // Centered bold title
   ctx.fillStyle = "#141414";
-  ctx.font = '700 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(title, ox + PANEL_W / 2, 31);
+  ctx.fillText(title, ox + PANEL_W / 2, 44);
 
   // Horizontal three dots (...) flush right
   ctx.fillStyle = "#141414";
-  for (const dx of [-6, 0, 6]) {
+  for (const dx of [-5, 0, 5]) {
     ctx.beginPath();
-    ctx.arc(ox + PANEL_W - 22 + dx, 31, 1.9, 0, Math.PI * 2);
+    ctx.arc(ox + PANEL_W - 18 + dx, 44, 1.7, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -86,15 +152,15 @@ function drawTopBar(ctx: CanvasRenderingContext2D, ox: number, title: string) {
 function drawInfoCircle(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
   ctx.save();
   ctx.strokeStyle = "#262626";
-  ctx.lineWidth = 1.25;
+  ctx.lineWidth = 1.15;
   ctx.beginPath();
-  ctx.arc(cx, cy, 6.2, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
   ctx.stroke();
   ctx.fillStyle = "#262626";
   ctx.beginPath();
-  ctx.arc(cx, cy - 2.6, 0.9, 0, Math.PI * 2);
+  ctx.arc(cx, cy - 2.2, 0.8, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillRect(cx - 0.7, cy - 0.5, 1.4, 4.1);
+  ctx.fillRect(cx - 0.6, cy - 0.4, 1.2, 3.5);
   ctx.restore();
 }
 
@@ -108,60 +174,60 @@ function drawActionIcon(
   ctx.translate(cx, cy);
   ctx.fillStyle = "#141414";
   ctx.strokeStyle = "#141414";
-  ctx.lineWidth = 1.9;
+  ctx.lineWidth = 1.8;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   if (kind === "like") {
     ctx.beginPath();
-    ctx.moveTo(0, 7.5);
-    ctx.bezierCurveTo(-11, 0, -10, -8.5, -4.5, -8.5);
-    ctx.bezierCurveTo(-1.5, -8.5, 0, -5.8, 0, -5.8);
-    ctx.bezierCurveTo(0, -5.8, 1.5, -8.5, 4.5, -8.5);
-    ctx.bezierCurveTo(10, -8.5, 11, 0, 0, 7.5);
+    ctx.moveTo(0, 6.5);
+    ctx.bezierCurveTo(-9.5, 0, -8.5, -7.5, -3.8, -7.5);
+    ctx.bezierCurveTo(-1.2, -7.5, 0, -5, 0, -5);
+    ctx.bezierCurveTo(0, -5, 1.2, -7.5, 3.8, -7.5);
+    ctx.bezierCurveTo(8.5, -7.5, 9.5, 0, 0, 6.5);
     ctx.closePath();
     ctx.fill();
   } else if (kind === "comment") {
     ctx.beginPath();
-    ctx.arc(0, -0.5, 8.2, 0, Math.PI * 2);
+    ctx.arc(0, -0.5, 7, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(-2.5, 6.2);
-    ctx.lineTo(-7.2, 8.6);
-    ctx.lineTo(-5.8, 3.2);
+    ctx.moveTo(-2, 5.2);
+    ctx.lineTo(-6, 7.2);
+    ctx.lineTo(-4.8, 2.7);
     ctx.closePath();
     ctx.fill();
   } else if (kind === "share") {
     ctx.beginPath();
-    ctx.moveTo(-8.5, -6.2);
-    ctx.lineTo(8.5, -6.2);
-    ctx.lineTo(-1, 8.2);
-    ctx.lineTo(-2.2, 0.2);
+    ctx.moveTo(-7, -5);
+    ctx.lineTo(7, -5);
+    ctx.lineTo(-0.8, 6.8);
+    ctx.lineTo(-1.8, 0.2);
     ctx.closePath();
     ctx.fill();
   } else if (kind === "repost") {
     ctx.beginPath();
-    ctx.arc(0, 0, 6.8, -Math.PI * 0.85, -Math.PI * 0.15);
+    ctx.arc(0, 0, 5.8, -Math.PI * 0.85, -Math.PI * 0.15);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(0, 0, 6.8, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.arc(0, 0, 5.8, Math.PI * 0.15, Math.PI * 0.85);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(4.2, -5.8);
-    ctx.lineTo(7.4, -3.2);
-    ctx.lineTo(4.1, -1.3);
+    ctx.moveTo(3.6, -4.8);
+    ctx.lineTo(6.2, -2.6);
+    ctx.lineTo(3.5, -1);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(-4.2, 5.8);
-    ctx.lineTo(-7.4, 3.2);
-    ctx.lineTo(-4.1, 1.3);
+    ctx.moveTo(-3.6, 4.8);
+    ctx.lineTo(-6.2, 2.6);
+    ctx.lineTo(-3.5, 1);
     ctx.stroke();
   } else {
     ctx.beginPath();
-    ctx.moveTo(-6.2, -8);
-    ctx.lineTo(6.2, -8);
-    ctx.lineTo(6.2, 8);
-    ctx.lineTo(0, 3.4);
-    ctx.lineTo(-6.2, 8);
+    ctx.moveTo(-5.2, -6.8);
+    ctx.lineTo(5.2, -6.8);
+    ctx.lineTo(5.2, 6.8);
+    ctx.lineTo(0, 2.8);
+    ctx.lineTo(-5.2, 6.8);
     ctx.closePath();
     ctx.fill();
   }
@@ -182,15 +248,16 @@ function drawLeftPanel(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(ox, 0, PANEL_W, PANEL_H);
 
+  drawIosStatusBar(ctx, ox, "10.06");
   drawTopBar(ctx, ox, isReel ? "Insight reel" : "Insight postingan");
 
   // Thumbnail
-  const tw = isReel ? 112 : 124;
-  const th = isReel ? 192 : 155;
+  const tw = isReel ? 84 : 96;
+  const th = isReel ? 142 : 118;
   const tx = ox + (PANEL_W - tw) / 2;
-  const ty = 64;
+  const ty = 66;
   ctx.save();
-  roundRect(ctx, tx, ty, tw, th, 14);
+  roundRect(ctx, tx, ty, tw, th, 10);
   ctx.fillStyle = "#1F1D1A";
   ctx.fill();
   ctx.clip();
@@ -203,26 +270,26 @@ function drawLeftPanel(
   ctx.restore();
   ctx.strokeStyle = "#E8E8E8";
   ctx.lineWidth = 1;
-  roundRect(ctx, tx, ty, tw, th, 14);
+  roundRect(ctx, tx, ty, tw, th, 10);
   ctx.stroke();
 
   // Caption + date
   ctx.fillStyle = "#141414";
-  ctx.font = `700 13.5px ${font}`;
+  ctx.font = `700 12px ${font}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  ctx.fillText(truncateText(ctx, post.title, PANEL_W - 48), ox + PANEL_W / 2, ty + th + 16);
+  ctx.fillText(truncateText(ctx, post.title, PANEL_W - 40), ox + PANEL_W / 2, ty + th + 10);
 
   ctx.fillStyle = "#737373";
-  ctx.font = `400 11.5px ${font}`;
+  ctx.font = `400 10px ${font}`;
   ctx.fillText(
     `${formatShortDateId(post.date)} · @${insight.accountUsername}`,
     ox + PANEL_W / 2,
-    ty + th + 36,
+    ty + th + 26,
   );
 
   // 5 icons row
-  const rowY = ty + th + 82;
+  const rowY = ty + th + 58;
   const cols: Array<{ kind: "like" | "comment" | "share" | "repost" | "save"; val: number }> = [
     { kind: "like", val: insight.likes },
     { kind: "comment", val: insight.comments },
@@ -235,88 +302,85 @@ function drawLeftPanel(
     const cx = ox + 12 + colW * i + colW / 2;
     drawActionIcon(ctx, c.kind, cx, rowY);
     ctx.fillStyle = "#141414";
-    ctx.font = `500 13px ${font}`;
+    ctx.font = `500 11.5px ${font}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillText(fmtIg(c.val), cx, rowY + 17);
+    ctx.fillText(fmtIg(c.val), cx, rowY + 13);
   });
 
-  // Grey divider band
-  const divY = rowY + 52;
-  ctx.fillStyle = "#F3F3F3";
-  ctx.fillRect(ox, divY, PANEL_W, 7);
-
   // Ringkasan section
-  let y = divY + 28;
+  let y = rowY + 44;
   ctx.fillStyle = "#141414";
-  ctx.font = `700 16.5px ${font}`;
+  ctx.font = `700 14px ${font}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText("Ringkasan", ox + 20, y);
-  drawInfoCircle(ctx, ox + 20 + ctx.measureText("Ringkasan").width + 13, y);
+  ctx.fillText("Ringkasan", ox + 18, y);
+  drawInfoCircle(ctx, ox + 18 + ctx.measureText("Ringkasan").width + 10, y);
 
-  y += 34;
+  y += 24;
   const drawRow = (label: string, val: string, boldVal = false) => {
     ctx.fillStyle = "#141414";
-    ctx.font = `400 14.5px ${font}`;
+    ctx.font = `400 12.5px ${font}`;
     ctx.textAlign = "left";
-    ctx.fillText(label, ox + 20, y);
-    ctx.font = `${boldVal ? "600" : "400"} 14.5px ${font}`;
+    ctx.fillText(label, ox + 18, y);
+    ctx.font = `${boldVal ? "600" : "400"} 12.5px ${font}`;
     ctx.textAlign = "right";
-    ctx.fillText(val, ox + PANEL_W - 20, y);
+    ctx.fillText(val, ox + PANEL_W - 18, y);
   };
   const drawSubRow = (label: string, val: string) => {
     ctx.fillStyle = "#737373";
-    ctx.font = `400 12px ${font}`;
+    ctx.font = `400 10.5px ${font}`;
     ctx.textAlign = "left";
-    ctx.fillText(label, ox + 20, y);
+    ctx.fillText(label, ox + 18, y);
     ctx.textAlign = "right";
-    ctx.fillText(val, ox + PANEL_W - 20, y);
+    ctx.fillText(val, ox + PANEL_W - 18, y);
   };
 
   drawRow("Tayangan", fmtIg(insight.viewsTotal), true);
-  y += 20;
+  y += 16;
   drawSubRow("Instagram", fmtIg(insight.viewsInstagram));
-  y += 17;
+  y += 14;
   drawSubRow("Facebook", fmtIg(insight.viewsFacebook));
-  y += 34;
+  y += 26;
 
   if (isReel) {
     drawRow("Waktu nonton", insight.watchTimeLabel);
-    y += 32;
+    y += 24;
   }
   drawRow("Interaksi", fmtIg(insight.interactionsTotal));
-  y += 32;
+  y += 24;
   drawRow("Aktivitas profil", fmtIg(insight.profileActivity));
 
-  // Bottom divider & Tayangan teaser
-  y += 34;
-  ctx.fillStyle = "#F3F3F3";
-  ctx.fillRect(ox, y, PANEL_W, 7);
-  y += 30;
+  // Bottom Tayangan teaser
+  y += 24;
   ctx.fillStyle = "#141414";
-  ctx.font = `700 16.5px ${font}`;
+  ctx.font = `700 14px ${font}`;
   ctx.textAlign = "left";
-  ctx.fillText("Tayangan", ox + 20, y);
-  drawInfoCircle(ctx, ox + 20 + ctx.measureText("Tayangan").width + 13, y);
+  ctx.fillText("Tayangan", ox + 18, y);
+  drawInfoCircle(ctx, ox + 18 + ctx.measureText("Tayangan").width + 10, y);
 
-  // Peeking donut arc at very bottom matching IG scroll
+  // Peeking donut arc at bottom
   ctx.save();
   ctx.beginPath();
-  ctx.rect(ox, PANEL_H - 96, PANEL_W, 96);
+  ctx.rect(ox, PANEL_H - 44, PANEL_W, 44);
   ctx.clip();
   ctx.strokeStyle = "#D900C4";
-  ctx.lineWidth = 11;
+  ctx.lineWidth = 8;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.arc(ox + PANEL_W / 2, PANEL_H + 56, 126, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.arc(ox + PANEL_W / 2, PANEL_H + 50, 92, Math.PI * 1.15, Math.PI * 1.85);
   ctx.stroke();
   ctx.restore();
 
-  // Panel crisp hairline border
-  ctx.strokeStyle = "#D9D9D9";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(ox + 0.75, 0.75, PANEL_W - 1.5, PANEL_H - 1.5);
+  // iOS Home indicator
+  ctx.fillStyle = "#141414";
+  roundRect(ctx, ox + (PANEL_W - 110) / 2, PANEL_H - 8, 110, 3.5, 2);
+  ctx.fill();
+
+  // Panel outline
+  ctx.strokeStyle = "#D4D4D4";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(ox + 0.5, 0.5, PANEL_W - 1, PANEL_H - 1);
   ctx.restore();
 }
 
@@ -333,21 +397,22 @@ function drawRightPanel(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(ox, 0, PANEL_W, PANEL_H);
 
+  drawIosStatusBar(ctx, ox, "10.06");
   drawTopBar(ctx, ox, isReel ? "Insight reel" : "Insight postingan");
 
   // Tayangan heading
   ctx.fillStyle = "#141414";
-  ctx.font = `700 16.5px ${font}`;
+  ctx.font = `700 14px ${font}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText("Tayangan", ox + 20, 74);
-  drawInfoCircle(ctx, ox + 20 + ctx.measureText("Tayangan").width + 13, 74);
+  ctx.fillText("Tayangan", ox + 18, 70);
+  drawInfoCircle(ctx, ox + 18 + ctx.measureText("Tayangan").width + 10, 70);
 
-  // Donut Ring: Magenta #D900C4 (Pengikut) clockwise from 12 o'clock, Purple #6C1BFF (Bukan pengikut)
+  // Donut Ring: Magenta #D900C4 (Pengikut) + Purple #6C1BFF (Bukan pengikut)
   const cx = ox + PANEL_W / 2;
-  const cy = 240;
-  const r = 122;
-  const lineW = 12;
+  const cy = 188;
+  const r = 92;
+  const lineW = 8;
   const capRad = lineW / 2 / r;
   const gapRad = 0.08 + capRad * 2;
   const start = -Math.PI / 2;
@@ -372,75 +437,80 @@ function drawRightPanel(
 
   // Center numbers
   ctx.fillStyle = "#737373";
-  ctx.font = `500 12px ${font}`;
+  ctx.font = `500 11px ${font}`;
   ctx.textAlign = "center";
-  ctx.fillText("Tayangan", cx, cy - 22);
+  ctx.fillText("Tayangan", cx, cy - 18);
 
   ctx.fillStyle = "#141414";
-  ctx.font = `700 36px ${font}`;
-  ctx.fillText(fmtIg(insight.viewsInstagram), cx, cy + 12);
+  ctx.font = `700 28px ${font}`;
+  ctx.fillText(fmtIg(insight.viewsInstagram), cx, cy + 10);
 
   // Legend
-  let y = 414;
+  let y = 320;
   const drawLegend = (color: string, label: string, pct: number) => {
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(ox + 24, y, 4.2, 0, Math.PI * 2);
+    ctx.arc(ox + 20, y, 3.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#141414";
-    ctx.font = `400 14px ${font}`;
+    ctx.font = `400 12px ${font}`;
     ctx.textAlign = "left";
-    ctx.fillText(label, ox + 36, y);
-    ctx.font = `500 14px ${font}`;
+    ctx.fillText(label, ox + 30, y);
+    ctx.font = `500 12px ${font}`;
     ctx.textAlign = "right";
-    ctx.fillText(fmtPctIg(pct), ox + PANEL_W - 20, y);
+    ctx.fillText(fmtPctIg(pct), ox + PANEL_W - 18, y);
   };
   drawLegend("#D900C4", "Pengikut", insight.followersPct);
-  y += 28;
+  y += 22;
   drawLegend("#6C1BFF", "Bukan pengikut", insight.nonFollowersPct);
 
   // Divider
-  y += 30;
-  ctx.fillStyle = "#EFEFEF";
-  ctx.fillRect(ox + 20, y, PANEL_W - 40, 1);
+  y += 24;
+  ctx.fillStyle = "#F0F0F0";
+  ctx.fillRect(ox + 18, y, PANEL_W - 36, 1);
 
   // Sumber tayangan teratas
-  y += 28;
+  y += 24;
   ctx.fillStyle = "#141414";
-  ctx.font = `700 16px ${font}`;
+  ctx.font = `700 13.5px ${font}`;
   ctx.textAlign = "left";
-  ctx.fillText("Sumber tayangan teratas", ox + 20, y);
+  ctx.fillText("Sumber tayangan teratas", ox + 18, y);
 
-  y += 30;
-  const barW = PANEL_W - 96;
+  y += 24;
+  const barW = PANEL_W - 84;
   for (const src of insight.sources) {
     ctx.fillStyle = "#141414";
-    ctx.font = `400 13.5px ${font}`;
+    ctx.font = `400 11.5px ${font}`;
     ctx.textAlign = "left";
-    ctx.fillText(src.label, ox + 20, y);
+    ctx.fillText(src.label, ox + 18, y);
 
-    const by = y + 18;
-    roundRect(ctx, ox + 20, by, barW, 8, 4);
+    const by = y + 14;
+    roundRect(ctx, ox + 18, by, barW, 6, 3);
     ctx.fillStyle = "#EBEBEB";
     ctx.fill();
 
-    const fw = Math.max(8, (Math.min(100, src.pct) / 100) * barW);
-    roundRect(ctx, ox + 20, by, fw, 8, 4);
+    const fw = Math.max(6, (Math.min(100, src.pct) / 100) * barW);
+    roundRect(ctx, ox + 18, by, fw, 6, 3);
     ctx.fillStyle = "#D900C4";
     ctx.fill();
 
     ctx.fillStyle = "#141414";
-    ctx.font = `500 13px ${font}`;
+    ctx.font = `500 11px ${font}`;
     ctx.textAlign = "right";
-    ctx.fillText(fmtPctIg(src.pct), ox + PANEL_W - 20, by + 4);
+    ctx.fillText(fmtPctIg(src.pct), ox + PANEL_W - 18, by + 3);
 
-    y += 50;
+    y += 42;
   }
 
-  // Panel crisp hairline border
-  ctx.strokeStyle = "#D9D9D9";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(ox + 0.75, 0.75, PANEL_W - 1.5, PANEL_H - 1.5);
+  // iOS Home indicator
+  ctx.fillStyle = "#141414";
+  roundRect(ctx, ox + (PANEL_W - 110) / 2, PANEL_H - 8, 110, 3.5, 2);
+  ctx.fill();
+
+  // Panel outline
+  ctx.strokeStyle = "#D4D4D4";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(ox + 0.5, 0.5, PANEL_W - 1, PANEL_H - 1);
   ctx.restore();
 }
 
@@ -449,7 +519,7 @@ export async function downloadInsightPng(
   mode: "both" | "left" | "right",
 ): Promise<void> {
   const thumb = mode === "right" ? null : await loadProxyImage(insight.post.thumb || insight.post.full);
-  const gap = 28;
+  const gap = 24;
   const totalW = mode === "both" ? PANEL_W * 2 + gap : PANEL_W;
   const canvas = document.createElement("canvas");
   canvas.width = totalW * SCALE;
@@ -471,7 +541,7 @@ export async function downloadInsightPng(
   }
 
   const slug = (insight.post.code || "insight").replace(/[^a-z0-9_-]/gi, "-");
-  const suffix = mode === "both" ? "2panel" : mode === "left" ? "ringkasan" : "tayangan";
+  const suffix = mode === "both" ? "iphone-se-2panel" : mode === "left" ? "ringkasan" : "tayangan";
   const a = document.createElement("a");
   a.download = `insight-${slug}-${suffix}.png`;
   a.href = canvas.toDataURL("image/png");

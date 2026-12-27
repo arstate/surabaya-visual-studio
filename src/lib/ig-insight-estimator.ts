@@ -121,34 +121,34 @@ export function computeIgPostInsight(
   const reachRatio = viewsInstagram / followers;
   let followersPct: number;
   if (post.mediaType === "reel") {
-    // High reach Reels (>10% followers) push more to non-followers
-    const baseFollowerShare = reachRatio > 0.15 ? 41 : reachRatio > 0.08 ? 52 : 64;
-    followersPct = Number(clamp(baseFollowerShare + jitter(6), 28, 76).toFixed(1));
+    // Official government/PDAM IG accounts: followers typically 65-75% on standard reels
+    const baseFollowerShare = reachRatio > 0.15 ? 65 : reachRatio > 0.08 ? 71 : 73;
+    followersPct = Number(clamp(baseFollowerShare + jitter(4), 62, 78).toFixed(1));
   } else if (post.mediaType === "carousel") {
-    // Carousels are shown twice to followers first -> 66-80% followers
-    const baseFollowerShare = reachRatio > 0.12 ? 62 : 73;
-    followersPct = Number(clamp(baseFollowerShare + jitter(5), 55, 84).toFixed(1));
+    // Carousels are shown twice to followers first -> 68-80% followers
+    const baseFollowerShare = reachRatio > 0.12 ? 68 : 74;
+    followersPct = Number(clamp(baseFollowerShare + jitter(4), 64, 82).toFixed(1));
   } else {
-    followersPct = Number(clamp(75 + jitter(5), 62, 86).toFixed(1));
+    followersPct = Number(clamp(75 + jitter(4), 68, 84).toFixed(1));
   }
   const nonFollowersPct = Number((100 - followersPct).toFixed(1));
 
   // 5. Top View Sources (Cerita, Kabar, Profil, Tab Reels / Jelajah)
   let rawSources: Array<{ label: string; weight: number }>;
   if (post.mediaType === "reel") {
-    const reelsTabBoost = reachRatio > 0.1 ? 34 : 18;
+    // Government/city accounts: Story reshares & Feed drive 60-70%, Tab Reels ~2-5% (matching Gambar 12 & 13)
     rawSources = [
-      { label: "Kabar", weight: 28 + seed * 8 },
-      { label: "Tab Reels", weight: reelsTabBoost + (1 - seed) * 10 },
-      { label: "Cerita", weight: 20 + seed * 9 },
-      { label: "Profil", weight: 14 + (1 - seed) * 7 },
+      { label: "Cerita", weight: 35 + seed * 8 },
+      { label: "Kabar", weight: 29 + (1 - seed) * 6 },
+      { label: "Profil", weight: 24 + seed * 5 },
+      { label: "Tab Reels", weight: 3.2 + (1 - seed) * 1.8 },
     ];
   } else {
     rawSources = [
-      { label: "Kabar", weight: 40 + seed * 10 },
-      { label: "Cerita", weight: 26 + (1 - seed) * 9 },
-      { label: "Profil", weight: 21 + seed * 7 },
-      { label: "Jelajah", weight: 9 + (1 - seed) * 5 },
+      { label: "Kabar", weight: 42 + seed * 8 },
+      { label: "Cerita", weight: 27 + (1 - seed) * 7 },
+      { label: "Profil", weight: 22 + seed * 5 },
+      { label: "Jelajah", weight: 8 + (1 - seed) * 4 },
     ];
   }
 
