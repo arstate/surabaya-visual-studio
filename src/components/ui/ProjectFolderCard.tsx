@@ -100,10 +100,26 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
     .map((m) => m.hex!)
     .slice(0, 4);
   const firstMbHex = mbHexes[0];
-  const firstSbFrame = storyboard.find((s) => s.frameUrl)?.frameUrl;
-  const firstSbScene = storyboard[0];
+  const firstSbPdf = storyboard.find((s) => s.kind === "pdf" || /\.pdf(\?|$)/i.test(s.frameUrl ?? ""));
+  const firstSbImg = storyboard.find(
+    (s) => s.frameUrl && s.kind !== "pdf" && !/\.pdf(\?|$)/i.test(s.frameUrl),
+  )?.frameUrl;
+  const firstSbScene = storyboard.find((s) => s.kind !== "pdf") ?? storyboard[0];
+  const sbSceneCount = storyboard.filter((s) => s.kind !== "pdf").length;
   const finalThumb = latestMedia[0];
   const isVerticalVideo = finalThumb?.kind === "video" || kind === "reels";
+  const finalImgSrc =
+    finalThumb?.kind === "image"
+      ? finalThumb.url
+      : finalThumb?.previewUrl && !/\.(mp4|mov|webm|m4v)(\?|$)/i.test(finalThumb.previewUrl)
+        ? finalThumb.previewUrl
+        : undefined;
+  const finalVideoSrc =
+    finalThumb?.kind === "video"
+      ? finalThumb.previewUrl && /\.(mp4|mov|webm|m4v)(\?|$)/i.test(finalThumb.previewUrl)
+        ? finalThumb.previewUrl
+        : finalThumb.url
+      : undefined;
 
   const tiles: FolderTile[] = [
     {
@@ -112,8 +128,8 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
       sub: briefCount > 0 ? `${briefCount} bagian` : "Kosong",
       bg: briefCount > 0 ? "#FFFDF9" : "#ECE7E0",
       ink: "#141414",
-      w: 66,
-      h: 88,
+      w: 72,
+      h: 96,
       previewTitle: briefPreviewTitle,
       previewText: briefPreviewText,
       icon: "brief",
@@ -126,21 +142,26 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
       ink: "#141414",
       src: firstMbImg,
       paletteHexes: mbHexes,
-      w: 74,
-      h: 74,
+      w: 82,
+      h: 82,
       icon: "moodboard",
     },
     {
       id: "storyboard",
       label: "Storyboard",
-      sub: storyboard.length > 0 ? `${storyboard.length} scene` : "Kosong",
+      sub:
+        sbSceneCount > 0
+          ? `${sbSceneCount} scene`
+          : firstSbPdf
+            ? "PDF"
+            : "Kosong",
       bg: storyboard.length > 0 ? "#FFFFFF" : "#ECE7E0",
       ink: "#141414",
-      src: firstSbFrame,
-      previewTitle: firstSbScene?.title || "Storyboard PDF",
-      previewText: firstSbScene?.visual || firstSbScene?.voiceover || "",
-      w: 68,
-      h: 90,
+      src: firstSbPdf ? undefined : firstSbImg,
+      previewTitle: firstSbPdf?.title || firstSbScene?.title || "Storyboard",
+      previewText: firstSbScene?.visual || firstSbScene?.voiceover || firstSbPdf?.visual || "",
+      w: 72,
+      h: 96,
       icon: "storyboard",
     },
     {
@@ -154,10 +175,10 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
             : "Belum ada",
       bg: finalThumb ? "#141414" : "#E5E0D8",
       ink: finalThumb ? "#FFFFFF" : "#5C5752",
-      src: finalThumb?.kind === "image" ? finalThumb.url : finalThumb?.previewUrl,
-      videoSrc: finalThumb?.kind === "video" && !finalThumb?.previewUrl ? finalThumb.url : undefined,
-      w: isVerticalVideo ? 54 : 70,
-      h: isVerticalVideo ? 92 : 86,
+      src: finalImgSrc,
+      videoSrc: finalVideoSrc,
+      w: isVerticalVideo ? 60 : 76,
+      h: isVerticalVideo ? 102 : 94,
       icon: finalThumb?.kind === "video" ? "video" : "final",
     },
   ];
@@ -171,7 +192,7 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
   };
 
   const n = tiles.length;
-  const spread = hover ? 56 : 30;
+  const spread = hover ? 64 : 36;
   const rotStep = 20 / (n - 1);
 
   return (
@@ -182,7 +203,7 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
         setHover(false);
         setHi(null);
       }}
-      className="group relative isolate block h-[246px] w-full select-none outline-none focus-visible:rounded-3xl focus-visible:ring-2 focus-visible:ring-[#BE2930]"
+      className="group relative isolate block h-[264px] w-full select-none outline-none focus-visible:rounded-3xl focus-visible:ring-2 focus-visible:ring-[#BE2930]"
       style={{
         zIndex: hover ? 20 : 1,
         transform: hover && !reduced ? "translateY(-4px)" : "none",
@@ -225,7 +246,7 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
                 if (e.pointerType === "mouse") setHi(i);
               }}
               onPointerLeave={() => setHi((prev) => (prev === i ? null : prev))}
-              className="pointer-events-auto absolute left-1/2 top-[76px] rounded-[14px]"
+              className="pointer-events-auto absolute left-1/2 top-[78px] rounded-[14px]"
               style={{
                 width: `${tile.w}px`,
                 height: `${tile.h}px`,
@@ -336,7 +357,7 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
 
       {/* Frosted warm glass front pocket (tab on left) */}
       <div
-        className="relative z-10 mt-[100px] h-[146px]"
+        className="relative z-10 mt-[118px] h-[146px]"
         style={{
           transform: hover && !reduced ? "translateY(4px)" : "none",
           transition: reduced ? "none" : "transform 0.35s cubic-bezier(.2,.8,.2,1)",

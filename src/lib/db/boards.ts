@@ -304,6 +304,37 @@ export function deleteStoryboardScene(projectId: string, sceneId: string): Story
   return existing;
 }
 
+export function listAllProjectBoards(): {
+  moodboardByProject: Map<string, MoodboardItem[]>;
+  storyboardByProject: Map<string, StoryboardScene[]>;
+} {
+  const db = getDb();
+  const mbRows = db
+    .prepare("SELECT * FROM moodboard_items ORDER BY sort_order ASC, created_at ASC")
+    .all() as unknown as RawMoodboardRow[];
+  const sbRows = db
+    .prepare("SELECT * FROM storyboard_scenes ORDER BY scene_order ASC, created_at ASC")
+    .all() as unknown as RawStoryboardRow[];
+
+  const moodboardByProject = new Map<string, MoodboardItem[]>();
+  for (const r of mbRows) {
+    const item = mapMoodboardRow(r);
+    const list = moodboardByProject.get(r.project_id) ?? [];
+    list.push(item);
+    moodboardByProject.set(r.project_id, list);
+  }
+
+  const storyboardByProject = new Map<string, StoryboardScene[]>();
+  for (const r of sbRows) {
+    const scene = mapStoryboardRow(r);
+    const list = storyboardByProject.get(r.project_id) ?? [];
+    list.push(scene);
+    storyboardByProject.set(r.project_id, list);
+  }
+
+  return { moodboardByProject, storyboardByProject };
+}
+
 export function deleteProjectBoard(projectId: string): void {
   const db = getDb();
   db.exec("BEGIN");

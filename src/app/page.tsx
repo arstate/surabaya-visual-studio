@@ -2,7 +2,7 @@ import { checkAiHealth } from "@/lib/ai";
 import { getArchivePosts, readStore } from "@/lib/store";
 import { fetchRadarIssues } from "@/lib/radar-rss";
 import { getActiveProfile } from "@/lib/auth";
-import { listProfiles } from "@/lib/sqlite";
+import { listAllProjectBoards, listProfiles } from "@/lib/sqlite";
 import { StudioShell } from "@/components/layout/StudioShell";
 import type { StudioModule } from "@/types/studio";
 
@@ -33,6 +33,15 @@ export default async function HomePage({
     getActiveProfile(),
   ]);
   const initialProfiles = activeProfile ? listProfiles() : [];
+  const initialProjects = (() => {
+    if (!activeProfile) return [];
+    const { moodboardByProject, storyboardByProject } = listAllProjectBoards();
+    return store.projects.map((p) => ({
+      ...p,
+      moodboard: p.moodboard ?? moodboardByProject.get(p.id) ?? [],
+      storyboard: p.storyboard ?? storyboardByProject.get(p.id) ?? [],
+    }));
+  })();
   const initialTab: StudioModule =
     tab && ALLOWED_TABS.has(tab as StudioModule) ? (tab as StudioModule) : "beranda";
   const archivePosts = getArchivePosts();
@@ -40,7 +49,7 @@ export default async function HomePage({
   return (
     <StudioShell
       initialTab={initialTab}
-      initialProjects={activeProfile ? store.projects : []}
+      initialProjects={initialProjects}
       initialSettings={
         activeProfile
           ? store.settings

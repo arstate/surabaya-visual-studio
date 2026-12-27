@@ -63,6 +63,7 @@ export {
   getStoryboardSceneById,
   insertMoodboardItem,
   insertStoryboardScene,
+  listAllProjectBoards,
   listMoodboardItems,
   listStoryboardScenes,
   moveStoryboardScene,

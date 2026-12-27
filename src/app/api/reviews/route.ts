@@ -4,7 +4,7 @@ import { readStore, withStoreLock, writeStore } from "@/lib/store";
 import { getActiveProfile, getInitials } from "@/lib/auth";
 import { sniffImageExt } from "@/lib/file-magic";
 import { isValidIsoDate, slugifyId } from "@/lib/format";
-import { insertMoodboardItem, insertStoryboardScene } from "@/lib/sqlite";
+import { insertMoodboardItem, insertStoryboardScene, listAllProjectBoards } from "@/lib/sqlite";
 import {
   PROJECT_KIND_META,
   createDefaultBriefDoc,
@@ -108,7 +108,13 @@ export async function GET() {
     );
   }
   const store = await readStore();
-  return NextResponse.json({ ok: true, projects: store.projects });
+  const { moodboardByProject, storyboardByProject } = listAllProjectBoards();
+  const projects = store.projects.map((p) => ({
+    ...p,
+    moodboard: p.moodboard ?? moodboardByProject.get(p.id) ?? [],
+    storyboard: p.storyboard ?? storyboardByProject.get(p.id) ?? [],
+  }));
+  return NextResponse.json({ ok: true, projects });
 }
 
 export async function POST(req: Request) {
