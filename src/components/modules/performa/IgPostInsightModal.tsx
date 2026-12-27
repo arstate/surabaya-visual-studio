@@ -15,7 +15,7 @@ import {
   Send,
 } from "lucide-react";
 import { computeIgPostInsight } from "@/lib/ig-insight-estimator";
-import { formatIdNumber, formatShortDateId, safeExternalUrl } from "@/lib/format";
+import { formatShortDateId, safeExternalUrl } from "@/lib/format";
 import { downloadInsightPng } from "./insight-export";
 import type { ArchivePost } from "@/types/studio";
 
@@ -411,17 +411,11 @@ export function IgPostInsightModal({
           </div>
         </div>
 
-        {/* Subtle source note below frames */}
         {downloadError ? (
           <p className="mt-2 text-center text-[11px] font-medium text-[#FFD0D0]">
             {downloadError}
           </p>
         ) : null}
-        <p className="mt-3 text-center text-[11px] text-white/80">
-          @{insight.accountUsername} · {formatIdNumber(insight.followers)} pengikut · Suka/Komentar
-          {typeof post.plays === "number" && post.plays > 0 ? "/Tayangan Reel" : ""} data publik asli;
-          distribusi sumber diestimasi benchmark IG 2026.
-        </p>
       </div>
     </div>,
     document.body,
