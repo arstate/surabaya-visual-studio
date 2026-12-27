@@ -1,9 +1,9 @@
 "use client";
 
 import {
+  ArrowUp,
   Check,
   ChevronDown,
-  CornerDownLeft,
   FileSpreadsheet,
   FileText,
   LayoutGrid,
@@ -706,7 +706,8 @@ export function ChatComposer({
               disabled={!loading && !typingMsgId && !canSend}
               onClick={() => (loading || typingMsgId ? onStopRequest() : onSendMessage())}
               aria-label={loading || typingMsgId ? "Hentikan proses" : "Kirim pesan"}
-              className={`ai-btn-press inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold ${
+              title={loading || typingMsgId ? "Hentikan proses" : "Kirim pesan"}
+              className={`ai-btn-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                 loading || typingMsgId
                   ? "cursor-pointer bg-[#BE2930] text-white hover:bg-[#8E1E24]"
                   : canSend
@@ -715,19 +716,14 @@ export function ChatComposer({
               }`}
             >
               {loading || typingMsgId ? (
-                <span key="stop" className="ai-icon-pop inline-flex items-center gap-1.5">
-                  <span className="max-sm:hidden">Stop</span>
-                  <span
-                    aria-hidden="true"
-                    className="size-2 rounded-[2px] bg-white"
-                    style={{ animation: "agent-stop-breathe 1.6s ease-in-out infinite" }}
-                  />
-                </span>
+                <span
+                  key="stop"
+                  aria-hidden="true"
+                  className="ai-icon-pop size-2.5 rounded-[2px] bg-white"
+                  style={{ animation: "agent-stop-breathe 1.6s ease-in-out infinite" }}
+                />
               ) : (
-                <span key="send" className="ai-icon-pop inline-flex items-center gap-1.5">
-                  <span className="max-sm:hidden">Kirim</span>
-                  <CornerDownLeft className="size-3.5" />
-                </span>
+                <ArrowUp key="send" className="ai-icon-pop size-4" strokeWidth={2.25} />
               )}
             </button>
           </div>
