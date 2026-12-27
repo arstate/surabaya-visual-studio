@@ -329,8 +329,12 @@ export function MoodboardSection({
                 </article>
               );
             }
+            const isFullWidthImage = item.kind === "image" && Boolean(safeUrl);
             return (
-              <article key={item.id} className="card-warm flex flex-col overflow-hidden">
+              <article
+                key={item.id}
+                className={`card-warm flex flex-col overflow-hidden ${isFullWidthImage ? "sm:col-span-2 lg:col-span-3" : ""}`}
+              >
                 {item.kind === "image" && safeUrl ? (
                   <a
                     href={safeUrl}
@@ -342,7 +346,7 @@ export function MoodboardSection({
                     <img
                       src={safeUrl}
                       alt={item.title}
-                      className="block h-auto w-full object-contain"
+                      className="mx-auto block h-auto max-h-[82vh] w-full object-contain"
                       loading="lazy"
                     />
                   </a>
