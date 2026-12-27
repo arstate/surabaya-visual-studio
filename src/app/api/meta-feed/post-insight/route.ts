@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 const META_CRED_PATH = "/home/arya/meta_credentials.json";
 const GRAPH_VERSION = "v22.0";
 const BRIDGE_IG_USER_ID = "17841427561725543";
+const DEFAULT_DISCOVERY_ACCOUNTS = ["surabaya", "sapawargasby"];
 
 function parseIgUrl(raw: string): { code: string; usernameFromUrl: string; mediaHint: "reel" | "post" } | null {
   const input = raw.trim();
@@ -141,7 +142,7 @@ async function queryBusinessDiscoveryForPost(
   const creds = await readBridgeToken();
   if (!creds) return null;
 
-  const fields = `business_discovery.username(${cleanUser}){username,followers_count,media.limit(50){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,view_count}}`;
+  const fields = `business_discovery.username(${cleanUser}){username,followers_count,media.limit(100){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,view_count}}`;
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${creds.igUserId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(creds.token)}`;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9500);
@@ -251,21 +252,31 @@ export async function GET(req: Request) {
 
   // 2. Try embed page to discover owner username & fallback metadata
   const embed = await resolveFromEmbedPage(parsed.code, parsed.mediaHint);
-  const targetUser = parsed.usernameFromUrl || embed?.username || "surabaya";
 
-  // 3. Query Meta business_discovery (read-only) for live metrics + follower count
-  const live = await queryBusinessDiscoveryForPost(targetUser, parsed.code);
-  if (live) {
-    return NextResponse.json({
-      ok: true,
-      source: "live",
-      username: live.username,
-      followers: live.followers || 100000,
-      post: live.post,
-    });
+  // 3. Query Meta business_discovery (read-only) across candidate handles
+  const candidates = Array.from(
+    new Set(
+      [parsed.usernameFromUrl, embed?.username, ...DEFAULT_DISCOVERY_ACCOUNTS]
+        .map((u) => (u || "").replace(/^@+/, "").trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  );
+  for (const handle of candidates) {
+    const live = await queryBusinessDiscoveryForPost(handle, parsed.code);
+    if (live) {
+      return NextResponse.json({
+        ok: true,
+        source: "live",
+        username: live.username,
+        followers: live.followers || 100000,
+        post: live.post,
+      });
+    }
   }
 
-  // 4. Fallback to embed metadata if account is non-business or post is older than latest 50
+  const targetUser = candidates[0] || "surabaya";
+
+  // 4. Fallback to embed metadata if account is non-business or post is older than latest 100
   if (embed && (embed.thumb || embed.caption || embed.likes > 0)) {
     return NextResponse.json({
       ok: true,
@@ -289,10 +300,11 @@ export async function GET(req: Request) {
     });
   }
 
+  const checkedList = candidates.map((u) => `@${u}`).join(", ");
   return NextResponse.json(
     {
       ok: false,
-      error: `Postingan ${parsed.code} tidak ditemukan atau akun @${targetUser} bersifat privat.`,
+      error: `Postingan ${parsed.code} tidak ditemukan di ${checkedList}. Jika dari akun lain, gunakan link berformat instagram.com/username/p/${parsed.code}/ atau instagram.com/username/reel/${parsed.code}/.`,
     },
     { status: 404 },
   );
