@@ -66,7 +66,9 @@ export function ReviewSidebarPanel({
           <div>
             <h2 className="text-sm font-bold text-[#141414]">Keputusan Penilai</h2>
             <p className="mt-0.5 text-xs text-[#5C5752]">
-              Tercatat atas nama profil aktif sebelum unduhan dibuka.
+              {isApproved
+                ? `Sudah di-ACC oleh ${project.approvedBy || "Reviewer"} (cukup 1 Reviewer/Atasan).`
+                : "Cukup 1 Reviewer / Atasan (Mas Sandy, Mas Reza, atau Mas Ilham) klik ACC."}
             </p>
           </div>
           <Link

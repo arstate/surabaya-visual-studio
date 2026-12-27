@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ExternalLink, Loader2, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { StatusPill } from "@/components/ui/CopyButton";
+import { IgReferenceSection } from "@/components/modules/radar/IgReferenceSection";
 import { formatIdNumber, formatShortDateId, safeExternalUrl } from "@/lib/format";
 import { buildLocalIdeaTest } from "@/lib/heuristics";
 import type { ArchivePost, IdeaTestResult, RadarIssue } from "@/types/studio";
@@ -74,7 +75,7 @@ export function RadarView({
   initialRadarMeta?: { source: "live" | "cache" | "seed"; fetchedAt: string };
   onSendIdeaToBrief: (idea: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<"ide" | "berita">("ide");
+  const [subTab, setSubTab] = useState<"ide" | "referensi" | "berita">("ide");
   const [idea, setIdea] = useState(DEFAULT_IDEA);
   const [scoredIdea, setScoredIdea] = useState(DEFAULT_IDEA);
   const [loading, setLoading] = useState(false);
@@ -179,6 +180,7 @@ export function RadarView({
         {(
           [
             { id: "ide", label: "Uji Ide & Post Serupa" },
+            { id: "referensi", label: "Referensi IG" },
             { id: "berita", label: `Radar Berita (${visibleIssues.length})` },
           ] as const
         ).map((tab) => (
@@ -399,6 +401,14 @@ export function RadarView({
         </section>
       </div>
     </div>
+      ) : subTab === "referensi" ? (
+        <IgReferenceSection
+          onUseAsIdea={(ideaText) => {
+            setIdea(ideaText);
+            setSubTab("ide");
+          }}
+          onSendToBrief={(ideaText) => onSendIdeaToBrief(ideaText)}
+        />
       ) : (
         <section className="card-warm p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">

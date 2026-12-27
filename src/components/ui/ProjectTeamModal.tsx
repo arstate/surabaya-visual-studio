@@ -399,7 +399,11 @@ export function ProjectTeamModal({
                   </div>
                 ) : (
                   <span className="mt-2.5 rounded-full border border-white/10 bg-white/4 px-2 py-0.5 text-[10px] text-[#8F8A82]">
-                    {member.isReviewer ? "Menunggu ACC" : "Tersedia"}
+                    {member.isReviewer && project.status === "acc"
+                      ? `ACC oleh ${project.approvedBy || "Reviewer"}`
+                      : member.isReviewer
+                        ? "Menunggu ACC (cukup 1)"
+                        : "Tim Aktif"}
                   </span>
                 )}
               </div>
