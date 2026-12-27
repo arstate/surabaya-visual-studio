@@ -1,6 +1,20 @@
 "use client";
 
-import { BarChart3, ExternalLink, Film, Images, Search, TrendingUp } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Film,
+  Images,
+  LayoutGrid,
+  Link2,
+  Loader2,
+  Search,
+  SlidersHorizontal,
+  TrendingUp,
+} from "lucide-react";
 import { formatIdNumber, formatShortDateId, safeExternalUrl } from "@/lib/format";
 import { PostThumbCard } from "./PerformaWidgets";
 import type { computeFeedAnalytics } from "@/lib/feed-analytics";
@@ -101,6 +115,10 @@ export function PerformaChartsAndPosts({
   onQueryChange,
   onToggleSortBy,
   onToggleShowAll,
+  onInspectPost,
+  onInspectLink,
+  linkLoading,
+  linkError,
 }: {
   analytics: FeedAnalytics | null | undefined;
   maxFormatAvg: number;
@@ -129,7 +147,20 @@ export function PerformaChartsAndPosts({
   onQueryChange: (val: string) => void;
   onToggleSortBy: () => void;
   onToggleShowAll: () => void;
+  onInspectPost: (post: ArchivePost) => void;
+  onInspectLink: (rawUrl: string) => void;
+  linkLoading: boolean;
+  linkError: string;
 }) {
+  const [galleryMode, setGalleryMode] = useState<"slider" | "grid">("slider");
+  const [galleryLimit, setGalleryLimit] = useState(24);
+  const [linkInput, setLinkInput] = useState("");
+  const sliderRef = useRef<HTMLDivElement>(null);
+
+  const scrollSlider = (dir: -1 | 1) => {
+    if (!sliderRef.current) return;
+    sliderRef.current.scrollBy({ left: dir * 640, behavior: "smooth" });
+  };
   return (
     <>
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -258,7 +289,12 @@ export function PerformaChartsAndPosts({
           {topFeedPosts.length > 0 ? (
             <div className="mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
               {topFeedPosts.map((post) => (
-                <PostThumbCard key={post.code} post={post} aspectClass="aspect-[4/5]" />
+                <PostThumbCard
+                  key={post.code}
+                  post={post}
+                  aspectClass="aspect-[4/5]"
+                  onInspect={onInspectPost}
+                />
               ))}
             </div>
           ) : (
@@ -281,7 +317,12 @@ export function PerformaChartsAndPosts({
           {topReelPosts.length > 0 ? (
             <div className="mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
               {topReelPosts.map((post) => (
-                <PostThumbCard key={post.code} post={post} aspectClass="aspect-[9/16]" />
+                <PostThumbCard
+                  key={post.code}
+                  post={post}
+                  aspectClass="aspect-[9/16]"
+                  onInspect={onInspectPost}
+                />
               ))}
             </div>
           ) : (
@@ -290,6 +331,194 @@ export function PerformaChartsAndPosts({
             </p>
           )}
         </div>
+      </section>
+
+      {/* Cek Insight Link IG Bebas Akun + Galeri Slider Semua Postingan */}
+      <section className="card-warm space-y-4 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#141414]">
+              Cek Insight Postingan &amp; Galeri Semua Konten ({filteredPosts.length})
+            </h3>
+            <p className="mt-0.5 text-[11px] text-[#5C5752]">
+              Tempel link Instagram akun mana saja (termasuk @sapawargasby) atau klik kartu di bawah untuk melihat insight ala Instagram.
+            </p>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (linkInput.trim()) onInspectLink(linkInput.trim());
+            }}
+            className="flex w-full flex-wrap items-center gap-2 lg:w-auto"
+          >
+            <div className="relative min-w-[260px] flex-1 lg:w-80">
+              <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5C5752]" />
+              <input
+                value={linkInput}
+                onChange={(e) => setLinkInput(e.target.value)}
+                placeholder="Tempel link IG (https://instagram.com/reel/...)"
+                className="w-full rounded-full border border-[#EAE6E0] bg-[#F7F5F2] py-2 pl-8 pr-3 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={linkLoading || !linkInput.trim()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-50 cursor-pointer"
+            >
+              {linkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+              <span>Cek Insight</span>
+            </button>
+          </form>
+        </div>
+
+        {linkError ? (
+          <p className="rounded-xl border border-[#BE2930]/30 bg-[#FCECEC] px-3.5 py-2 text-xs font-medium text-[#8E1E24]">
+            {linkError}
+          </p>
+        ) : null}
+
+        {/* Filter & Slider/Grid Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE6E0] pt-3">
+          <div className="inline-flex flex-wrap rounded-full border border-[#EAE6E0] bg-[#F7F5F2] p-0.5">
+            {(
+              [
+                { id: "semua", label: `Semua (${posts.length})` },
+                { id: "carousel", label: `Carousel (${posts.filter((p) => p.mediaType === "carousel").length})` },
+                { id: "photo", label: `Foto (${posts.filter((p) => p.mediaType === "photo").length})` },
+                { id: "reel", label: `Reels (${reelPosts.length})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  onFilterTypeChange(t.id);
+                  onGroupTabChange(t.id === "reel" ? "reels" : t.id === "semua" ? "semua" : "feed");
+                }}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer ${
+                  filterType === t.id
+                    ? "bg-[#BE2930] text-white"
+                    : "text-[#5C5752] hover:text-[#141414]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5C5752]" />
+              <input
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder="Cari judul atau kode..."
+                className="w-44 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] py-1.5 pl-8 pr-3 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="inline-flex rounded-full border border-[#EAE6E0] bg-[#F7F5F2] p-0.5">
+              <button
+                type="button"
+                onClick={() => setGalleryMode("slider")}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  galleryMode === "slider" ? "bg-[#141414] text-white" : "text-[#5C5752]"
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                <span>Slider</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGalleryMode("grid")}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  galleryMode === "grid" ? "bg-[#141414] text-white" : "text-[#5C5752]"
+                }`}
+              >
+                <LayoutGrid className="h-3 w-3" />
+                <span>Grid</span>
+              </button>
+            </div>
+
+            {galleryMode === "slider" ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => scrollSlider(-1)}
+                  aria-label="Geser kiri"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#EAE6E0] bg-white text-[#141414] hover:bg-[#F7F5F2] cursor-pointer"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollSlider(1)}
+                  aria-label="Geser kanan"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#EAE6E0] bg-white text-[#141414] hover:bg-[#F7F5F2] cursor-pointer"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {filteredPosts.length === 0 ? (
+          <p className="rounded-xl bg-[#F7F5F2] px-4 py-8 text-center text-xs text-[#5C5752]">
+            Tidak ada postingan yang cocok dengan filter atau kata kunci.
+          </p>
+        ) : galleryMode === "slider" ? (
+          <div
+            ref={sliderRef}
+            className="flex snap-x snap-mandatory gap-3.5 overflow-x-auto pb-2"
+          >
+            {filteredPosts.slice(0, galleryLimit).map((post) => (
+              <div key={post.code} className="w-[220px] shrink-0 snap-start sm:w-[238px]">
+                <PostThumbCard
+                  post={post}
+                  aspectClass={post.mediaType === "reel" ? "aspect-[9/16]" : "aspect-[4/5]"}
+                  onInspect={onInspectPost}
+                />
+              </div>
+            ))}
+            {filteredPosts.length > galleryLimit ? (
+              <div className="flex w-[180px] shrink-0 items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setGalleryLimit((n) => n + 24)}
+                  className="rounded-full border border-[#EAE6E0] bg-white px-4 py-2 text-xs font-semibold text-[#141414] hover:bg-[#F7F5F2] cursor-pointer"
+                >
+                  Muat +{Math.min(24, filteredPosts.length - galleryLimit)} lagi
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+              {filteredPosts.slice(0, galleryLimit).map((post) => (
+                <PostThumbCard
+                  key={post.code}
+                  post={post}
+                  aspectClass={post.mediaType === "reel" ? "aspect-[9/16]" : "aspect-[4/5]"}
+                  onInspect={onInspectPost}
+                />
+              ))}
+            </div>
+            {filteredPosts.length > galleryLimit ? (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setGalleryLimit((n) => n + 24)}
+                  className="rounded-full border border-[#EAE6E0] bg-white px-4 py-1.5 text-xs font-semibold text-[#141414] hover:bg-[#F7F5F2] cursor-pointer"
+                >
+                  Muat lebih banyak ({filteredPosts.length - galleryLimit} tersisa)
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
       </section>
 
       <section className="card-warm p-5">
@@ -367,7 +596,11 @@ export function PerformaChartsAndPosts({
             </thead>
             <tbody className="divide-y divide-[#EAE6E0]">
               {(showAll ? filteredPosts : filteredPosts.slice(0, 25)).map((post) => (
-                <tr key={post.code} className="hover:bg-[#F7F5F2]/60">
+                <tr
+                  key={post.code}
+                  onClick={() => onInspectPost(post)}
+                  className="hover:bg-[#F7F5F2]/80 cursor-pointer"
+                >
                   <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-[#5C5752]">
                     {formatShortDateId(post.date)}
                   </td>

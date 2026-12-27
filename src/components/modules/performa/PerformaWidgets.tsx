@@ -99,9 +99,11 @@ export function MonthDropdown({
 export function PostThumbCard({
   post,
   aspectClass,
+  onInspect,
 }: {
   post: ArchivePost;
   aspectClass: string;
+  onInspect?: (post: ArchivePost) => void;
 }) {
   const [imgState, setImgState] = useState<"loading" | "loaded" | "failed">(
     post.thumb ? "loading" : "failed",
@@ -132,7 +134,20 @@ export function PostThumbCard({
   }, [post.thumb]);
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-[#F7F5F2]">
+    <div
+      onClick={() => onInspect?.(post)}
+      role={onInspect ? "button" : undefined}
+      tabIndex={onInspect ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (onInspect && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onInspect(post);
+        }
+      }}
+      className={`flex flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-[#F7F5F2] ${
+        onInspect ? "cursor-pointer transition-all hover:border-[#BE2930]/50 hover:shadow-md" : ""
+      }`}
+    >
       <div className={`relative ${aspectClass} w-full overflow-hidden bg-[#1F1D1A]`}>
         {imgState !== "loaded" ? (
           <div className="absolute inset-0 flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center text-white/80">
@@ -191,6 +206,7 @@ export function PostThumbCard({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
               className="inline-flex items-center gap-1 font-semibold text-[#8E1E24] hover:underline"
             >
               <span>IG</span>

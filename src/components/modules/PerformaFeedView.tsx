@@ -21,6 +21,7 @@ import {
 } from "@/lib/feed-analytics";
 import { MonthDropdown } from "./performa/PerformaWidgets";
 import { PerformaChartsAndPosts, PerformaKpiGrid } from "./performa/PerformaChartsAndPosts";
+import { IgPostInsightModal } from "./performa/IgPostInsightModal";
 import type { ArchivePost, FeedSyncPayload, MonthSyncStatus } from "@/types/studio";
 
 function buildYearMonthOptions(year: string): Array<{ key: string; label: string; shortLabel: string }> {
@@ -86,6 +87,15 @@ export function PerformaFeedView({
   const [filterType, setFilterType] = useState<"semua" | "reel" | "carousel" | "photo">("semua");
   const [sortBy, setSortBy] = useState<"terbaru" | "interaksi" | "suka" | "komentar">("terbaru");
   const [showAll, setShowAll] = useState(false);
+
+  // IG Post Insight Modal + Universal IG Link Lookup
+  const [inspectedTarget, setInspectedTarget] = useState<{
+    post: ArchivePost;
+    username: string;
+    followers: number;
+  } | null>(null);
+  const [linkLoading, setLinkLoading] = useState(false);
+  const [linkError, setLinkError] = useState("");
 
   // Staged monthly sync drawer state
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
@@ -996,6 +1006,53 @@ export function PerformaFeedView({
           )
         }
         onToggleShowAll={() => setShowAll((v) => !v)}
+        onInspectPost={(post) => {
+          setLinkError("");
+          setInspectedTarget({
+            post,
+            username: "surabaya",
+            followers: followers || 544151,
+          });
+        }}
+        linkLoading={linkLoading}
+        linkError={linkError}
+        onInspectLink={async (rawUrl) => {
+          setLinkLoading(true);
+          setLinkError("");
+          try {
+            const res = await fetch(
+              `/api/meta-feed/post-insight?url=${encodeURIComponent(rawUrl)}`,
+              { cache: "no-store" },
+            );
+            const json = (await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              post?: ArchivePost;
+              username?: string;
+              followers?: number;
+              error?: string;
+            };
+            if (!res.ok || !json.ok || !json.post) {
+              setLinkError(json.error || "Gagal mengambil insight postingan Instagram.");
+              return;
+            }
+            setInspectedTarget({
+              post: json.post,
+              username: json.username || "surabaya",
+              followers: json.followers || followers || 544151,
+            });
+          } catch {
+            setLinkError("Koneksi gagal saat mengecek link Instagram.");
+          } finally {
+            setLinkLoading(false);
+          }
+        }}
+      />
+
+      <IgPostInsightModal
+        post={inspectedTarget?.post ?? null}
+        accountUsername={inspectedTarget?.username}
+        followers={inspectedTarget?.followers}
+        onClose={() => setInspectedTarget(null)}
       />
     </div>
   );
