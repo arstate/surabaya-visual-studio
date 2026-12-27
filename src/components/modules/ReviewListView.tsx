@@ -34,6 +34,7 @@ const KIND_ICONS: Record<ProjectKind, typeof Layers> = {
 export function ReviewListView({
   projects,
   activeProfile,
+  profiles,
   onCreated,
   initialCreateOpen = false,
   initialSeedText,
@@ -41,6 +42,7 @@ export function ReviewListView({
 }: {
   projects: ReviewProject[];
   activeProfile: PublicUserProfile;
+  profiles?: PublicUserProfile[];
   onCreated: (proj: ReviewProject) => void;
   initialCreateOpen?: boolean;
   initialSeedText?: string;
@@ -284,13 +286,13 @@ export function ReviewListView({
           ) : viewMode === "folder" ? (
             <div className="grid grid-cols-1 gap-x-5 gap-y-6 pt-2 md:grid-cols-2 xl:grid-cols-3">
               {filtered.map((proj) => (
-                <ProjectFolderCard key={proj.id} project={proj} />
+                <ProjectFolderCard key={proj.id} project={proj} profiles={profiles} />
               ))}
             </div>
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {filtered.map((proj) => (
-                <ReviewGlowCard key={proj.id} project={proj} />
+                <ReviewGlowCard key={proj.id} project={proj} profiles={profiles} />
               ))}
             </div>
           ) : (
@@ -335,7 +337,7 @@ export function ReviewListView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
-                      <AvatarStack initials={proj.collaborators} />
+                      <AvatarStack initials={proj.collaborators} profiles={profiles} />
                       <span className="text-[11px] font-medium text-[#5C5752] tabular-nums">
                         {openComments} terbuka
                       </span>

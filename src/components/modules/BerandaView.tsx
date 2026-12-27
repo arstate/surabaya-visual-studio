@@ -14,12 +14,14 @@ import type { LiveIgPayload, ReviewProject, StudioModule } from "@/types/studio"
 
 export function BerandaView({
   projects,
+  profiles,
   liveIg,
   loadingIg,
   onRefreshIg,
   onNavigate,
 }: {
   projects: ReviewProject[];
+  profiles?: import("@/types/studio").PublicUserProfile[];
   liveIg: LiveIgPayload | null;
   loadingIg: boolean;
   onRefreshIg: () => void;
@@ -88,7 +90,7 @@ export function BerandaView({
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {featured.map((proj) => (
-              <ReviewGlowCard key={proj.id} project={proj} compact />
+              <ReviewGlowCard key={proj.id} project={proj} compact profiles={profiles} />
             ))}
           </div>
         </section>

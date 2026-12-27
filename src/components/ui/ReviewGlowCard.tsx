@@ -74,9 +74,11 @@ const STATUS_STYLE: Record<
 export function ReviewGlowCard({
   project,
   compact = false,
+  profiles,
 }: {
   project: ReviewProject;
   compact?: boolean;
+  profiles?: Array<{ name: string; avatarUrl?: string }>;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -256,7 +258,7 @@ export function ReviewGlowCard({
 
       {/* Footer: Avatars Left · Countdown Pill Right */}
       <div className="mt-4 flex items-center justify-between gap-2.5 border-t border-[#141414]/8 pt-3.5">
-        <AvatarStack initials={project.collaborators} />
+        <AvatarStack initials={project.collaborators} profiles={profiles} />
         <Link
           href={`/review/${project.id}`}
           className={`ai-btn-press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold ${due.cls}`}

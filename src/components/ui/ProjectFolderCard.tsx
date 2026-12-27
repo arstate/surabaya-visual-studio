@@ -65,7 +65,13 @@ const STATUS_META: Record<
   },
 };
 
-export function ProjectFolderCard({ project }: { project: ReviewProject }) {
+export function ProjectFolderCard({
+  project,
+  profiles,
+}: {
+  project: ReviewProject;
+  profiles?: Array<{ name: string; avatarUrl?: string }>;
+}) {
   const [hover, setHover] = useState(false);
   const [hi, setHi] = useState<number | null>(null);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
@@ -405,7 +411,7 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <AvatarStack initials={project.collaborators} />
+              <AvatarStack initials={project.collaborators} profiles={profiles} />
             </div>
           </div>
         </div>

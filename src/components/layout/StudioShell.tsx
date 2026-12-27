@@ -340,6 +340,7 @@ export function StudioShell({
             {active === "beranda" ? (
               <BerandaView
                 projects={projects}
+                profiles={allProfiles}
                 liveIg={liveIg}
                 loadingIg={loadingIg}
                 onRefreshIg={() => void loadLiveIg()}
@@ -356,6 +357,7 @@ export function StudioShell({
               <ReviewListView
                 projects={projects}
                 activeProfile={activeProfile}
+                profiles={allProfiles}
                 onCreated={handleCreatedProject}
                 initialCreateOpen
                 initialSeedText={briefIdeaSeed || undefined}
@@ -396,6 +398,7 @@ export function StudioShell({
               <ReviewListView
                 projects={projects}
                 activeProfile={activeProfile}
+                profiles={allProfiles}
                 onCreated={handleCreatedProject}
               />
             )}

@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
+
+export type AvatarMember = {
+  name: string;
+  avatarUrl?: string;
+};
 
 export function CopyButton({
   text,
@@ -51,20 +56,66 @@ export function CopyButton({
   );
 }
 
-export function AvatarStack({ initials }: { initials: string[] }) {
+export function AvatarStack({
+  initials,
+  profiles,
+}: {
+  initials: string[];
+  profiles?: AvatarMember[];
+}) {
   const bg = ["#FCECEC", "#EEF9F4", "#FEF6E4", "#FDEFE8"];
   const ink = ["#8E1E24", "#141414", "#8B420F", "#8B420F"];
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setBroken({});
+  }, [profiles]);
+
+  const findProfile = (label: string): AvatarMember | undefined => {
+    if (!profiles?.length) return undefined;
+    const norm = label.trim().toLowerCase();
+    const exact = profiles.find((p) => p.name.trim().toLowerCase() === norm);
+    if (exact) return exact;
+    return profiles.find((p) => {
+      const parts = p.name.trim().split(/\s+/);
+      const ini = parts
+        .map((s) => s[0]?.toLowerCase() || "")
+        .join("")
+        .slice(0, 2);
+      const prefix = p.name.trim().slice(0, 2).toLowerCase();
+      return ini === norm || prefix === norm || p.name.toLowerCase().includes(norm);
+    });
+  };
+
   return (
     <div className="flex items-center -space-x-2">
-      {initials.slice(0, 4).map((init, i) => (
-        <span
-          key={`${init}-${i}`}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold tracking-wide"
-          style={{ backgroundColor: bg[i % bg.length], color: ink[i % ink.length] }}
-        >
-          {init.slice(0, 2).toUpperCase()}
-        </span>
-      ))}
+      {initials.slice(0, 4).map((init, i) => {
+        const match = findProfile(init);
+        const src = match?.avatarUrl;
+        const key = `${init}-${i}`;
+        if (src && !broken[key]) {
+          return (
+            <img
+              key={key}
+              src={src}
+              alt={match?.name || init}
+              title={match?.name || init}
+              onError={() => setBroken((prev) => ({ ...prev, [key]: true }))}
+              className="h-7 w-7 shrink-0 rounded-full border-2 border-white bg-[#F7F5F2] object-cover object-top"
+            />
+          );
+        }
+        return (
+          <span
+            key={key}
+            title={match?.name || init}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold tracking-wide"
+            style={{ backgroundColor: bg[i % bg.length], color: ink[i % ink.length] }}
+          >
+            {init.slice(0, 2).toUpperCase()}
+          </span>
+        );
+      })}
     </div>
   );
 }
