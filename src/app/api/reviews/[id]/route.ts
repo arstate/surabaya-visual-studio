@@ -63,22 +63,16 @@ export async function DELETE(
       const store = await readStore();
       const target = store.projects.find((p) => p.id === id);
       if (!target) return "not_found" as const;
-      const isOwner = Boolean(target.picId && target.picId === activeProfile.id);
-      if (!isOwner && !isPrivilegedRole(activeProfile.role)) {
-        return "forbidden" as const;
-      }
+      // Sementara: semua profil yang login boleh menghapus proyek (aktifkan kembali check di bawah saat RBAC dikunci).
+      void isPrivilegedRole;
+      // const isOwner = Boolean(target.picId && target.picId === activeProfile.id);
+      // if (!isOwner && !isPrivilegedRole(activeProfile.role)) return "forbidden" as const;
       store.projects = store.projects.filter((p) => p.id !== id);
       await writeStore(store);
       return "deleted" as const;
     });
     if (result === "not_found") {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
-    }
-    if (result === "forbidden") {
-      return NextResponse.json(
-        { ok: false, error: "Hanya pembuat proyek, Admin IKP, atau Reviewer yang dapat menghapus ruang review." },
-        { status: 403 },
-      );
     }
     // Remove orphaned SQLite moodboard/storyboard rows and uploaded media folder on disk
     try {

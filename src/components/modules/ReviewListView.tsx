@@ -63,6 +63,19 @@ export function ReviewListView({
   const [seedText, setSeedText] = useState(initialSeedText || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [deletedNotice, setDeletedNotice] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const deletedTitle = params.get("deleted");
+    if (!deletedTitle) return;
+    setDeletedNotice(`Proyek "${deletedTitle}" berhasil dihapus.`);
+    params.delete("deleted");
+    const qs = params.toString();
+    window.history.replaceState({}, "", qs ? `/?${qs}` : "/");
+    const timer = window.setTimeout(() => setDeletedNotice(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     setOpd(activeProfile.opd);
@@ -150,6 +163,23 @@ export function ReviewListView({
 
   return (
     <div className="space-y-4">
+      {deletedNotice ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#6DA06F]/40 bg-[#ECF4EC] px-4 py-2.5 text-xs font-semibold text-[#141414]"
+        >
+          <span>{deletedNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDeletedNotice("")}
+            aria-label="Tutup notifikasi"
+            className="shrink-0 rounded-md p-0.5 hover:bg-[#6DA06F]/20 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
       {/* Interactive KPI Status Filter Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(

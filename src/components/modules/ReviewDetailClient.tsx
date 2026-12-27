@@ -7,8 +7,10 @@ import {
   ArrowLeft,
   ChevronRight,
   Download,
+  Loader2,
   Lock,
   Menu,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -62,6 +64,9 @@ export function ReviewDetailClient({
   const [settings, setSettings] = useState<StudioSettings>(initialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [project, setProject] = useState<ReviewProject>(initialProject);
   const [slideIdx, setSlideIdx] = useState(0);
@@ -97,6 +102,36 @@ export function ReviewDetailClient({
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!deleteModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deletingProject) setDeleteModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteModalOpen, deletingProject]);
+
+  const handleDeleteProject = async () => {
+    setDeletingProject(true);
+    setDeleteError("");
+    try {
+      const res = await fetch(`/api/reviews/${project.id}`, { method: "DELETE" });
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(handleAuthError(res.status, "Gagal menghapus proyek."));
+      }
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Gagal menghapus proyek.");
+      }
+      setDeleteModalOpen(false);
+      router.push(`/?tab=review&deleted=${encodeURIComponent(project.title)}`);
+      router.refresh();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Gagal menghapus proyek.");
+      setDeletingProject(false);
+    }
+  };
 
   const handleAuthError = (status: number, fallback: string) => {
     if (status === 401) return "Sesi berakhir. Silakan masuk ulang untuk melanjutkan.";
@@ -666,6 +701,18 @@ export function ReviewDetailClient({
                 </div>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError("");
+                setDeleteModalOpen(true);
+              }}
+              aria-label="Hapus proyek"
+              title="Hapus proyek"
+              className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#EAE6E0] bg-white text-[#8E1E24] transition-colors hover:border-[#BE2930]/40 hover:bg-[#FCECEC] cursor-pointer sm:h-9 sm:w-9"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
@@ -810,6 +857,63 @@ export function ReviewDetailClient({
         project={project}
         profiles={allProfiles}
       />
+
+      {deleteModalOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-project-title"
+          onClick={() => {
+            if (!deletingProject) setDeleteModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/50 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCECEC] text-[#BE2930]">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 id="delete-project-title" className="text-sm font-bold text-[#141414]">
+                  Hapus proyek ini?
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#5C5752]">
+                  Proyek <strong className="text-[#141414]">{project.title}</strong> beserta seluruh Brief, Moodboard, Storyboard, komentar, dan file media terunggah akan dihapus permanen.
+                </p>
+              </div>
+            </div>
+
+            {deleteError ? (
+              <p className="mt-3 rounded-xl border border-[#BE2930]/30 bg-[#FCECEC] px-3 py-2 text-xs font-medium text-[#8E1E24]">
+                {deleteError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={() => setDeleteModalOpen(false)}
+                className="rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-4 py-2 text-xs font-semibold text-[#141414] hover:bg-[#EAE6E0] disabled:opacity-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={handleDeleteProject}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-60 cursor-pointer"
+              >
+                {deletingProject ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                <span>{deletingProject ? "Menghapus..." : "Ya, Hapus Proyek"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
