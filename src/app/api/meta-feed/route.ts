@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { getActiveProfile } from "@/lib/auth";
 import { computeFeedAnalytics, fetchSurabayaAllFeeds } from "@/lib/meta-ig";
 
 export const dynamic = "force-dynamic";
@@ -14,12 +14,6 @@ export async function GET(req: Request) {
   }
   const { searchParams } = new URL(req.url);
   const refresh = searchParams.get("refresh") === "1";
-  if (refresh && !isPrivilegedRole(activeProfile.role)) {
-    return NextResponse.json(
-      { ok: false, error: "Hanya Admin IKP atau Reviewer / Atasan yang dapat menyegarkan data Instagram." },
-      { status: 403 },
-    );
-  }
   const month = (searchParams.get("month") || "").trim();
   const limitParam = Number(searchParams.get("limit") || "200");
   const limit = Number.isFinite(limitParam) ? limitParam : 200;

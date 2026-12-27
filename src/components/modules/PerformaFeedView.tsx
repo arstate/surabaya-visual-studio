@@ -310,14 +310,22 @@ export function PerformaFeedView({
           body: JSON.stringify({ month: m, force: !skipComplete, maxPages: 3 }),
         });
         if (res.status === 401 || res.status === 403) {
+          const msg =
+            res.status === 401
+              ? "Sesi berakhir. Silakan masuk ulang untuk menarik data Instagram."
+              : "Peran akun Anda tidak diizinkan menarik ulang data Instagram.";
           logs.unshift({
             month: m,
             status: "Akses Ditolak",
-            detail:
-              res.status === 401
-                ? "Sesi berakhir. Silakan masuk ulang untuk menarik data Instagram."
-                : "Peran akun Anda tidak diizinkan menarik ulang data Instagram.",
+            detail: msg,
             ok: false,
+          });
+          setSyncProgress({
+            current: i + 1,
+            total: syncTargets.length,
+            month: m,
+            usagePct: latestUsage,
+            logs: [...logs],
           });
           break;
         }
@@ -340,6 +348,13 @@ export function PerformaFeedView({
             status: "Batas Kuota",
             detail: data.warning || "Batas penarikan Instagram tercapai. Proses dihentikan.",
             ok: false,
+          });
+          setSyncProgress({
+            current: i + 1,
+            total: syncTargets.length,
+            month: m,
+            usagePct: latestUsage,
+            logs: [...logs],
           });
           break;
         }

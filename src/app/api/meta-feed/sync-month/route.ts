@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { getActiveProfile } from "@/lib/auth";
 import { fetchSurabayaMonth } from "@/lib/meta-ig";
 
 export const dynamic = "force-dynamic";
@@ -10,12 +10,6 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { ok: false, warning: "Silakan masuk ke profil terlebih dahulu untuk menarik data Meta IG." },
       { status: 401 },
-    );
-  }
-  if (!isPrivilegedRole(activeProfile.role)) {
-    return NextResponse.json(
-      { ok: false, warning: "Hanya Admin IKP atau Reviewer / Atasan yang dapat menyinkronkan feed bulanan." },
-      { status: 403 },
     );
   }
   let body: { month?: string; force?: boolean; maxPages?: number } = {};
