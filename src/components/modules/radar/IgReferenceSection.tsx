@@ -22,7 +22,9 @@ import { formatIdNumber, formatShortDateId } from "@/lib/format";
 import type { IgRefAccountPreset, IgRefPost, IgRefTopicCategory } from "@/lib/ig-references";
 import type { CustomIgAccount, SavedCollection, SavedReferenceItem } from "@/lib/db/saved-refs";
 import type { FreshIdeaItem } from "@/app/api/radar/fresh-idea/route";
+import type { ReviewProject } from "@/types/studio";
 import { IgReferencePreviewModal, proxyIgMediaUrl } from "./IgReferencePreviewModal";
+import { SaveReferenceModal } from "./SaveReferenceModal";
 
 const DEFAULT_CATEGORIES: Array<{ id: IgRefTopicCategory; label: string }> = [
   { id: "semua", label: "Semua Topik" },
@@ -35,9 +37,11 @@ const DEFAULT_CATEGORIES: Array<{ id: IgRefTopicCategory; label: string }> = [
 ];
 
 export function IgReferenceSection({
+  projects = [],
   onUseAsIdea,
   onSendToBrief,
 }: {
+  projects?: ReviewProject[];
   onUseAsIdea: (ideaText: string) => void;
   onSendToBrief: (ideaText: string) => void;
 }) {
@@ -56,8 +60,9 @@ export function IgReferenceSection({
   const [warning, setWarning] = useState<string>("");
   const [hasLoaded, setHasLoaded] = useState<boolean>(false);
 
-  // Preview + Saved Collections + Fresh Idea
+  // Preview + Save Modal + Saved Collections + Fresh Idea
   const [previewPost, setPreviewPost] = useState<IgRefPost | null>(null);
+  const [saveTargetPost, setSaveTargetPost] = useState<IgRefPost | null>(null);
   const [collections, setCollections] = useState<SavedCollection[]>([]);
   const [savedItems, setSavedItems] = useState<SavedReferenceItem[]>([]);
   const [activeColFilter, setActiveColFilter] = useState<string>("semua");
@@ -209,6 +214,23 @@ export function IgReferenceSection({
     if (res.ok) {
       await loadSaved(activeColFilter);
     }
+  };
+
+  const handleSavePostToProjectMoodboard = async (projectId: string, post: IgRefPost): Promise<boolean> => {
+    const imgUrl = post.full || post.thumb || post.permalink;
+    const isHttpImg = /^https?:\/\//i.test(imgUrl);
+    const res = await fetch(`/api/reviews/${encodeURIComponent(projectId)}/board`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        board: "moodboard",
+        kind: isHttpImg ? "image" : "link",
+        title: `${post.accountLabel}: ${post.title}`.slice(0, 120),
+        url: isHttpImg ? imgUrl : post.permalink,
+        note: (post.caption || post.permalink || "").slice(0, 800),
+      }),
+    });
+    return res.ok;
   };
 
   const handleSaveFreshIdea = async (idea: FreshIdeaItem) => {
@@ -713,6 +735,12 @@ export function IgReferenceSection({
               {posts.map((post) => {
                 const thumbSrc = proxyIgMediaUrl(post.thumb || post.full);
                 const slideCount = post.slides?.length || 1;
+                const isSaved = savedItems.some(
+                  (item) =>
+                    item.kind === "ig_post" &&
+                    ((post.permalink && item.permalink === post.permalink) ||
+                      (item.title === post.title && item.sourceAccount === post.accountLabel)),
+                );
                 return (
                   <article
                     key={`${post.username}-${post.code}`}
@@ -782,11 +810,16 @@ export function IgReferenceSection({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleGenerateFreshIdeas([post])}
-                        title="Generate Fresh Idea dari konten ini"
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#F6BA42] bg-[#FEF6E4] text-[#BE2930] hover:bg-[#FDEBC2] cursor-pointer"
+                        onClick={() => setSaveTargetPost(post)}
+                        aria-label="Simpan referensi ini"
+                        title={isSaved ? "Sudah tersimpan — klik untuk simpan ke kelompok/proyek lain" : "Simpan ke Koleksi atau Moodboard Proyek"}
+                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border cursor-pointer ${
+                          isSaved
+                            ? "border-[#BE2930] bg-[#FCECEC] text-[#BE2930]"
+                            : "border-[#EAE6E0] bg-white text-[#141414] hover:border-[#BE2930]/50 hover:bg-[#FCECEC]/50 hover:text-[#BE2930]"
+                        }`}
                       >
-                        <Zap className="h-3.5 w-3.5" />
+                        <Bookmark className={`h-3.5 w-3.5 ${isSaved ? "fill-current" : ""}`} />
                       </button>
                     </div>
                   </article>
@@ -805,6 +838,16 @@ export function IgReferenceSection({
         onCreateCollection={handleCreateCollection}
         onGenerateFreshIdea={(p) => void handleGenerateFreshIdeas([p])}
         onSendToBrief={onSendToBrief}
+      />
+
+      <SaveReferenceModal
+        post={saveTargetPost}
+        collections={collections}
+        projects={projects}
+        onClose={() => setSaveTargetPost(null)}
+        onSaveToCollection={handleSavePostToCollection}
+        onCreateCollection={handleCreateCollection}
+        onSaveToProjectMoodboard={handleSavePostToProjectMoodboard}
       />
 
       <ConfirmDeleteModal

@@ -7,7 +7,7 @@ import { StatusPill } from "@/components/ui/CopyButton";
 import { IgReferenceSection } from "@/components/modules/radar/IgReferenceSection";
 import { formatIdNumber, formatShortDateId, safeExternalUrl } from "@/lib/format";
 import { buildLocalIdeaTest } from "@/lib/heuristics";
-import type { ArchivePost, IdeaTestResult, RadarIssue } from "@/types/studio";
+import type { ArchivePost, IdeaTestResult, RadarIssue, ReviewProject } from "@/types/studio";
 
 const DEFAULT_IDEA =
   "Bikin Reels 30 detik jalur baru Suroboyo Bus ke Wisata Kota Lama Surabaya";
@@ -67,11 +67,13 @@ function SimilarPostThumb({ post }: { post: ArchivePost }) {
 export function RadarView({
   archivePosts,
   radarIssues,
+  projects = [],
   initialRadarMeta,
   onSendIdeaToBrief,
 }: {
   archivePosts: ArchivePost[];
   radarIssues: RadarIssue[];
+  projects?: ReviewProject[];
   initialRadarMeta?: { source: "live" | "cache" | "seed"; fetchedAt: string };
   onSendIdeaToBrief: (idea: string) => void;
 }) {
@@ -403,6 +405,7 @@ export function RadarView({
     </div>
       ) : subTab === "referensi" ? (
         <IgReferenceSection
+          projects={projects}
           onUseAsIdea={(ideaText) => {
             setIdea(ideaText);
             setSubTab("ide");

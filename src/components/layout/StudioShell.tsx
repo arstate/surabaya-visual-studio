@@ -376,6 +376,7 @@ export function StudioShell({
               <RadarView
                 archivePosts={feedData?.posts ?? archivePosts}
                 radarIssues={radarIssues}
+                projects={projects}
                 initialRadarMeta={initialRadarMeta}
                 onSendIdeaToBrief={handleSendIdeaToBrief}
               />
