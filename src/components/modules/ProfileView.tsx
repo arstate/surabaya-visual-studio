@@ -15,6 +15,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
+import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { Check } from "lucide-react";
 import { DivisionChipPicker } from "@/components/ui/DivisionChipPicker";
 import { StatusPill } from "@/components/ui/CopyButton";
@@ -72,6 +73,7 @@ export function ProfileView({
   };
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
+  const [confirmProfileAction, setConfirmProfileAction] = useState<"avatar" | "pin" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -291,7 +293,7 @@ export function ProfileView({
                     <button
                       type="button"
                       disabled={uploadingAvatar}
-                      onClick={() => void handleAvatarDelete()}
+                      onClick={() => setConfirmProfileAction("avatar")}
                       className="inline-flex items-center gap-1 rounded-full border border-[#EAE6E0] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#8E1E24] hover:bg-[#FCECEC] cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -455,7 +457,7 @@ export function ProfileView({
                 <button
                   type="button"
                   disabled={pinBusy || !currentPin.trim()}
-                  onClick={() => void handleSavePin(true)}
+                  onClick={() => setConfirmProfileAction("pin")}
                   className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-4 py-2 text-xs font-semibold text-[#8E1E24] hover:bg-[#FCECEC] disabled:opacity-50 cursor-pointer"
                 >
                   <span>Hapus PIN</span>
@@ -602,6 +604,24 @@ export function ProfileView({
           </section>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        open={confirmProfileAction !== null}
+        title={confirmProfileAction === "pin" ? "Hapus PIN Keamanan?" : "Hapus Foto Profil?"}
+        description={
+          confirmProfileAction === "pin"
+            ? "Jika PIN dihapus, akun bisa masuk langsung tanpa verifikasi PIN."
+            : "Foto profil akan dihapus dan diganti avatar inisial sementara."
+        }
+        busy={uploadingAvatar || pinBusy}
+        onCancel={() => setConfirmProfileAction(null)}
+        onConfirm={async () => {
+          const action = confirmProfileAction;
+          setConfirmProfileAction(null);
+          if (action === "avatar") await handleAvatarDelete();
+          if (action === "pin") await handleSavePin(true);
+        }}
+      />
     </div>
   );
 }

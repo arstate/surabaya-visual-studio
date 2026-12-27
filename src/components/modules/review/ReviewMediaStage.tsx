@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { CustomDropdown } from "@/components/ui/CustomDropdown";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
+import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { SlideCanvas } from "@/components/slides/SlideCanvas";
 import { safeExternalUrl } from "@/lib/format";
 import type {
@@ -109,7 +110,7 @@ export function ReviewMediaStage({
   onDesignNotesChange: (val: string) => void;
   onSaveDesignSource: () => Promise<void>;
 }) {
-  const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
+  const [confirmDeleteAsset, setConfirmDeleteAsset] = useState<ReviewMediaAsset | null>(null);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [dragOverMedia, setDragOverMedia] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
@@ -236,10 +237,10 @@ export function ReviewMediaStage({
               touchStartXRef.current = null;
               if (Math.abs(dx) < 42) return;
               if (dx < 0) {
-                setConfirmDeleteAssetId(null);
+                setConfirmDeleteAsset(null);
                 onNextSlide();
               } else {
-                setConfirmDeleteAssetId(null);
+                setConfirmDeleteAsset(null);
                 onPrevSlide();
               }
             }}
@@ -289,53 +290,33 @@ export function ReviewMediaStage({
               ) : null}
 
               {activeMediaAsset ? (
-                confirmDeleteAssetId === activeMediaAsset.id ? (
-                  <div className="absolute right-3 top-3 z-30 flex items-center gap-1 rounded-full bg-[#141414]/90 p-1 text-white shadow">
-                    <button
-                      type="button"
-                      disabled={uploadingMedia}
-                      onClick={() => void onDeleteMediaAsset(activeMediaAsset).then(() => setConfirmDeleteAssetId(null))}
-                      className="rounded-full bg-[#BE2930] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#8E1E24] cursor-pointer"
-                    >
-                      Hapus
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteAssetId(null)}
-                      className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-white/25 cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                  </div>
-                ) : (
-                  <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5">
-                    <a
-                      href={`${activeMediaAsset.url}?download=1&name=${encodeURIComponent(activeMediaAsset.filename)}`}
-                      title="Unduh HD asli"
-                      aria-label="Unduh slide HD asli"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/70 text-white backdrop-blur-sm transition-colors hover:bg-[#6DA06F]"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                    </a>
-                    <button
-                      type="button"
-                      disabled={uploadingMedia}
-                      onClick={() => setConfirmDeleteAssetId(activeMediaAsset.id)}
-                      aria-label="Hapus slide ini"
-                      title="Hapus slide ini"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/70 text-white backdrop-blur-sm transition-colors hover:bg-[#BE2930] cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )
+                <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5">
+                  <a
+                    href={`${activeMediaAsset.url}?download=1&name=${encodeURIComponent(activeMediaAsset.filename)}`}
+                    title="Unduh HD asli"
+                    aria-label="Unduh slide HD asli"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/70 text-white backdrop-blur-sm transition-colors hover:bg-[#6DA06F]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    disabled={uploadingMedia}
+                    onClick={() => setConfirmDeleteAsset(activeMediaAsset)}
+                    aria-label="Hapus slide ini"
+                    title="Hapus slide ini"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/70 text-white backdrop-blur-sm transition-colors hover:bg-[#BE2930] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               ) : null}
 
               {totalStageCount > 1 && safeSlideIdx > 0 ? (
                 <button
                   type="button"
                   onClick={() => {
-                    setConfirmDeleteAssetId(null);
+                    setConfirmDeleteAsset(null);
                     onPrevSlide();
                   }}
                   aria-label="Slide sebelumnya"
@@ -348,7 +329,7 @@ export function ReviewMediaStage({
                 <button
                   type="button"
                   onClick={() => {
-                    setConfirmDeleteAssetId(null);
+                    setConfirmDeleteAsset(null);
                     onNextSlide();
                   }}
                   aria-label="Slide berikutnya"
@@ -406,7 +387,7 @@ export function ReviewMediaStage({
                     aria-selected={active}
                     aria-label={`Slide ${idx + 1}${openCount > 0 ? `, ${openCount} catatan terbuka` : ""}`}
                     onClick={() => {
-                      setConfirmDeleteAssetId(null);
+                      setConfirmDeleteAsset(null);
                       onSelectSlide(idx);
                     }}
                     className={`relative rounded-full transition-all cursor-pointer ${
@@ -442,36 +423,15 @@ export function ReviewMediaStage({
                   <span>Putar HD</span>
                 </a>
               </div>
-              {confirmDeleteAssetId === videoAsset.id ? (
-                <span className="inline-flex items-center gap-1.5 text-[11px]">
-                  <span className="font-semibold text-[#8E1E24]">Hapus video?</span>
-                  <button
-                    type="button"
-                    disabled={uploadingMedia}
-                    onClick={() => void onDeleteMediaAsset(videoAsset).then(() => setConfirmDeleteAssetId(null))}
-                    className="rounded-full bg-[#BE2930] px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-50 cursor-pointer"
-                  >
-                    Ya, Hapus
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteAssetId(null)}
-                    className="rounded-full border border-[#EAE6E0] bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#141414] hover:bg-[#F7F5F2] cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  disabled={uploadingMedia}
-                  onClick={() => setConfirmDeleteAssetId(videoAsset.id)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8E1E24] hover:underline disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Hapus Video</span>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={uploadingMedia}
+                onClick={() => setConfirmDeleteAsset(videoAsset)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8E1E24] hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus Video</span>
+              </button>
             </div>
           ) : activeVideoSlide ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5C5752]">
@@ -714,6 +674,23 @@ export function ReviewMediaStage({
           </button>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        open={Boolean(confirmDeleteAsset)}
+        title={confirmDeleteAsset?.kind === "video" ? "Hapus Video Reels?" : "Hapus Slide Media?"}
+        description={
+          confirmDeleteAsset
+            ? `File "${confirmDeleteAsset.filename}" akan dihapus permanen dari versi v${activeVersionObj?.version ?? "aktif"}.`
+            : ""
+        }
+        busy={uploadingMedia}
+        onCancel={() => setConfirmDeleteAsset(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteAsset) return;
+          await onDeleteMediaAsset(confirmDeleteAsset);
+          setConfirmDeleteAsset(null);
+        }}
+      />
     </div>
   );
 }

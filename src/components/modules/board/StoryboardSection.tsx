@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
+import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { safeExternalUrl } from "@/lib/format";
 import { PdfFrameViewer } from "./PdfFrameViewer";
 import {
@@ -264,35 +265,15 @@ export function StoryboardSection({
                           >
                             <ArrowDown className="h-3 w-3" />
                           </button>
-                          {confirmDeleteId === scene.id ? (
-                            <span className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void onDeleteScene(scene.id).then(() => setConfirmDeleteId(null))}
-                                className="rounded-full bg-[#BE2930] px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer"
-                              >
-                                Hapus
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="rounded-full border border-[#EAE6E0] px-2 py-0.5 text-[10px] font-semibold text-[#5C5752] cursor-pointer"
-                              >
-                                Batal
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setConfirmDeleteId(scene.id)}
-                              aria-label="Hapus PDF storyboard"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteId(scene.id)}
+                            aria-label="Hapus PDF storyboard"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </>
                       ) : null
                     }
@@ -441,35 +422,15 @@ export function StoryboardSection({
                               {sceneStatusLabel(st)}
                             </button>
                           ))}
-                          {confirmDeleteId === scene.id ? (
-                            <span className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void onDeleteScene(scene.id).then(() => setConfirmDeleteId(null))}
-                                className="rounded-full bg-[#BE2930] px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer"
-                              >
-                                Hapus
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="rounded-full border border-[#EAE6E0] px-2 py-0.5 text-[10px] font-semibold text-[#5C5752] cursor-pointer"
-                              >
-                                Batal
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setConfirmDeleteId(scene.id)}
-                              aria-label="Hapus scene"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteId(scene.id)}
+                            aria-label="Hapus scene"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       ) : null}
                     </div>
@@ -480,6 +441,18 @@ export function StoryboardSection({
           })}
         </div>
       )}
+      <ConfirmDeleteModal
+        open={Boolean(confirmDeleteId)}
+        title="Hapus Item Storyboard?"
+        description="Item atau dokumen PDF storyboard yang dihapus tidak bisa dikembalikan."
+        busy={busy}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteId) return;
+          await onDeleteScene(confirmDeleteId);
+          setConfirmDeleteId(null);
+        }}
+      />
     </div>
   );
 }

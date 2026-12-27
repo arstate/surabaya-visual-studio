@@ -19,6 +19,7 @@ import {
 import { CONTENT_TYPES } from "@/config/gsm";
 import { CopyButton, StatusPill } from "@/components/ui/CopyButton";
 import { CustomDropdown } from "@/components/ui/CustomDropdown";
+import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import {
   BRIEF_ACCENTS,
   PROJECT_KIND_META,
@@ -136,6 +137,7 @@ export function BriefDocEditor({
   const isLocked = false;
 
   const [title, setTitle] = useState(project.title);
+  const [confirmRemoveIdx, setConfirmRemoveIdx] = useState<number | null>(null);
   const [opd, setOpd] = useState(project.opd);
   const [dueDate, setDueDate] = useState(project.dueDate || "");
   const [caption, setCaption] = useState(project.caption || "");
@@ -773,7 +775,7 @@ export function BriefDocEditor({
                       {doc.sections.length > 1 ? (
                         <button
                           type="button"
-                          onClick={() => removeSection(idx)}
+                          onClick={() => setConfirmRemoveIdx(idx)}
                           aria-label="Hapus bagian"
                           className="ml-auto inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-[#EAE6E0] bg-white text-[#5C5752] hover:border-[#BE2930]/40 hover:bg-[#FCECEC] hover:text-[#8E1E24]"
                         >
@@ -935,6 +937,22 @@ export function BriefDocEditor({
           <CopyButton text={plainText} label="Salin Teks Bersih" className="w-full justify-center py-2.5" />
         </div>
       </aside>
+
+      <ConfirmDeleteModal
+        open={confirmRemoveIdx !== null}
+        title="Hapus Bagian Brief?"
+        description={
+          confirmRemoveIdx !== null && doc.sections[confirmRemoveIdx]
+            ? `Bagian "${doc.sections[confirmRemoveIdx].title || `Bagian #${confirmRemoveIdx + 1}`}" akan dihapus dari dokumen brief.`
+            : "Bagian brief yang dihapus akan hilang dari daftar."
+        }
+        onCancel={() => setConfirmRemoveIdx(null)}
+        onConfirm={() => {
+          if (confirmRemoveIdx === null) return;
+          removeSection(confirmRemoveIdx);
+          setConfirmRemoveIdx(null);
+        }}
+      />
     </div>
   );
 }

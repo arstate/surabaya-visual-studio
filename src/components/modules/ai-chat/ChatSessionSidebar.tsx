@@ -1,6 +1,7 @@
 "use client";
 
 import { MessageSquarePlus, Minimize2, PanelLeftClose, Trash2, X } from "lucide-react";
+import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { formatSessionTime } from "./chat-config";
 import type { ChatSessionSummary } from "@/types/studio";
 
@@ -88,33 +89,14 @@ export function ChatSessionSidebar({
                       {s.messageCount} pesan · {formatSessionTime(s.updatedAt)}
                     </p>
                   </button>
-                  {confirmDeleteId === s.id ? (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSession(s.id)}
-                        className="rounded-md bg-[#BE2930] px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-[#8E1E24] cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onConfirmDelete(null)}
-                        className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-[#D8D3CA] hover:bg-white/20 cursor-pointer"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onConfirmDelete(s.id)}
-                      aria-label={`Hapus ${s.title}`}
-                      className="ai-btn-press inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#7D776F] opacity-100 hover:bg-[#BE2930]/25 hover:text-[#EF844F] md:opacity-0 md:group-hover:opacity-100"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onConfirmDelete(s.id)}
+                    aria-label={`Hapus ${s.title}`}
+                    className="ai-btn-press inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#7D776F] opacity-100 hover:bg-[#BE2930]/25 hover:text-[#EF844F] md:opacity-0 md:group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
                 </div>
               );
             })}
@@ -135,6 +117,18 @@ export function ChatSessionSidebar({
           </button>
         </div>
       ) : null}
+
+      <ConfirmDeleteModal
+        open={Boolean(confirmDeleteId)}
+        title="Hapus Sesi AI Chat?"
+        description="Riwayat percakapan di sesi ini akan dihapus permanen."
+        onCancel={() => onConfirmDelete(null)}
+        onConfirm={() => {
+          if (!confirmDeleteId) return;
+          onDeleteSession(confirmDeleteId);
+          onConfirmDelete(null);
+        }}
+      />
     </div>
   );
 }

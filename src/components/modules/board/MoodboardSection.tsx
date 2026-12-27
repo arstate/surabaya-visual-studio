@@ -17,6 +17,7 @@ import {
 import { ColorPickerPopover } from "@/components/ui/ColorPickerPopover";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
+import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { safeExternalUrl } from "@/lib/format";
 import { PdfFrameViewer } from "./PdfFrameViewer";
 import { isPdfItemUrl } from "./board-utils";
@@ -360,37 +361,15 @@ export function MoodboardSection({
                       </span>
                     </div>
                     {canManage(item.createdById) ? (
-                      confirmDeleteId === item.id ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              void onDeleteItem(item.id).then(() => setConfirmDeleteId(null));
-                            }}
-                            className="rounded-full bg-[#BE2930] px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer"
-                          >
-                            Hapus
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded-full border border-[#EAE6E0] px-2 py-0.5 text-[10px] font-semibold text-[#5C5752] cursor-pointer"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          aria-label="Hapus item moodboard"
-                          className="rounded-lg p-1 text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteId(item.id)}
+                        aria-label="Hapus item moodboard"
+                        className="rounded-lg p-1 text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     ) : null}
                   </div>
                 </div>
@@ -399,6 +378,18 @@ export function MoodboardSection({
           })}
         </div>
       )}
+      <ConfirmDeleteModal
+        open={Boolean(confirmDeleteId)}
+        title="Hapus Referensi Moodboard?"
+        description="Item referensi atau dokumen moodboard yang dihapus tidak bisa dikembalikan."
+        busy={busy}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteId) return;
+          await onDeleteItem(confirmDeleteId);
+          setConfirmDeleteId(null);
+        }}
+      />
     </div>
   );
 }
