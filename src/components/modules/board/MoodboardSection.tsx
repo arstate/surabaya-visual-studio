@@ -332,14 +332,20 @@ export function MoodboardSection({
             return (
               <article key={item.id} className="card-warm flex flex-col overflow-hidden">
                 {item.kind === "image" && safeUrl ? (
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#141414]">
+                  <a
+                    href={safeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Buka gambar penuh di tab baru"
+                    className="block w-full overflow-hidden bg-[#F7F5F2]"
+                  >
                     <img
                       src={safeUrl}
                       alt={item.title}
-                      className="h-full w-full object-cover"
+                      className="block h-auto w-full object-contain"
                       loading="lazy"
                     />
-                  </div>
+                  </a>
                 ) : item.kind === "palette" && item.hex ? (
                   <div
                     className="flex h-28 w-full items-end p-3"
