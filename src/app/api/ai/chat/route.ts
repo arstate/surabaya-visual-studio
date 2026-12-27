@@ -16,6 +16,7 @@ import {
   extractIgShortcode,
 } from "@/lib/ai-tools";
 import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { fetchIgReferencePosts, isAllowedInstagramMediaUrl } from "@/lib/ig-references";
 import { fetchSurabayaAllFeeds } from "@/lib/meta-ig";
 import { buildLocalIdeaTest } from "@/lib/heuristics";
 import {
@@ -26,11 +27,20 @@ import {
   estimateTokens,
   getAiAttachmentOwner,
   getAiSessionRaw,
+  listSavedReferences,
+  truncateAiMessagesFrom,
   updateAiSessionContext,
 } from "@/lib/sqlite";
 import { readStore } from "@/lib/store";
 import { ALLOWED_MODULES, pushUiCommand } from "@/lib/ui-control";
-import type { ArchivePost, ChatAttachment, ChatTraceNode, StudioModule, StudioUiCommand } from "@/types/studio";
+import type {
+  ArchivePost,
+  ChatAttachment,
+  ChatReferencedPost,
+  ChatTraceNode,
+  StudioModule,
+  StudioUiCommand,
+} from "@/types/studio";
 
 export const dynamic = "force-dynamic";
 
@@ -50,23 +60,29 @@ const attachmentSchema = z.object({
   excerpt: z.string().max(4200).optional(),
 });
 
+const referencedPostHintSchema = z.object({
+  code: z.string().trim().min(1).max(120),
+  source: z.enum(["surabaya", "koleksi", "tren_ig"]).optional(),
+  title: z.string().max(240).optional(),
+  thumb: z.string().max(800).optional(),
+  mediaType: z.enum(["reel", "carousel", "photo"]).optional(),
+  permalink: z.string().max(400).optional(),
+  likes: z.number().int().min(0).optional(),
+  comments: z.number().int().min(0).optional(),
+  accountLabel: z.string().max(80).optional(),
+});
+
 const schema = z.object({
   sessionId: z.string().trim().min(1).max(80).optional(),
   message: z.string().trim().max(4000).default(""),
   attachments: z.array(attachmentSchema).max(6).optional(),
-  selectedPostCodes: z.array(z.string().trim().min(4).max(32)).max(12).optional(),
+  selectedPostCodes: z.array(z.string().trim().min(2).max(200)).max(12).optional(),
+  selectedPostsMeta: z.array(referencedPostHintSchema).max(12).optional(),
+  replaceFromMessageId: z.string().trim().min(1).max(80).optional(),
+  stream: z.boolean().optional(),
   tool: z.enum(ALLOWED_TOOL_IDS).nullable().optional(),
   model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "offline"]).optional(),
   thinking: z.enum(["minimal", "low", "medium", "high", "extra_high"]).optional(),
-  history: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string().max(4000),
-      }),
-    )
-    .max(24)
-    .optional(),
 });
 
 interface AiChatOutput {
@@ -136,10 +152,12 @@ export async function POST(req: Request) {
       message: rawMessage,
       attachments = [],
       selectedPostCodes = [],
+      selectedPostsMeta = [],
+      replaceFromMessageId,
+      stream: wantStream = false,
       tool = null,
       model: requestedModel,
       thinking: requestedThinking,
-      history = [],
     } = parsed.data;
     const effectiveThinking: AiThinkingLevel = requestedThinking ?? "medium";
     if (!rawMessage && attachments.length === 0 && selectedPostCodes.length === 0) {
@@ -151,7 +169,7 @@ export async function POST(req: Request) {
     const message =
       rawMessage ||
       (selectedPostCodes.length > 0
-        ? `Tolong analisis ${selectedPostCodes.length} postingan @surabaya ini.`
+        ? `Tolong analisis ${selectedPostCodes.length} postingan referensi ini.`
         : `Tolong tinjau ${attachments.length} lampiran ini.`);
     const activeProfile = await getActiveProfile();
     if (!activeProfile) {
@@ -168,22 +186,24 @@ export async function POST(req: Request) {
     let compactedUntilSeq = 0;
     let sessionMessages: Array<{ seq: number; role: "user" | "assistant"; content: string }> = [];
 
-    if (activeProfile) {
-      let existing = sessionId ? getAiSessionRaw(sessionId, activeProfile.id) : null;
-      if (!existing) {
-        const created = createAiSession(activeProfile.id, "Sesi Baru", requestedModel ?? "auto");
-        sessionId = created.id;
-        existing = getAiSessionRaw(sessionId, activeProfile.id);
-      }
-      if (existing) {
-        compactSummary = existing.row.compact_summary || "";
-        compactedUntilSeq = Number(existing.row.compacted_until_idx || 0);
-        sessionMessages = existing.messages.map((m) => ({
-          seq: m.seq,
-          role: m.role,
-          content: m.content,
-        }));
-      }
+    let existing = sessionId ? getAiSessionRaw(sessionId, activeProfile.id) : null;
+    if (!existing) {
+      const created = createAiSession(activeProfile.id, "Sesi Baru", requestedModel ?? "auto");
+      sessionId = created.id;
+      existing = getAiSessionRaw(sessionId, activeProfile.id);
+    }
+    if (existing && replaceFromMessageId) {
+      truncateAiMessagesFrom(sessionId!, activeProfile.id, replaceFromMessageId);
+      existing = getAiSessionRaw(sessionId!, activeProfile.id);
+    }
+    if (existing) {
+      compactSummary = existing.row.compact_summary || "";
+      compactedUntilSeq = Number(existing.row.compacted_until_idx || 0);
+      sessionMessages = existing.messages.map((m) => ({
+        seq: m.seq,
+        role: m.role,
+        content: m.content,
+      }));
     }
 
     const toolLabelMap: Record<string, string> = {
@@ -202,99 +222,10 @@ export async function POST(req: Request) {
           message,
         ));
 
-    // Save user message into SQLite before inference
-    let userMsgId: string | undefined;
-    if (activeProfile && sessionId) {
-      const savedUser = appendAiMessage(sessionId, activeProfile.id, {
-        role: "user",
-        content: message,
-        tool: tool ?? undefined,
-        attachments: attachments.length > 0 ? (attachments as ChatAttachment[]) : undefined,
-      });
-      userMsgId = savedUser?.message.id;
-      if (savedUser) {
-        sessionMessages.push({ seq: savedUser.seq, role: "user", content: message });
-      }
-    }
-
-    // Build active context window (target 256k, auto-compact at >= 180k)
-    let activeMsgs = sessionMessages.filter((m) => m.seq > compactedUntilSeq);
-    if (!activeProfile && activeMsgs.length === 0) {
-      activeMsgs = [
-        ...history.map((h, i) => ({ seq: i + 1, role: h.role, content: h.content })),
-        { seq: history.length + 1, role: "user" as const, content: message },
-      ];
-    }
-
-    let autoCompacted = false;
-    let totalTokens =
-      estimateTokens(compactSummary) +
-      activeMsgs.reduce((acc, m) => acc + estimateTokens(m.content), 0);
-
-    const modeToUse: LocalAiModelOption = requestedModel ?? "auto";
-
-    if (
-      activeProfile &&
-      sessionId &&
-      totalTokens >= AI_COMPACT_TRIGGER_TOKENS &&
-      activeMsgs.length > 8
-    ) {
-      const compactStarted = Date.now();
-      const keepRecent = 8;
-      const toCompact = activeMsgs.slice(0, -keepRecent);
-      const recent = activeMsgs.slice(-keepRecent);
-      const transcript = toCompact
-        .map((m) => `${m.role === "user" ? "User" : "Asisten"}: ${m.content.slice(0, 1200)}`)
-        .join("\n");
-
-      const aiSummary = await askLocalAiText(
-        [
-          {
-            role: "system",
-            content:
-              "Ringkas riwayat percakapan ini menjadi poin konteks padat (maks 200 kata, Bahasa Indonesia). Pertahankan angka, keputusan, topik konten @surabaya, dan preferensi user.",
-          },
-          {
-            role: "user",
-            content: `${compactSummary ? `Ringkasan sebelumnya:\n${compactSummary}\n\n` : ""}Pesan tambahan:\n${transcript}`,
-          },
-        ],
-        modeToUse === "offline" ? "offline" : "auto",
-      );
-
-      compactSummary = aiSummary?.text
-        ? aiSummary.text.trim()
-        : [
-            compactSummary.slice(0, 400),
-            ...toCompact
-              .slice(-16)
-              .map((m) => `- ${m.role === "user" ? "U" : "A"}: ${m.content.replace(/\s+/g, " ").slice(0, 120)}`),
-          ]
-            .filter(Boolean)
-            .join("\n")
-            .slice(0, 1800);
-
-      compactedUntilSeq = toCompact[toCompact.length - 1].seq;
-      activeMsgs = recent;
-      totalTokens =
-        estimateTokens(compactSummary) +
-        activeMsgs.reduce((acc, m) => acc + estimateTokens(m.content), 0);
-      autoCompacted = true;
-
-      trace.push({
-        id: "auto-compact",
-        type: "tool",
-        label: "Ringkas riwayat",
-        detail: `${toCompact.length} pesan lama diringkas`,
-        lines: [`${toCompact.length} pesan lama diringkas agar percakapan tetap ringan.`],
-        status: "done",
-        durationMs: Date.now() - compactStarted,
-      });
-    }
-
     const storeStarted = Date.now();
     const store = await readStore();
     const pendingReviews = store.projects.filter((p) => p.status !== "acc").length;
+    const effectiveMode: LocalAiModelOption = requestedModel ?? store.settings.preferredAiMode;
     trace.push({
       id: "read-store",
       type: "data",
@@ -331,7 +262,7 @@ export async function POST(req: Request) {
       )
       .join("\n");
 
-    // Resolve selected/pasted Instagram post codes against feed.posts
+    // Resolve selected/pasted Instagram post codes across 3 sources: @surabaya feed, Koleksi Tersimpan, Tren IG Lain
     const requestedCodes = new Set<string>();
     for (const raw of selectedPostCodes) {
       const sc = extractIgShortcode(raw) ?? raw.trim();
@@ -340,21 +271,130 @@ export async function POST(req: Request) {
     for (const sc of extractAllIgShortcodes(rawMessage)) {
       requestedCodes.add(sc.toLowerCase());
     }
-    const matchedPosts: ArchivePost[] = [];
+
+    const metaHintByCode = new Map<string, (typeof selectedPostsMeta)[number]>();
+    for (const mh of selectedPostsMeta) {
+      const sc = extractIgShortcode(mh.code) ?? mh.code.trim();
+      metaHintByCode.set(sc.toLowerCase(), mh);
+    }
+
+    type ResolvedContextPost = ArchivePost & {
+      refSource: "surabaya" | "koleksi" | "tren_ig";
+      accountLabel?: string;
+      ideaNote?: string;
+      slidesNote?: string;
+    };
+    const matchedPosts: ResolvedContextPost[] = [];
     const seenMatched = new Set<string>();
+
     if (requestedCodes.size > 0) {
+      // 1) @surabaya feed
       for (const p of feed.posts) {
         const key = p.code.toLowerCase();
         if (seenMatched.has(key)) continue;
         const hitByCode = requestedCodes.has(key);
-        const hitByUrl = Array.from(requestedCodes).some((rc) =>
-          rc.length >= 6 && p.permalink.toLowerCase().includes(rc),
+        const hitByUrl = Array.from(requestedCodes).some(
+          (rc) => rc.length >= 6 && p.permalink.toLowerCase().includes(rc),
         );
         if (hitByCode || hitByUrl) {
           seenMatched.add(key);
-          matchedPosts.push(p);
+          matchedPosts.push({ ...p, refSource: "surabaya", accountLabel: "@surabaya" });
         }
       }
+
+      // 2) Koleksi Tersimpan (ref-* or saved shortcode)
+      if (seenMatched.size < requestedCodes.size) {
+        const savedAll = listSavedReferences();
+        for (const item of savedAll) {
+          const key = item.id.toLowerCase();
+          const sc = extractIgShortcode(item.permalink)?.toLowerCase() ?? "";
+          const hit =
+            requestedCodes.has(key) ||
+            (sc && requestedCodes.has(sc)) ||
+            Array.from(requestedCodes).some((rc) => rc.length >= 6 && item.permalink.toLowerCase().includes(rc));
+          if (!hit) continue;
+          const dedupeKey = requestedCodes.has(key) ? key : sc || key;
+          if (seenMatched.has(dedupeKey)) continue;
+          seenMatched.add(dedupeKey);
+          const proxiedThumb = item.thumbUrl
+            ? `/api/radar/ig-references/media?url=${encodeURIComponent(item.thumbUrl)}`
+            : "";
+          matchedPosts.push({
+            code: item.id,
+            date: item.createdAt.slice(0, 10),
+            mediaType: item.mediaType,
+            title: item.title,
+            caption: item.caption,
+            likes: item.likes,
+            comments: item.comments,
+            plays: null,
+            thumb: proxiedThumb,
+            full: item.mediaUrl || proxiedThumb,
+            permalink: item.permalink,
+            source: "archive",
+            refSource: "koleksi",
+            accountLabel: item.sourceAccount || item.collectionName,
+            ideaNote: item.ideaJson ? item.ideaJson.slice(0, 600) : undefined,
+            slidesNote:
+              Array.isArray(item.slides) && item.slides.length > 0
+                ? `${item.slides.length} slide tersedia`
+                : undefined,
+          });
+        }
+      }
+
+      // 3) Tren IG Lain
+      if (seenMatched.size < requestedCodes.size) {
+        try {
+          const trendData = await fetchIgReferencePosts({ sort: "trending" });
+          for (const tp of trendData.posts) {
+            const key = tp.code.toLowerCase();
+            if (seenMatched.has(key)) continue;
+            const hit =
+              requestedCodes.has(key) ||
+              Array.from(requestedCodes).some((rc) => rc.length >= 6 && tp.permalink.toLowerCase().includes(rc));
+            if (!hit) continue;
+            seenMatched.add(key);
+            const proxiedThumb = tp.thumb
+              ? `/api/radar/ig-references/media?url=${encodeURIComponent(tp.thumb)}`
+              : "";
+            matchedPosts.push({
+              ...tp,
+              thumb: proxiedThumb,
+              full: tp.full || proxiedThumb,
+              refSource: "tren_ig",
+              accountLabel: tp.accountLabel,
+            });
+          }
+        } catch {
+          // Ignore external trend fetch failure
+        }
+      }
+
+      // 4) Fallback to client-supplied metadata hint for custom searched usernames
+      for (const rc of requestedCodes) {
+        if (seenMatched.has(rc)) continue;
+        const mh = metaHintByCode.get(rc);
+        if (!mh) continue;
+        seenMatched.add(rc);
+        matchedPosts.push({
+          code: mh.code,
+          date: new Date().toISOString().slice(0, 10),
+          mediaType: mh.mediaType ?? "photo",
+          title: mh.title || `Postingan ${mh.code}`,
+          caption: "",
+          likes: mh.likes ?? 0,
+          comments: mh.comments ?? 0,
+          plays: null,
+          thumb: mh.thumb ?? "",
+          full: mh.thumb ?? "",
+          permalink: mh.permalink ?? "",
+          source: "archive",
+          refSource: mh.source ?? "tren_ig",
+          accountLabel: mh.accountLabel,
+        });
+      }
+
       trace.push({
         id: "read-posts",
         type: "data",
@@ -362,41 +402,136 @@ export async function POST(req: Request) {
         detail: `${matchedPosts.length} dari ${requestedCodes.size} kode cocok`,
         lines:
           matchedPosts.length > 0
-            ? matchedPosts.slice(0, 6).map((p) => `${p.code} · ${p.title.slice(0, 60)}`)
-            : [`Kode belum ditemukan di ${feed.posts.length} post lokal.`],
+            ? matchedPosts
+                .slice(0, 6)
+                .map((p) => `${p.accountLabel || "@surabaya"} · ${p.code} · ${p.title.slice(0, 52)}`)
+            : [`Kode belum ditemukan di ${feed.posts.length} post lokal maupun koleksi.`],
         status: matchedPosts.length > 0 ? "done" : "error",
+      });
+    }
+
+    const referencedPostsForSave: ChatReferencedPost[] = matchedPosts.slice(0, 12).map((p) => ({
+      code: p.code,
+      source: p.refSource,
+      title: p.title,
+      thumb: p.thumb || p.full || "",
+      mediaType: p.mediaType === "reel" || p.mediaType === "carousel" ? p.mediaType : "photo",
+      permalink: p.permalink || "",
+      likes: p.likes || 0,
+      comments: p.comments || 0,
+      accountLabel: p.accountLabel,
+    }));
+
+    // Save user message into SQLite AFTER resolving referencedPosts
+    let userMsgId: string | undefined;
+    if (sessionId) {
+      const savedUser = appendAiMessage(sessionId, activeProfile.id, {
+        role: "user",
+        content: message,
+        tool: tool ?? undefined,
+        attachments: attachments.length > 0 ? (attachments as ChatAttachment[]) : undefined,
+        referencedPosts: referencedPostsForSave.length > 0 ? referencedPostsForSave : undefined,
+      });
+      userMsgId = savedUser?.message.id;
+      if (savedUser) {
+        sessionMessages.push({ seq: savedUser.seq, role: "user", content: message });
+      }
+    }
+
+    // Build active context window (target 256k, auto-compact at >= 180k)
+    let activeMsgs = sessionMessages.filter((m) => m.seq > compactedUntilSeq);
+    let autoCompacted = false;
+    let totalTokens =
+      estimateTokens(compactSummary) +
+      activeMsgs.reduce((acc, m) => acc + estimateTokens(m.content), 0);
+
+    if (sessionId && totalTokens >= AI_COMPACT_TRIGGER_TOKENS && activeMsgs.length > 8) {
+      const compactStarted = Date.now();
+      const keepRecent = 8;
+      const toCompact = activeMsgs.slice(0, -keepRecent);
+      const recent = activeMsgs.slice(-keepRecent);
+      const transcript = toCompact
+        .map((m) => `${m.role === "user" ? "User" : "Asisten"}: ${m.content.slice(0, 2000)}`)
+        .join("\n");
+
+      const aiSummary = await askLocalAiText(
+        [
+          {
+            role: "system",
+            content:
+              "Ringkas riwayat percakapan ini menjadi poin konteks padat (maks 200 kata, Bahasa Indonesia). Pertahankan angka, keputusan, topik konten @surabaya, dan preferensi user.",
+          },
+          {
+            role: "user",
+            content: `${compactSummary ? `Ringkasan sebelumnya:\n${compactSummary}\n\n` : ""}Pesan tambahan:\n${transcript}`,
+          },
+        ],
+        effectiveMode === "offline" ? "offline" : "auto",
+      );
+
+      compactSummary = aiSummary?.text
+        ? aiSummary.text.trim()
+        : [
+            compactSummary.slice(0, 400),
+            ...toCompact
+              .slice(-16)
+              .map((m) => `- ${m.role === "user" ? "U" : "A"}: ${m.content.replace(/\s+/g, " ").slice(0, 120)}`),
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 1800);
+
+      compactedUntilSeq = toCompact[toCompact.length - 1].seq;
+      activeMsgs = recent;
+      totalTokens =
+        estimateTokens(compactSummary) +
+        activeMsgs.reduce((acc, m) => acc + estimateTokens(m.content), 0);
+      autoCompacted = true;
+
+      trace.push({
+        id: "auto-compact",
+        type: "tool",
+        label: "Ringkas riwayat",
+        detail: `${toCompact.length} pesan lama diringkas`,
+        lines: [`${toCompact.length} pesan lama diringkas agar percakapan tetap ringan.`],
+        status: "done",
+        durationMs: Date.now() - compactStarted,
       });
     }
 
     const matchedPostsContext =
       matchedPosts.length > 0
         ? [
-            "Konteks postingan @surabaya yang dipilih/ditautkan user:",
+            "Konteks postingan Instagram yang dipilih/ditautkan user:",
             ...matchedPosts.map(
               (p, i) =>
-                `Post ${i + 1} [${p.code}]:\n` +
+                `Post ${i + 1} [${p.code}] (${p.refSource === "koleksi" ? "Koleksi Tersimpan" : p.refSource === "tren_ig" ? "Tren IG Lain" : "@surabaya"}${p.accountLabel ? ` · ${p.accountLabel}` : ""}):\n` +
                 `- Tanggal: ${p.date}\n` +
                 `- Jenis: ${p.mediaType}\n` +
                 `- Judul: ${p.title}\n` +
                 `- Suka: ${p.likes} | Komentar: ${p.comments} | Tayangan: ${p.plays}\n` +
+                (p.ideaNote ? `- Ide Tersimpan: ${p.ideaNote}\n` : "") +
+                (p.slidesNote ? `- Slide: ${p.slidesNote}\n` : "") +
                 `- Permalink: ${p.permalink}\n` +
-                `- Caption: """${(p.caption || "").slice(0, 1000)}"""`,
+                `- Caption: """${(p.caption || "").slice(0, 1200)}"""`,
             ),
           ].join("\n\n")
         : "";
-
-    const effectiveMode: LocalAiModelOption = requestedModel ?? store.settings.preferredAiMode;
     const toolHint = tool
       ? `Fokus mode aktif dari user: ${toolLabelMap[tool]} (${tool}). Utamakan jawaban dan action yang paling relevan dengan mode tersebut.`
       : "";
 
     // Only auto-push UI commands when the user explicitly asked to switch/open/sync/seed
     const explicitUiIntent =
-      (tool === "ui" ||
-        (tool === "sync" && canSyncMeta) ||
-        /\b(pindah|buka|bukakan|tampilkan|arahkan|ke halaman|bawa ke|tarik ulang|tarik feed|sinkron|buatkan brief|bikin brief|kirim ke brief)\b/i.test(
-          rawMessage,
-        ));
+      tool === "ui" ||
+      (tool === "sync" && canSyncMeta) ||
+      /\b(pindah ke|buka halaman|bukakan halaman|tampilkan halaman|arahkan ke|ke halaman|bawa ke|tarik ulang|tarik feed|sinkronkan feed|buatkan brief|bikin brief|kirim ke brief)\b/i.test(
+        rawMessage,
+      );
+
+    const availableTools = canSyncMeta
+      ? AI_TOOL_DEFINITIONS
+      : AI_TOOL_DEFINITIONS.filter((t) => t.function.name !== "sync_meta_feed");
 
     const systemPrompt = [
       "Anda asisten redaksi lokal Surabaya Visual Studio untuk akun resmi @surabaya (Bidang IKP Diskominfo Surabaya).",
@@ -407,10 +542,11 @@ export async function POST(req: Request) {
       `3 Post teratas:\n${top3Text}`,
       compactSummary ? `Ringkasan konteks sesi sebelumnya:\n${compactSummary}` : "",
       toolHint,
-      "Anda memiliki tool nyata yang dapat dipanggil sebelum menjawab: web_search, get_radar_issues, search_posts, get_post_detail, get_feed_analytics, sync_meta_feed, list_reviews, generate_brief_preview, evaluate_content_idea, navigate_view.",
+      `Anda memiliki tool nyata yang dapat dipanggil sebelum menjawab: ${availableTools.map((t) => t.function.name).join(", ")}.`,
       "- Panggil web_search untuk fakta eksternal, berita, atau kebijakan terkini.",
       "- Panggil search_posts atau get_post_detail ketika user menanyakan postingan, reel, caption tertentu, atau menempelkan link Instagram.",
-      "- Panggil sync_meta_feed HANYA jika user meminta menarik/menyegarkan data terbaru dari Meta.",
+      "- Panggil get_saved_references untuk membaca Koleksi Referensi tersimpan tim; panggil search_ig_trends untuk melihat tren akun IG referensi lain.",
+      canSyncMeta ? "- Panggil sync_meta_feed HANYA jika user meminta menarik/menyegarkan data terbaru dari Meta." : "",
       "- Panggil navigate_view HANYA jika user secara eksplisit meminta pindah halaman, buka modal, atau kirim ke brief.",
       `Anda dapat mengontrol tampilan aplikasi dengan menyertakan array "actions". Pilihan action valid: navigate (target: ${ALLOWED_MODULES.join("|")}), seed_brief (target: "brief", payload: teks rilis), open_settings, close_settings, sync_feed.`,
       'Sertakan field "thought" berisi 1-2 kalimat singkat alasan analisis Anda (Bahasa Indonesia, tanpa mengulang angka palsu).',
@@ -437,9 +573,19 @@ export async function POST(req: Request) {
       .map((h) => `${h.role === "user" ? "User" : "Asisten"}: ${h.content}`)
       .join("\n");
 
+    const privilegedUser = isPrivilegedRole(activeProfile.roles ?? activeProfile.role);
+    const verifiedAttachmentExcerpts = new Map<string, string>();
+    for (const att of attachments) {
+      const fname = path.basename(att.url);
+      const owner = getAiAttachmentOwner(fname);
+      if (owner && (owner.profileId === activeProfile.id || privilegedUser) && att.kind === "text" && att.excerpt) {
+        verifiedAttachmentExcerpts.set(att.id, att.excerpt.slice(0, 2800));
+      }
+    }
     const attachmentNotes = attachments.map((att, idx) => {
-      if (att.kind === "text" && att.excerpt) {
-        return `Lampiran ${idx + 1} (${att.name}, teks):\n"""\n${att.excerpt.slice(0, 2800)}\n"""`;
+      const verifiedText = verifiedAttachmentExcerpts.get(att.id);
+      if (verifiedText) {
+        return `Lampiran ${idx + 1} (${att.name}, teks):\n"""\n${verifiedText}\n"""`;
       }
       return `Lampiran ${idx + 1}: ${att.name} (${att.kind}, ${(att.sizeBytes / 1024).toFixed(0)} KB)`;
     });
@@ -467,7 +613,7 @@ export async function POST(req: Request) {
       const fname = path.basename(att.url);
       if (!/^att_[a-z0-9_]+\.(png|jpg|webp|gif)$/i.test(fname)) continue;
       const owner = getAiAttachmentOwner(fname);
-      if ((!owner || owner.profileId !== activeProfile.id) && !isPrivilegedRole(activeProfile.role)) {
+      if ((!owner || owner.profileId !== activeProfile.id) && !privilegedUser) {
         continue;
       }
       const ext = path.extname(fname).toLowerCase();
@@ -483,6 +629,56 @@ export async function POST(req: Request) {
         }
       } catch {
         // Ignore missing image file
+      }
+    }
+
+    // Also attach selected IG post covers as vision image parts (up to 4 total images)
+    for (const mp of matchedPosts) {
+      if (imageParts.length >= 4) break;
+      const rawThumb = (mp.thumb || mp.full || "").trim();
+      if (!rawThumb) continue;
+      try {
+        if (rawThumb.startsWith("/")) {
+          const localPath = path.join(process.cwd(), "public", rawThumb.replace(/^\/+/, ""));
+          const buf = await readFile(localPath);
+          if (buf.length <= 4 * 1024 * 1024) {
+            const ext = path.extname(localPath).toLowerCase();
+            const mime = IMG_MIME_BY_EXT[ext] ?? "image/jpeg";
+            imageParts.push({
+              type: "image_url",
+              image_url: { url: `data:${mime};base64,${buf.toString("base64")}` },
+            });
+          }
+        } else if (rawThumb.startsWith("/api/radar/ig-references/media?url=")) {
+          const decoded = decodeURIComponent(rawThumb.split("url=")[1] ?? "");
+          if (isAllowedInstagramMediaUrl(decoded)) {
+            const r = await fetch(decoded, { signal: AbortSignal.timeout(4500) });
+            if (r.ok) {
+              const ab = await r.arrayBuffer();
+              if (ab.byteLength <= 4 * 1024 * 1024) {
+                const mime = r.headers.get("content-type")?.split(";")[0] || "image/jpeg";
+                imageParts.push({
+                  type: "image_url",
+                  image_url: { url: `data:${mime};base64,${Buffer.from(ab).toString("base64")}` },
+                });
+              }
+            }
+          }
+        } else if (isAllowedInstagramMediaUrl(rawThumb)) {
+          const r = await fetch(rawThumb, { signal: AbortSignal.timeout(4500) });
+          if (r.ok) {
+            const ab = await r.arrayBuffer();
+            if (ab.byteLength <= 4 * 1024 * 1024) {
+              const mime = r.headers.get("content-type")?.split(";")[0] || "image/jpeg";
+              imageParts.push({
+                type: "image_url",
+                image_url: { url: `data:${mime};base64,${Buffer.from(ab).toString("base64")}` },
+              });
+            }
+          }
+        }
+      } catch {
+        // Skip unreachable post cover
       }
     }
 
@@ -511,7 +707,7 @@ export async function POST(req: Request) {
         : await askLocalAiWithTools<AiChatOutput>({
             systemPrompt,
             userPrompt,
-            tools: AI_TOOL_DEFINITIONS,
+            tools: availableTools,
             mode: effectiveMode,
             thinkingLevel: effectiveThinking,
             maxRounds: 3,
@@ -519,7 +715,7 @@ export async function POST(req: Request) {
               const exec = await executeAiTool(
                 name === "sync_meta_feed" && !canSyncMeta ? "get_feed_analytics" : name,
                 args,
-                { allowUiPush: explicitUiIntent },
+                { allowUiPush: explicitUiIntent, profileId: activeProfile.id },
               );
               trace.push(exec.traceNode);
               if (exec.suggestedAction) {
@@ -671,25 +867,29 @@ export async function POST(req: Request) {
       });
     }
 
-    if (explicitUiIntent) {
-      for (const act of actions ?? []) {
-        if (act.type === "sync_feed" && !canSyncMeta) continue;
-        const key = `${act.type}:${act.target ?? ""}:${act.payload ?? ""}`;
-        if (pushedActionKeys.has(key)) continue;
-        pushUiCommand({
-          action: act.type,
-          target: act.target,
-          payload: act.payload,
-        });
+      if (explicitUiIntent) {
+        for (const act of actions ?? []) {
+          if (act.type === "sync_feed" && !canSyncMeta) continue;
+          const key = `${act.type}:${act.target ?? ""}:${act.payload ?? ""}`;
+          if (pushedActionKeys.has(key)) continue;
+          pushUiCommand(
+            {
+              action: act.type,
+              target: act.target,
+              payload: act.payload,
+            },
+            activeProfile.id,
+          );
+        }
       }
-    }
 
     let assistantMsgId: string | undefined;
     let finalTokens = totalTokens + estimateTokens(reply);
-    if (activeProfile && sessionId) {
+    if (sessionId) {
       const savedBot = appendAiMessage(sessionId, activeProfile.id, {
         role: "assistant",
         content: reply,
+        referencedPosts: referencedPostsForSave.length > 0 ? referencedPostsForSave : undefined,
         actions: actions ?? [],
         trace,
         model,
@@ -709,11 +909,12 @@ export async function POST(req: Request) {
       });
     }
 
-    return NextResponse.json({
+    const responsePayload = {
       ok: true,
       sessionId,
       userMessageId: userMsgId,
       assistantMessageId: assistantMsgId,
+      referencedPosts: referencedPostsForSave,
       reply,
       actions: actions ?? [],
       suggestions,
@@ -725,7 +926,35 @@ export async function POST(req: Request) {
         autoCompacted,
         compactSummary,
       },
-    });
+    };
+
+    if (wantStream) {
+      const encoder = new TextEncoder();
+      const streamBody = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const emit = (ev: string, data: unknown) => {
+            controller.enqueue(encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
+          };
+          emit("trace", { trace, referencedPosts: referencedPostsForSave });
+          const chunkSize = Math.max(12, Math.ceil(reply.length / 28));
+          for (let i = 0; i < reply.length; i += chunkSize) {
+            emit("delta", { text: reply.slice(i, i + chunkSize) });
+            await new Promise((r) => setTimeout(r, 14));
+          }
+          emit("done", responsePayload);
+          controller.close();
+        },
+      });
+      return new Response(streamBody, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        },
+      });
+    }
+
+    return NextResponse.json(responsePayload);
   } catch {
     return NextResponse.json(
       { ok: false, error: "Gagal memproses pesan AI Chat." },

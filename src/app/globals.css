@@ -287,8 +287,8 @@
 
 .ai-composer-card:focus-within {
   box-shadow:
-    0 0 0 3px rgba(246, 186, 66, 0.14),
-    0 22px 48px -22px rgba(0, 0, 0, 0.88);
+    0 0 0 2px rgba(190, 41, 48, 0.14),
+    0 12px 28px -18px rgba(20, 20, 20, 0.16);
 }
 
 .ai-textarea-smooth {
@@ -321,12 +321,12 @@
 }
 
 .ai-dark-scroll::-webkit-scrollbar-thumb {
-  background: #33302B;
+  background: #D8D3CA;
   border-radius: 999px;
 }
 
 .ai-dark-scroll::-webkit-scrollbar-thumb:hover {
-  background: #4A463F;
+  background: #B8B2A9;
 }
 
 @media (prefers-reduced-motion: reduce) {

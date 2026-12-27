@@ -270,7 +270,11 @@ export async function askLocalAiWithTools<T>(options: {
             cache: "no-store",
           });
           if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
+            if (res.status === 429 || res.status >= 500) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            console.error(`[ai] ${model} failed with HTTP ${res.status}`);
+            break;
           }
           payload = (await res.json()) as typeof payload;
         } finally {
@@ -286,12 +290,13 @@ export async function askLocalAiWithTools<T>(options: {
         const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
         if (calls.length > 0 && round < maxRounds) {
           // Preserve extra_content (thought_signature) required by Gemini tool loop
+          const executedCalls = calls.slice(0, 4);
           messages.push({
             role: "assistant",
             content: msg.content ?? null,
-            tool_calls: calls,
+            tool_calls: executedCalls,
           });
-          for (const call of calls.slice(0, 4)) {
+          for (const call of executedCalls) {
             let parsedArgs: Record<string, unknown> = {};
             try {
               const tmp = JSON.parse(call.function.arguments || "{}");
@@ -342,7 +347,8 @@ export async function askLocalAiWithTools<T>(options: {
           toolCallCount,
         };
       }
-    } catch {
+    } catch (err) {
+      console.error("[ai:tools] attempt error:", err instanceof Error ? err.message : err);
       continue;
     }
   }
@@ -393,7 +399,8 @@ export async function askLocalAiJson<T>(
       });
       if (!res.ok) {
         if (res.status === 429 || res.status >= 500) continue;
-        continue;
+        console.error(`[ai:json] ${model} failed with HTTP ${res.status}`);
+        break;
       }
       const payload = (await res.json()) as {
         choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
@@ -420,7 +427,8 @@ export async function askLocalAiJson<T>(
         durationMs: Date.now() - startedAt,
         thinking: effectiveThinking,
       };
-    } catch {
+    } catch (err) {
+      console.error("[ai:json] attempt error:", err instanceof Error ? err.message : err);
       continue;
     } finally {
       clearTimeout(timer);

@@ -323,12 +323,25 @@ export interface ChatAttachment {
   excerpt?: string;
 }
 
+export interface ChatReferencedPost {
+  code: string;
+  source: "surabaya" | "koleksi" | "tren_ig";
+  title: string;
+  thumb: string;
+  mediaType: "reel" | "carousel" | "photo";
+  permalink: string;
+  likes: number;
+  comments: number;
+  accountLabel?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   tool?: string;
   attachments?: ChatAttachment[];
+  referencedPosts?: ChatReferencedPost[];
   actions?: Array<{
     type: StudioUiCommand["action"];
     target?: StudioModule;

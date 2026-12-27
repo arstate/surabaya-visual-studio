@@ -23,8 +23,16 @@ import { ChatSessionSidebar } from "./ai-chat/ChatSessionSidebar";
 import { ChatConversationStream } from "./ai-chat/ChatConversationStream";
 import { ChatComposer } from "./ai-chat/ChatComposer";
 import { useChatAttachments } from "./ai-chat/useChatAttachments";
+import {
+  buildLiveTraceNodes,
+  buildReferencedPostHints,
+  consumeSseChatStream,
+  exportChatSessionMarkdown,
+  referencedPostsToArchive,
+} from "./ai-chat/chat-stream-utils";
 import type {
   ArchivePost,
+  ChatAttachment,
   ChatMessage,
   ChatSessionDetail,
   ChatSessionSummary,
@@ -78,9 +86,9 @@ export function AiChatView({
   const [modelCapsMap, setModelCapsMap] =
     useState<Record<"gemini-4-hydrogen" | "gemini-helium", ThinkingLevel[]>>(DEFAULT_MODEL_CAPS);
   const [loading, setLoading] = useState(false);
-  const [typingMsgId, setTypingMsgId] = useState<string | null>(null);
-  const [typingProgress, setTypingProgress] = useState(0);
+  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [livePhase, setLivePhase] = useState<0 | 1 | 2 | 3>(0);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [postPickerOpen, setPostPickerOpen] = useState(false);
@@ -93,7 +101,8 @@ export function AiChatView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const typingTimerRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const autoFollowRef = useRef(true);
   const endRef = useRef<HTMLDivElement>(null);
 
   const activeTool = CHAT_TOOLS.find((t) => t.id === selectedToolId);
@@ -184,12 +193,11 @@ export function AiChatView({
       setActiveSessionId(data.session.id);
       const savedBot = data.session.messages ?? [];
       setMessages(savedBot);
-      setTypingMsgId(null);
-      setTypingProgress(0);
-      if (typingTimerRef.current) {
-        window.clearInterval(typingTimerRef.current);
-        typingTimerRef.current = null;
-      }
+      setStreamingMsgId(null);
+      setSelectedPosts([]);
+      setPostPickerOpen(false);
+      autoFollowRef.current = true;
+      setShowJumpBottom(false);
       setCompactSummary(data.session.compactSummary || "");
       setFollowUpPool([]);
       if (
@@ -247,7 +255,6 @@ export function AiChatView({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
-      if (typingTimerRef.current) window.clearInterval(typingTimerRef.current);
     };
   }, []);
 
@@ -267,43 +274,29 @@ export function AiChatView({
     };
   }, [loading]);
 
-  const startTypingReveal = useCallback((msgId: string, fullText: string) => {
-    if (typingTimerRef.current) {
-      window.clearInterval(typingTimerRef.current);
-      typingTimerRef.current = null;
-    }
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || fullText.length <= 8) {
-      setTypingMsgId(null);
-      setTypingProgress(fullText.length);
-      return;
-    }
-    setTypingMsgId(msgId);
-    setTypingProgress(0);
-    // Adaptive smooth pace (~1.2s–2.6s total regardless of reply length)
-    const step = Math.max(3, Math.ceil(fullText.length / 75));
-    let cursor = 0;
-    typingTimerRef.current = window.setInterval(() => {
-      cursor = Math.min(fullText.length, cursor + step);
-      setTypingProgress(cursor);
-      if (cursor >= fullText.length) {
-        if (typingTimerRef.current) window.clearInterval(typingTimerRef.current);
-        typingTimerRef.current = null;
-        setTypingMsgId(null);
-      }
-    }, 22);
+  const handleStreamScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 72;
+    autoFollowRef.current = nearBottom;
+    setShowJumpBottom(!nearBottom);
+  }, []);
+
+  const jumpToBottom = useCallback(() => {
+    autoFollowRef.current = true;
+    setShowJumpBottom(false);
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, []);
 
   useEffect(() => {
-    if (!isEmpty) {
+    if (!isEmpty && autoFollowRef.current) {
       const id = window.requestAnimationFrame(() => {
         endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
       });
       return () => window.cancelAnimationFrame(id);
     }
-  }, [messages.length, loading, typingProgress, isEmpty]);
+  }, [messages, loading, isEmpty]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -343,7 +336,7 @@ export function AiChatView({
   const readyAttachments = pendingAttachments
     .filter((p) => Boolean(p.uploaded))
     .map((p) => p.uploaded!);
-  const isBusy = loading || Boolean(typingMsgId);
+  const isBusy = loading || Boolean(streamingMsgId);
   const canSend =
     !isBusy &&
     !hasUploadingAttachments &&
@@ -353,14 +346,11 @@ export function AiChatView({
     abortRef.current?.abort();
     abortRef.current = null;
     setLoading(false);
+    setStreamingMsgId(null);
     setActiveSessionId(null);
     setMessages([]);
-    setTypingMsgId(null);
-    setTypingProgress(0);
-    if (typingTimerRef.current) {
-      window.clearInterval(typingTimerRef.current);
-      typingTimerRef.current = null;
-    }
+    autoFollowRef.current = true;
+    setShowJumpBottom(false);
     setCompactSummary("");
     setFollowUpPool([]);
     setPendingAttachments((prev) => {
@@ -381,12 +371,12 @@ export function AiChatView({
     textareaRef.current?.focus();
   };
 
-  const handleDeleteSession = async (id: string) => {
+  const handleDeleteSession = async (id: string): Promise<boolean> => {
     try {
       const res = await fetch(`/api/ai/sessions/${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      if (!res.ok) return;
+      if (!res.ok) return false;
       setConfirmDeleteId(null);
       const remaining = sessions.filter((s) => s.id !== id);
       setSessions(remaining);
@@ -397,9 +387,32 @@ export function AiChatView({
           handleNewSession();
         }
       }
+      return true;
     } catch {
-      // ignore
+      return false;
     }
+  };
+
+  const handleRenameSession = async (id: string, title: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/ai/sessions/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      if (!res.ok) return false;
+      setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, title } : s)));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleExportSession = () => {
+    exportChatSessionMarkdown(
+      messages,
+      sessions.find((s) => s.id === activeSessionId),
+    );
   };
 
   const handleCompactNow = async () => {
@@ -444,19 +457,14 @@ export function AiChatView({
   };
 
   const stopRequest = () => {
-    if (typingTimerRef.current) {
-      window.clearInterval(typingTimerRef.current);
-      typingTimerRef.current = null;
-      setTypingMsgId(null);
-      setTypingProgress(Number.MAX_SAFE_INTEGER);
-    }
-    if (!loading) {
+    if (!loading && !streamingMsgId) {
       textareaRef.current?.focus();
       return;
     }
     abortRef.current?.abort();
     abortRef.current = null;
     setLoading(false);
+    setStreamingMsgId(null);
     setMessages((prev) => [
       ...prev,
       {
@@ -477,22 +485,34 @@ export function AiChatView({
     textareaRef.current?.focus();
   };
 
-  const sendMessage = async (textRaw?: string, toolOverride?: ToolId | null) => {
+  const sendMessage = async (
+    textRaw?: string,
+    toolOverride?: ToolId | null,
+    opts?: {
+      replaceFromMessageId?: string;
+      overridePosts?: ArchivePost[];
+      overrideAttachments?: ChatAttachment[];
+    },
+  ) => {
     const text = (textRaw ?? input).trim();
-    const isQuickPrompt = textRaw !== undefined;
-    const attachmentsToSend = isQuickPrompt ? [] : readyAttachments;
-    const postsToSend = isQuickPrompt ? [] : selectedPosts;
-    if (loading || typingMsgId || (!isQuickPrompt && hasUploadingAttachments)) return;
+    const isQuickPrompt = textRaw !== undefined && !opts?.replaceFromMessageId;
+    const attachmentsToSend = opts?.overrideAttachments ?? (isQuickPrompt ? [] : readyAttachments);
+    const postsToSend = opts?.overridePosts ?? (isQuickPrompt ? [] : selectedPosts);
+    if (loading || streamingMsgId || (!isQuickPrompt && !opts?.replaceFromMessageId && hasUploadingAttachments)) return;
     if (!text && attachmentsToSend.length === 0 && postsToSend.length === 0) return;
 
     const displayText =
       text ||
       (postsToSend.length > 0
-        ? `Tolong analisis ${postsToSend.length} postingan @surabaya ini.`
+        ? `Tolong analisis ${postsToSend.length} postingan referensi ini.`
         : `Tolong tinjau ${attachmentsToSend.length} lampiran ini.`);
     const toolToSend = toolOverride !== undefined ? toolOverride : selectedToolId;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    autoFollowRef.current = true;
+    setShowJumpBottom(false);
+
+    const referencedForUser = buildReferencedPostHints(postsToSend);
 
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
@@ -500,20 +520,29 @@ export function AiChatView({
       content: displayText,
       tool: toolToSend ?? undefined,
       attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
+      referencedPosts: referencedForUser.length > 0 ? referencedForUser : undefined,
       createdAt: new Date().toISOString(),
     };
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    setInput("");
-    if (!isQuickPrompt) {
-      setPendingAttachments((prev) => {
-        clearPendingPreviews(prev);
-        return [];
-      });
-      setSelectedPosts([]);
-      setUploadNotice("");
+
+    if (opts?.replaceFromMessageId) {
+      const idx = messages.findIndex((m) => m.id === opts.replaceFromMessageId);
+      setMessages(idx >= 0 ? [...messages.slice(0, idx), userMsg] : [...messages, userMsg]);
+    } else {
+      setMessages((prev) => [...prev, userMsg]);
     }
-    adjustHeight(true);
+
+    if (!opts?.replaceFromMessageId) {
+      setInput("");
+      if (!isQuickPrompt) {
+        setPendingAttachments((prev) => {
+          clearPendingPreviews(prev);
+          return [];
+        });
+        setSelectedPosts([]);
+        setUploadNotice("");
+      }
+      adjustHeight(true);
+    }
     setToolMenuOpen(false);
     setModelMenuOpen(false);
     setPostPickerOpen(false);
@@ -530,13 +559,24 @@ export function AiChatView({
           message: text,
           attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
           selectedPostCodes: postsToSend.length > 0 ? postsToSend.map((p) => p.code) : undefined,
+          selectedPostsMeta:
+            postsToSend.length > 0
+              ? referencedForUser.map((rp) => ({
+                  code: rp.code,
+                  source: rp.source,
+                  title: rp.title.slice(0, 220),
+                  thumb: rp.thumb.slice(0, 750),
+                  mediaType: rp.mediaType,
+                  permalink: rp.permalink.slice(0, 380),
+                  likes: rp.likes,
+                  comments: rp.comments,
+                }))
+              : undefined,
+          replaceFromMessageId: opts?.replaceFromMessageId,
+          stream: true,
           tool: toolToSend,
           model: selectedModel,
           thinking: selectedModel === "offline" ? undefined : selectedThinking,
-          history: nextHistory.slice(-16).map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
         }),
       });
       if (res.status === 401 || res.status === 403) {
@@ -556,11 +596,16 @@ export function AiChatView({
         ]);
         return;
       }
-      const data = (await res.json()) as {
+
+      const contentType = res.headers.get("content-type") || "";
+      type ChatJsonResp = {
         ok?: boolean;
         sessionId?: string;
+        userMessageId?: string;
         assistantMessageId?: string;
+        referencedPosts?: ChatMessage["referencedPosts"];
         reply?: string;
+        model?: string;
         actions?: Array<{
           type: StudioUiCommand["action"];
           target?: StudioModule;
@@ -569,45 +614,98 @@ export function AiChatView({
         }>;
         suggestions?: Array<{ text: string; tool?: ToolId }>;
         trace?: ChatTraceNode[];
-        context?: {
-          compactSummary: string;
-        };
+        context?: { compactSummary: string };
         error?: string;
       };
 
-      if (data.sessionId) {
-        setActiveSessionId(data.sessionId);
-        try {
-          window.localStorage.setItem("svs_active_ai_session", data.sessionId);
-        } catch {
-          // ignore
-        }
-      }
-      if (data.context) {
-        setCompactSummary(data.context.compactSummary || "");
-      }
-      if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
-        setFollowUpPool(data.suggestions.slice(0, 3));
+      let finalData: ChatJsonResp | null = null;
+      const streamBotId = `a_${Date.now()}`;
+
+      if (contentType.includes("text/event-stream") && res.body) {
+        setStreamingMsgId(streamBotId);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: streamBotId,
+            role: "assistant",
+            content: "",
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+
+        finalData = (await consumeSseChatStream(res.body, {
+          onTrace: (tr) => {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === streamBotId ? { ...m, trace: tr } : m)),
+            );
+          },
+          onDelta: (deltaText) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === streamBotId ? { ...m, content: m.content + deltaText } : m,
+              ),
+            );
+          },
+        })) as ChatJsonResp | null;
+        setStreamingMsgId(null);
       } else {
-        setFollowUpPool([]);
+        finalData = (await res.json()) as ChatJsonResp;
       }
 
-      const botId = data.assistantMessageId || `a_${Date.now()}`;
-      const botContent = data.reply || data.error || "Maaf, pesan belum bisa diproses.";
-      const botMsg: ChatMessage = {
-        id: botId,
-        role: "assistant",
-        content: botContent,
-        actions: data.actions,
-        trace: data.trace,
-        createdAt: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, botMsg]);
-      startTypingReveal(botId, botContent);
-      void refreshSessions(false);
-
-      // Navigasi hanya dilakukan ketika pengguna mengklik tombol aksi secara eksplisit.
+      if (finalData) {
+        if (finalData.sessionId) {
+          setActiveSessionId(finalData.sessionId);
+          try {
+            window.localStorage.setItem("svs_active_ai_session", finalData.sessionId);
+          } catch {
+            // ignore
+          }
+        }
+        if (finalData.context) {
+          setCompactSummary(finalData.context.compactSummary || "");
+        }
+        if (Array.isArray(finalData.suggestions) && finalData.suggestions.length > 0) {
+          setFollowUpPool(finalData.suggestions.slice(0, 3));
+        } else {
+          setFollowUpPool([]);
+        }
+        const botId = finalData.assistantMessageId || streamBotId;
+        const botContent = finalData.reply || finalData.error || "Maaf, pesan belum bisa diproses.";
+        setMessages((prev) => {
+          const syncedUser = prev.map((m) =>
+            m.id === userMsg.id
+              ? {
+                  ...m,
+                  id: finalData?.userMessageId || m.id,
+                  referencedPosts:
+                    finalData?.referencedPosts && finalData.referencedPosts.length > 0
+                      ? finalData.referencedPosts
+                      : m.referencedPosts,
+                }
+              : m,
+          );
+          const hasStreamBot = syncedUser.some((m) => m.id === streamBotId);
+          const finalBot: ChatMessage = {
+            id: botId,
+            role: "assistant",
+            content: botContent,
+            referencedPosts:
+              finalData?.referencedPosts && finalData.referencedPosts.length > 0
+                ? finalData.referencedPosts
+                : undefined,
+            actions: finalData?.actions,
+            trace: finalData?.trace,
+            model: finalData?.model,
+            createdAt: new Date().toISOString(),
+          };
+          return hasStreamBot
+            ? syncedUser.map((m) => (m.id === streamBotId ? finalBot : m))
+            : [...syncedUser, finalBot];
+        });
+        void refreshSessions(false);
+      }
     } catch (err) {
+      setStreamingMsgId(null);
       if ((err as { name?: string })?.name === "AbortError") return;
       setMessages((prev) => [
         ...prev,
@@ -632,44 +730,40 @@ export function AiChatView({
     }
   };
 
-  const liveNodes: ChatTraceNode[] = [
-    {
-      id: "live-data",
-      type: "data",
-      label: activeTool?.id === "sync" ? "Memperbarui data @surabaya" : "Membaca data @surabaya",
-      detail: `${feedCount} unggahan`,
-      status: livePhase >= 1 ? "done" : "running",
-    },
-    ...(livePhase >= 1
-      ? [
-          {
-            id: "live-tool",
-            type: "tool" as const,
-            label: activeTool ? `Memeriksa mode ${activeTool.label}` : "Memeriksa alat & konteks",
-            detail: selectedPosts.length > 0 ? `${selectedPosts.length} postingan` : "Otomatis",
-            status: (livePhase >= 2 ? "done" : "running") as ChatTraceNode["status"],
-          },
-        ]
-      : []),
-    ...(livePhase >= 2
-      ? [
-          {
-            id: "live-think",
-            type: "reasoning" as const,
-            label: livePhase >= 3 ? "Merapikan jawaban akhir" : "Menganalisis & berpikir",
-            detail:
-              activeModelMeta.label +
-              (selectedModel !== "offline" ? ` · ${THINKING_META[selectedThinking].label}` : ""),
-            lines: [
-              livePhase >= 3
-                ? "Menyusun poin terstruktur dan tautan aksi sesuai data terbaru…"
-                : "Menghubungkan data feed, panduan visual, dan pertanyaan kamu…",
-            ],
-            status: "running" as const,
-          },
-        ]
-      : []),
-  ];
+  const handleRegenerateLast = () => {
+    if (loading || streamingMsgId) return;
+    const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === "user");
+    if (lastUserIdx === -1) return;
+    const userIdx = messages.length - 1 - lastUserIdx;
+    const targetUser = messages[userIdx];
+    void sendMessage(targetUser.content, (targetUser.tool as ToolId | undefined) ?? null, {
+      replaceFromMessageId: targetUser.id,
+      overridePosts: referencedPostsToArchive(targetUser.referencedPosts),
+      overrideAttachments: targetUser.attachments,
+    });
+  };
+
+  const handleEditAndResend = (messageId: string, newContent: string) => {
+    if (loading || streamingMsgId) return;
+    const targetUser = messages.find((m) => m.id === messageId);
+    void sendMessage(newContent, (targetUser?.tool as ToolId | undefined) ?? null, {
+      replaceFromMessageId: messageId,
+      overridePosts: referencedPostsToArchive(targetUser?.referencedPosts),
+      overrideAttachments: targetUser?.attachments,
+    });
+  };
+
+  const liveNodes: ChatTraceNode[] = buildLiveTraceNodes({
+    activeTool,
+    feedCount,
+    livePhase,
+    selectedPostsCount: selectedPosts.length,
+    modelLabel: activeModelMeta.label,
+    selectedModel,
+    thinkingLabel: THINKING_META[selectedThinking].label,
+  });
+
+  const activeSessionMeta = sessions.find((s) => s.id === activeSessionId);
 
   const sessionSidebarContent = (
     <ChatSessionSidebar
@@ -679,6 +773,7 @@ export function AiChatView({
       confirmDeleteId={confirmDeleteId}
       compacting={compacting}
       messageCount={messages.length}
+      tokenEstimate={activeSessionMeta?.tokenEstimate ?? 0}
       onClose={() => {
         setSidebarOpen(false);
         setMobileSessionsOpen(false);
@@ -688,9 +783,11 @@ export function AiChatView({
         setMobileSessionsOpen(false);
         void loadSessionDetail(id);
       }}
+      onRenameSession={handleRenameSession}
       onConfirmDelete={setConfirmDeleteId}
-      onDeleteSession={(id) => void handleDeleteSession(id)}
+      onDeleteSession={handleDeleteSession}
       onCompactNow={() => void handleCompactNow()}
+      onExportSession={handleExportSession}
     />
   );
 
@@ -699,7 +796,7 @@ export function AiChatView({
       input={input}
       isEmpty={isEmpty}
       loading={loading}
-      typingMsgId={typingMsgId}
+      typingMsgId={streamingMsgId}
       canSend={canSend}
       activeTool={activeTool}
       selectedToolId={selectedToolId}
@@ -768,7 +865,7 @@ export function AiChatView({
           aria-modal="true"
           aria-label={`Pratinjau ${lightboxImage.name}`}
           onClick={() => setLightboxImage(null)}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -807,10 +904,10 @@ export function AiChatView({
       {mobileSessionsOpen ? (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div
-            className="ai-backdrop-in fixed inset-0 bg-black/45 backdrop-blur-xs"
+            className="ai-backdrop-in fixed inset-0 bg-[#141414]/35 backdrop-blur-xs"
             onClick={() => setMobileSessionsOpen(false)}
           />
-          <div className="ai-drawer-in relative z-10 h-full w-[264px] border-r border-[#EAE6E0] shadow-2xl">
+          <div className="ai-drawer-in relative z-10 h-full w-[264px] border-r border-[#EAE6E0] shadow-xl">
             {sessionSidebarContent}
           </div>
         </div>
@@ -901,15 +998,20 @@ export function AiChatView({
               messages={messages}
               compactSummary={compactSummary}
               loading={loading}
-              typingMsgId={typingMsgId}
-              typingProgress={typingProgress}
+              streamingMsgId={streamingMsgId}
               followUpPool={followUpPool}
               livePhase={livePhase}
               liveNodes={liveNodes}
+              scrollRef={scrollRef}
               endRef={endRef}
+              showJumpBottom={showJumpBottom}
+              onScroll={handleStreamScroll}
+              onJumpBottom={jumpToBottom}
               onOpenImage={setLightboxImage}
               onExecuteAction={onExecuteAction}
               onSendMessage={(text, tool) => void sendMessage(text, tool)}
+              onRegenerateLast={handleRegenerateLast}
+              onEditAndResend={handleEditAndResend}
             />
 
             {/* Bottom Composer */}

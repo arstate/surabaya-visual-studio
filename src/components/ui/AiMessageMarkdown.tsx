@@ -1,6 +1,41 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+
+function CodeBlockWithCopy({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#EAE6E0] bg-[#F7F5F2]">
+      <div className="flex items-center justify-between border-b border-[#EAE6E0] bg-[#F2EFEA] px-3 py-1">
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-[#5C5752]">
+          {lang || "kode"}
+        </span>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          aria-label="Salin kode"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-[#5C5752] hover:bg-white hover:text-[#141414]"
+        >
+          {copied ? <Check className="h-3 w-3 text-[#2E7D32]" /> : <Copy className="h-3 w-3" />}
+          <span>{copied ? "Tersalin" : "Salin"}</span>
+        </button>
+      </div>
+      <pre className="ai-dark-scroll overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-[#141414]">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
 
 function renderInline(text: string, depth = 0): ReactNode[] {
   if (depth > 3) return [text];
@@ -107,6 +142,7 @@ export function AiMessageMarkdown({
 
     // Fenced code block
     if (trimmed.startsWith("```")) {
+      const lang = trimmed.slice(3).trim();
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length && !lines[i].trim().startsWith("```")) {
@@ -114,14 +150,7 @@ export function AiMessageMarkdown({
         i += 1;
       }
       if (i < lines.length) i += 1;
-      blocks.push(
-        <pre
-          key={`pre${key++}`}
-          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 font-mono text-[12px] leading-relaxed text-[#141414]"
-        >
-          <code>{codeLines.join("\n")}</code>
-        </pre>,
-      );
+      blocks.push(<CodeBlockWithCopy key={`pre${key++}`} lang={lang} code={codeLines.join("\n")} />);
       continue;
     }
 

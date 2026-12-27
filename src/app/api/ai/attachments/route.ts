@@ -183,10 +183,11 @@ export async function GET(req: Request) {
     return new NextResponse("Not found", { status: 404 });
   }
   const owner = getAiAttachmentOwner(path.basename(name));
-  if (owner && owner.profileId !== profile.id && !isPrivilegedRole(profile.role)) {
+  const privileged = isPrivilegedRole(profile.roles ?? profile.role);
+  if (owner && owner.profileId !== profile.id && !privileged) {
     return new NextResponse("Forbidden", { status: 403 });
   }
-  if (!owner && !isPrivilegedRole(profile.role)) {
+  if (!owner && !privileged) {
     return new NextResponse("Forbidden", { status: 403 });
   }
   const fullPath = path.join(AI_ATTACH_ROOT, path.basename(name));

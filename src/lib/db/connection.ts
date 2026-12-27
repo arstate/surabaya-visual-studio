@@ -98,6 +98,7 @@ export function getDb(): DatabaseSync {
       content TEXT NOT NULL,
       tool TEXT NOT NULL DEFAULT '',
       attachments_json TEXT NOT NULL DEFAULT '[]',
+      referenced_posts_json TEXT NOT NULL DEFAULT '[]',
       actions_json TEXT NOT NULL DEFAULT '[]',
       trace_json TEXT NOT NULL DEFAULT '[]',
       model TEXT NOT NULL DEFAULT '',
@@ -185,11 +186,15 @@ export function getDb(): DatabaseSync {
       created_at TEXT NOT NULL
     );
   `);
-  // Migration for existing DBs created before attachments_json existed
+  // Migration for existing DBs created before attachments_json / referenced_posts_json existed
   const msgCols = db.prepare("PRAGMA table_info(ai_messages)").all() as Array<{ name: string }>;
   if (!msgCols.some((c) => c.name === "attachments_json")) {
     db.exec("ALTER TABLE ai_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]';");
   }
+  if (!msgCols.some((c) => c.name === "referenced_posts_json")) {
+    db.exec("ALTER TABLE ai_messages ADD COLUMN referenced_posts_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_messages_session_seq_uniq ON ai_messages(session_id, seq);");
   const sbCols = db.prepare("PRAGMA table_info(storyboard_scenes)").all() as Array<{ name: string }>;
   if (!sbCols.some((c) => c.name === "kind")) {
     db.exec("ALTER TABLE storyboard_scenes ADD COLUMN kind TEXT NOT NULL DEFAULT 'scene';");

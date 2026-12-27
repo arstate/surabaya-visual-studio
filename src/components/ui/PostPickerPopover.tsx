@@ -78,6 +78,8 @@ export function PostPickerPopover({
   const [ratios, setRatios] = useState<Record<string, string>>({});
   const [colCount, setColCount] = useState(3);
   const fetchedRef = useRef(false);
+  const fetchedSavedRef = useRef(false);
+  const fetchedTrendRef = useRef(false);
   const selectedCodesRef = useRef<string[]>(selectedCodes);
   const postCacheRef = useRef<Map<string, ArchivePost>>(new Map());
   const searchRef = useRef<HTMLInputElement>(null);
@@ -176,6 +178,7 @@ export function PostPickerPopover({
       }));
       for (const p of mapped) postCacheRef.current.set(p.code, p);
       setSavedPosts(mapped);
+      fetchedSavedRef.current = true;
     } finally {
       setLoadingExtra(false);
     }
@@ -199,6 +202,7 @@ export function PostPickerPopover({
       }));
       for (const p of mapped) postCacheRef.current.set(p.code, p);
       setTrendPosts(mapped);
+      fetchedTrendRef.current = true;
     } finally {
       setLoadingExtra(false);
     }
@@ -209,15 +213,15 @@ export function PostPickerPopover({
     if (!fetchedRef.current) {
       void loadFeed(false);
     }
-    if (sourceTab === "koleksi" && savedPosts.length === 0) {
+    if (sourceTab === "koleksi" && !fetchedSavedRef.current) {
       void loadSavedSource();
     }
-    if (sourceTab === "tren_ig" && trendPosts.length === 0) {
+    if (sourceTab === "tren_ig" && !fetchedTrendRef.current) {
       void loadTrendSource(trendUsername);
     }
     const timer = window.setTimeout(() => searchRef.current?.focus(), 60);
     return () => window.clearTimeout(timer);
-  }, [open, loadFeed, sourceTab, savedPosts.length, trendPosts.length, loadSavedSource, loadTrendSource, trendUsername]);
+  }, [open, loadFeed, sourceTab, loadSavedSource, loadTrendSource, trendUsername]);
 
   useEffect(() => {
     if (!open) {
@@ -227,6 +231,7 @@ export function PostPickerPopover({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         if (sortOpen) {
           setSortOpen(false);
         } else {
@@ -239,10 +244,10 @@ export function PostPickerPopover({
         setSortOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("mousedown", onDocDown);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("mousedown", onDocDown);
     };
   }, [open, onClose, sortOpen]);
@@ -292,9 +297,6 @@ export function PostPickerPopover({
       }
       const nextArr = Array.from(nextCodes);
       selectedCodesRef.current = nextArr;
-      for (const p of posts) {
-        postCacheRef.current.set(p.code, p);
-      }
       const nextPosts: ArchivePost[] = [];
       for (const code of nextArr) {
         const found = postCacheRef.current.get(code);
@@ -302,7 +304,7 @@ export function PostPickerPopover({
       }
       onChangeSelected(nextPosts);
     },
-    [posts, onChangeSelected],
+    [onChangeSelected],
   );
 
   const clearSelection = useCallback(() => {
@@ -345,11 +347,11 @@ export function PostPickerPopover({
       aria-modal="true"
       aria-label="Pilih Postingan Instagram"
     >
-      {/* Solid full-viewport backdrop */}
+      {/* Light-friendly backdrop */}
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+        className="fixed inset-0 bg-[#141414]/40 backdrop-blur-xs"
       />
 
       {/* Spacious clean modal panel (Light Mode GSM v1.0) */}
@@ -594,7 +596,7 @@ export function PostPickerPopover({
                         aria-pressed={isSelected}
                         className={`ai-btn-press group flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition-colors ${
                           isSelected
-                            ? "border-[#BE2930] bg-[#FCECEC]/40 ring-1 ring-[#BE2930]"
+                            ? "border-[#BE2930] bg-[#FCECEC]/45"
                             : "border-[#EAE6E0] bg-white hover:border-[#BE2930]/40"
                         }`}
                       >

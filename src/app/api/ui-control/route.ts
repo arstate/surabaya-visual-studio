@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   const since = searchParams.get("since");
   return NextResponse.json({
     ok: true,
-    commands: getUiCommandsSince(since),
+    commands: getUiCommandsSince(since, activeProfile.id),
     serverTime: new Date().toISOString(),
   });
 }
@@ -39,11 +39,14 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    const cmd = pushUiCommand({
-      action: parsed.data.action,
-      target: parsed.data.target as typeof ALLOWED_MODULES[number] | undefined,
-      payload: parsed.data.payload,
-    });
+    const cmd = pushUiCommand(
+      {
+        action: parsed.data.action,
+        target: parsed.data.target as (typeof ALLOWED_MODULES)[number] | undefined,
+        payload: parsed.data.payload,
+      },
+      activeProfile.id,
+    );
     return NextResponse.json({ ok: true, command: cmd });
   } catch {
     return NextResponse.json({ ok: false, error: "Gagal memproses perintah UI." }, { status: 400 });

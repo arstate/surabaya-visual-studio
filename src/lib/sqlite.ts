@@ -51,6 +51,7 @@ export {
   listAiSessions,
   registerAiAttachmentOwner,
   renameAiSession,
+  truncateAiMessagesFrom,
   updateAiSessionContext,
 } from "./db/ai-chat";
 

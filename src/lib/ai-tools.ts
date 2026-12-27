@@ -260,7 +260,7 @@ export interface ToolExecResult {
 export async function executeAiTool(
   name: string,
   args: Record<string, unknown>,
-  options: { allowUiPush?: boolean } = {},
+  options: { allowUiPush?: boolean; profileId?: string } = {},
 ): Promise<ToolExecResult> {
   const started = Date.now();
   try {
@@ -558,7 +558,7 @@ export async function executeAiTool(
         const tab = String(args.tab || "").trim();
         const payload = typeof args.payload === "string" ? args.payload.slice(0, 600) : undefined;
         if (tab === "settings") {
-          if (options.allowUiPush) pushUiCommand({ action: "open_settings" });
+          if (options.allowUiPush) pushUiCommand({ action: "open_settings" }, options.profileId);
           return {
             result: { ok: true, action: "open_settings" },
             suggestedAction: { type: "open_settings", label: "Buka Pengaturan" },
@@ -578,7 +578,7 @@ export async function executeAiTool(
         const actionType: StudioUiCommand["action"] =
           target === "brief" && payload ? "seed_brief" : "navigate";
         if (options.allowUiPush) {
-          pushUiCommand({ action: actionType, target, payload });
+          pushUiCommand({ action: actionType, target, payload }, options.profileId);
         }
         const labels: Record<StudioModule, string> = {
           beranda: "Buka Beranda",
@@ -614,9 +614,12 @@ export async function executeAiTool(
           title: i.title,
           sourceAccount: i.sourceAccount,
           mediaType: i.mediaType,
-          caption: i.caption.slice(0, 300),
+          caption: i.caption.slice(0, 1200),
+          slidesCount: Array.isArray(i.slides) ? i.slides.length : 0,
+          idea: i.ideaJson ? i.ideaJson.slice(0, 600) : undefined,
           permalink: i.permalink,
           likes: i.likes,
+          comments: i.comments,
         }));
         return {
           result: { ok: true, collections, totalItems: items.length, items },

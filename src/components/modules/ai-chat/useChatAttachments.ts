@@ -8,6 +8,8 @@ export function useChatAttachments() {
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const dragDepthRef = useRef(0);
 
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
   const clearPendingPreviews = useCallback((items: PendingAttachment[]) => {
     for (const item of items) {
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -24,13 +26,12 @@ export function useChatAttachments() {
         : /\.(txt|md|csv|json)$/i.test(file.name) || file.type.startsWith("text/")
           ? "text"
           : "file";
-    const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
     const displayName =
       file.name && file.name.trim()
         ? file.name
         : `gambar-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.png`;
 
-    if (!isImage && file.size > 10 * 1024 * 1024) {
+    if (file.size > 10 * 1024 * 1024) {
       setPendingAttachments((prev) => [
         ...prev,
         {
@@ -45,6 +46,8 @@ export function useChatAttachments() {
       ]);
       return;
     }
+
+    const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
 
     setPendingAttachments((prev) => [
       ...prev,
@@ -62,7 +65,14 @@ export function useChatAttachments() {
     try {
       const form = new FormData();
       form.append("file", file, displayName);
-      const res = await fetch("/api/ai/attachments", { method: "POST", body: form });
+      if (!uploadAbortRef.current || uploadAbortRef.current.signal.aborted) {
+        uploadAbortRef.current = new AbortController();
+      }
+      const res = await fetch("/api/ai/attachments", {
+        method: "POST",
+        body: form,
+        signal: uploadAbortRef.current.signal,
+      });
       const data = (await res.json()) as {
         ok?: boolean;
         attachment?: ChatAttachment;
@@ -138,6 +148,7 @@ export function useChatAttachments() {
   pendingRef.current = pendingAttachments;
   useEffect(() => {
     return () => {
+      uploadAbortRef.current?.abort();
       clearPendingPreviews(pendingRef.current);
     };
   }, [clearPendingPreviews]);

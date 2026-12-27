@@ -41,7 +41,8 @@ export async function GET(
   }
   const safeName = path.basename(filename);
   const owner = getAiAttachmentOwner(safeName);
-  if ((!owner || owner.profileId !== profile.id) && !isPrivilegedRole(profile.role)) {
+  const privileged = isPrivilegedRole(profile.roles ?? profile.role);
+  if ((!owner || owner.profileId !== profile.id) && !privileged) {
     return new NextResponse("Forbidden", { status: 403 });
   }
 

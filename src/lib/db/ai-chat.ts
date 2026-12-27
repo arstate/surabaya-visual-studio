@@ -1,6 +1,12 @@
 import "server-only";
 import { getDb } from "./connection";
-import type { ChatAttachment, ChatMessage, ChatSessionDetail, ChatSessionSummary } from "@/types/studio";
+import type {
+  ChatAttachment,
+  ChatMessage,
+  ChatReferencedPost,
+  ChatSessionDetail,
+  ChatSessionSummary,
+} from "@/types/studio";
 
 export const AI_CONTEXT_WINDOW_TOKENS = 256_000;
 export const AI_COMPACT_TRIGGER_TOKENS = 180_000;
@@ -31,6 +37,7 @@ interface RawAiMessageRow {
   content: string;
   tool: string;
   attachments_json?: string;
+  referenced_posts_json?: string;
   actions_json: string;
   trace_json: string;
   model: string;
@@ -64,6 +71,10 @@ function toChatMessage(r: RawAiMessageRow): ChatMessage {
     r.attachments_json || "[]",
     undefined,
   );
+  const parsedRefs = safeJsonParse<ChatReferencedPost[] | undefined>(
+    r.referenced_posts_json || "[]",
+    undefined,
+  );
   return {
     id: r.id,
     role: r.role === "user" ? "user" : "assistant",
@@ -73,6 +84,8 @@ function toChatMessage(r: RawAiMessageRow): ChatMessage {
       Array.isArray(parsedAttachments) && parsedAttachments.length > 0
         ? parsedAttachments
         : undefined,
+    referencedPosts:
+      Array.isArray(parsedRefs) && parsedRefs.length > 0 ? parsedRefs : undefined,
     actions: safeJsonParse<ChatMessage["actions"]>(r.actions_json, undefined),
     trace: safeJsonParse<ChatMessage["trace"]>(r.trace_json, undefined),
     model: r.model || undefined,
@@ -148,7 +161,7 @@ export function getAiSessionRaw(
   if (!row) return null;
   const messages = db
     .prepare(
-      "SELECT id, session_id, seq, role, content, tool, attachments_json, actions_json, trace_json, model, created_at FROM ai_messages WHERE session_id = ? ORDER BY seq ASC",
+      "SELECT id, session_id, seq, role, content, tool, attachments_json, referenced_posts_json, actions_json, trace_json, model, created_at FROM ai_messages WHERE session_id = ? ORDER BY seq ASC",
     )
     .all(sessionId) as unknown as RawAiMessageRow[];
   return { row: { ...row }, messages: messages.map((m) => ({ ...m })) };
@@ -224,59 +237,99 @@ export function appendAiMessage(
   msg: Omit<ChatMessage, "id" | "createdAt"> & { id?: string; createdAt?: string },
 ): { message: ChatMessage; seq: number } | null {
   const db = getDb();
-  const owner = db
-    .prepare("SELECT id, title, msg_count FROM (SELECT s.id, s.title, (SELECT COUNT(*) FROM ai_messages m WHERE m.session_id = s.id) AS msg_count FROM ai_sessions s WHERE s.id = ? AND s.profile_id = ?)")
-    .get(sessionId, profileId) as { id: string; title: string; msg_count: number } | undefined;
-  if (!owner) return null;
-
-  const maxRow = db
-    .prepare("SELECT COALESCE(MAX(seq), 0) AS max_seq FROM ai_messages WHERE session_id = ?")
-    .get(sessionId) as { max_seq: number };
-  const seq = Number(maxRow?.max_seq ?? 0) + 1;
-  const id = msg.id || `m_${Date.now().toString(36)}_${seq}`;
   const createdAt = msg.createdAt || new Date().toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const owner = db
+      .prepare(
+        "SELECT id, title, msg_count FROM (SELECT s.id, s.title, (SELECT COUNT(*) FROM ai_messages m WHERE m.session_id = s.id) AS msg_count FROM ai_sessions s WHERE s.id = ? AND s.profile_id = ?)",
+      )
+      .get(sessionId, profileId) as { id: string; title: string; msg_count: number } | undefined;
+    if (!owner) {
+      db.exec("ROLLBACK");
+      return null;
+    }
 
-  db.prepare(`
-    INSERT INTO ai_messages (id, session_id, seq, role, content, tool, attachments_json, actions_json, trace_json, model, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    sessionId,
-    seq,
-    msg.role,
-    msg.content,
-    msg.tool || "",
-    JSON.stringify(msg.attachments ?? []),
-    JSON.stringify(msg.actions ?? []),
-    JSON.stringify(msg.trace ?? []),
-    msg.model || "",
-    createdAt,
-  );
+    const maxRow = db
+      .prepare("SELECT COALESCE(MAX(seq), 0) AS max_seq FROM ai_messages WHERE session_id = ?")
+      .get(sessionId) as { max_seq: number };
+    const seq = Number(maxRow?.max_seq ?? 0) + 1;
+    const id = msg.id || `m_${Date.now().toString(36)}_${seq}`;
 
-  const shouldRetitle = msg.role === "user" && Number(owner.msg_count) === 0 && (!owner.title || owner.title === "Sesi Baru");
-  if (shouldRetitle) {
-    const autoTitle = msg.content.replace(/\s+/g, " ").trim().slice(0, 56);
-    db.prepare("UPDATE ai_sessions SET title = ?, model = COALESCE(NULLIF(?, ''), model), updated_at = ? WHERE id = ?")
-      .run(autoTitle || "Sesi Baru", msg.model || "", createdAt, sessionId);
-  } else {
-    db.prepare("UPDATE ai_sessions SET model = COALESCE(NULLIF(?, ''), model), updated_at = ? WHERE id = ?")
-      .run(msg.model || "", createdAt, sessionId);
-  }
-
-  return {
-    seq,
-    message: {
+    db.prepare(`
+      INSERT INTO ai_messages (id, session_id, seq, role, content, tool, attachments_json, referenced_posts_json, actions_json, trace_json, model, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
       id,
-      role: msg.role,
-      content: msg.content,
-      tool: msg.tool,
-      attachments: msg.attachments && msg.attachments.length > 0 ? msg.attachments : undefined,
-      actions: msg.actions,
-      trace: msg.trace,
-      model: msg.model,
+      sessionId,
+      seq,
+      msg.role,
+      msg.content,
+      msg.tool || "",
+      JSON.stringify(msg.attachments ?? []),
+      JSON.stringify(msg.referencedPosts ?? []),
+      JSON.stringify(msg.actions ?? []),
+      JSON.stringify(msg.trace ?? []),
+      msg.model || "",
       createdAt,
-    },
-  };
+    );
+
+    const shouldRetitle =
+      msg.role === "user" &&
+      Number(owner.msg_count) === 0 &&
+      (!owner.title || owner.title === "Sesi Baru");
+    if (shouldRetitle) {
+      const autoTitle = msg.content.replace(/\s+/g, " ").trim().slice(0, 56);
+      db.prepare("UPDATE ai_sessions SET title = ?, updated_at = ? WHERE id = ?").run(
+        autoTitle || "Sesi Baru",
+        createdAt,
+        sessionId,
+      );
+    } else {
+      db.prepare("UPDATE ai_sessions SET updated_at = ? WHERE id = ?").run(createdAt, sessionId);
+    }
+
+    db.exec("COMMIT");
+    return {
+      seq,
+      message: {
+        id,
+        role: msg.role,
+        content: msg.content,
+        tool: msg.tool,
+        attachments: msg.attachments && msg.attachments.length > 0 ? msg.attachments : undefined,
+        referencedPosts:
+          msg.referencedPosts && msg.referencedPosts.length > 0 ? msg.referencedPosts : undefined,
+        actions: msg.actions,
+        trace: msg.trace,
+        model: msg.model,
+        createdAt,
+      },
+    };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+export function truncateAiMessagesFrom(
+  sessionId: string,
+  profileId: string,
+  messageId: string,
+): { removedCount: number } {
+  const db = getDb();
+  const owner = db
+    .prepare("SELECT id FROM ai_sessions WHERE id = ? AND profile_id = ?")
+    .get(sessionId, profileId) as { id: string } | undefined;
+  if (!owner) return { removedCount: 0 };
+  const target = db
+    .prepare("SELECT seq FROM ai_messages WHERE id = ? AND session_id = ?")
+    .get(messageId, sessionId) as { seq: number } | undefined;
+  if (!target) return { removedCount: 0 };
+  const res = db
+    .prepare("DELETE FROM ai_messages WHERE session_id = ? AND seq >= ?")
+    .run(sessionId, target.seq);
+  return { removedCount: Number(res.changes || 0) };
 }
 
 export function updateAiSessionContext(

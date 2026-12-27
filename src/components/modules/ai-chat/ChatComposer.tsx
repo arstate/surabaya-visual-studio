@@ -148,7 +148,10 @@ export function ChatComposer({
                     <img
                       src={post.thumb}
                       alt={post.title}
-                      className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                      className="h-9 w-9 shrink-0 rounded-lg object-cover bg-[#EAE6E0]"
                     />
                   ) : (
                     <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAE6E0] text-[9px] font-bold text-[#5C5752]">
@@ -245,8 +248,8 @@ export function ChatComposer({
                     )}
 
                     {isImg && att.uploading ? (
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[11px] bg-black/55">
-                        <Loader2 className="h-4 w-4 animate-spin text-[#F6BA42]" />
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[11px] bg-white/75 backdrop-blur-xs">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#BE2930]" />
                       </span>
                     ) : null}
                     {isImg && att.error ? (
@@ -322,7 +325,7 @@ export function ChatComposer({
               onClick={() => fileInputRef.current?.click()}
               title="Lampirkan gambar atau dokumen (maks 10 MB)"
               aria-label="Lampirkan berkas atau gambar"
-              className="ai-btn-press inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F7F5F2] text-[#5C5752] ring-1 ring-[#EAE6E0] hover:bg-white hover:text-[#141414] hover:ring-[#BE2930]/40"
+              className="ai-btn-press inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#EAE6E0] bg-[#F7F5F2] text-[#5C5752] hover:border-[#BE2930]/40 hover:bg-white hover:text-[#141414]"
             >
               <Paperclip className="size-3.5" aria-hidden="true" />
             </button>
@@ -338,10 +341,10 @@ export function ChatComposer({
                 }}
                 title="Pilih postingan @surabaya, Koleksi Tersimpan, atau Tren IG Lain"
                 aria-label="Pilih postingan @surabaya atau referensi"
-                className={`ai-btn-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium ring-1 ${
+                className={`ai-btn-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium ${
                   selectedPosts.length > 0 || postPickerOpen
-                    ? "bg-[#FEF6E4] text-[#8E1E24] ring-[#F6BA42]"
-                    : "bg-[#F7F5F2] text-[#141414] ring-[#EAE6E0] hover:bg-white hover:ring-[#BE2930]/40"
+                    ? "border-[#F6BA42] bg-[#FEF6E4] text-[#8E1E24]"
+                    : "border-[#EAE6E0] bg-[#F7F5F2] text-[#141414] hover:border-[#BE2930]/40 hover:bg-white"
                 }`}
               >
                 <LayoutGrid className="size-3.5 shrink-0" aria-hidden="true" />
@@ -361,7 +364,7 @@ export function ChatComposer({
             </div>
 
             <div ref={toolMenuRef} className="relative">
-              <div className="flex items-center rounded-full bg-[#F7F5F2] ring-1 ring-[#EAE6E0] transition-colors duration-200 hover:ring-[#BE2930]/40">
+              <div className="flex items-center rounded-full border border-[#EAE6E0] bg-[#F7F5F2] transition-colors duration-200 hover:border-[#BE2930]/40">
                 <button
                   type="button"
                   aria-expanded={toolMenuOpen}
@@ -534,7 +537,7 @@ export function ChatComposer({
                     {availableThinkingLevels.length > 0 ? (
                       <div
                         key={selectedModel}
-                        className="ai-popover-up-right w-full rounded-2xl border border-[#EAE6E0] bg-white p-2 shadow-xl md:absolute md:bottom-0 md:left-[calc(100%+8px)] md:w-[148px]"
+                        className="ai-popover-up-right w-full rounded-2xl border border-[#EAE6E0] bg-white p-2 shadow-xl md:absolute md:bottom-0 md:right-[calc(100%+8px)] md:w-[148px]"
                       >
                         <div className="mb-1 flex items-center justify-between px-2">
                           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5C5752]">
