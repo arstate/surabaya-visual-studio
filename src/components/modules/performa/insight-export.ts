@@ -1,10 +1,10 @@
 import type { IgInsightMetrics } from "@/lib/ig-insight-estimator";
 import { formatShortDateId } from "@/lib/format";
 
-// iPhone SE logical viewport: 375 x 667 px
+// Clean Mobile Aspect: 375 x 640 px (zero OS status bar, zero bottom home bar, zero cut donut)
 const PANEL_W = 375;
-const PANEL_H = 667;
-const SCALE = 2; // High-res 750 x 1334 px per panel (1540 x 1334 for both)
+const PANEL_H = 640;
+const SCALE = 2; // High-res 750 x 1280 px per panel (1540 x 1280 for both)
 
 const fmtIg = (n: number) => Math.round(n).toLocaleString("en-US");
 const fmtPctIg = (n: number) => `${n.toFixed(1).replace(".", ",")}%`;
@@ -56,71 +56,6 @@ async function loadProxyImage(rawUrl: string): Promise<HTMLImageElement | null> 
   });
 }
 
-function drawIosStatusBar(ctx: CanvasRenderingContext2D, ox: number, timeStr: string) {
-  ctx.save();
-  const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-
-  // 10.06 / 10.07 text
-  ctx.fillStyle = "#141414";
-  ctx.font = `700 12px ${font}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(timeStr, ox + 14, 18);
-
-  // Tiny navigation/location arrow next to time
-  const ax = ox + 14 + ctx.measureText(timeStr).width + 3;
-  ctx.beginPath();
-  ctx.moveTo(ax, 15);
-  ctx.lineTo(ax + 7, 18);
-  ctx.lineTo(ax + 2, 22);
-  ctx.lineTo(ax + 2, 19);
-  ctx.closePath();
-  ctx.fill();
-
-  // Cell signal: 4 bars
-  const rx = ox + PANEL_W - 14;
-  const cx = rx - 54;
-  for (let i = 0; i < 4; i++) {
-    const bh = 3.5 + i * 2.3;
-    const by = 22 - bh;
-    ctx.fillRect(cx + i * 3.5, by, 2.2, bh);
-  }
-
-  // WiFi icon
-  const wx = rx - 33;
-  ctx.lineWidth = 1.6;
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "#141414";
-  ctx.beginPath();
-  ctx.arc(wx, 19, 7.5, -Math.PI * 0.75, -Math.PI * 0.25);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(wx, 19, 4.5, -Math.PI * 0.75, -Math.PI * 0.25);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(wx, 18.5, 1, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Battery icon + 84 text
-  const bx = rx - 18;
-  roundRect(ctx, bx, 13, 17, 10, 2.5);
-  ctx.strokeStyle = "#141414";
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-  roundRect(ctx, bx + 1.2, 14.2, 14.6, 7.6, 1.5);
-  ctx.fillStyle = "#141414";
-  ctx.fill();
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = `700 7px ${font}`;
-  ctx.textAlign = "center";
-  ctx.fillText("84", bx + 8.5, 18);
-  // Battery terminal nipple
-  ctx.fillStyle = "#141414";
-  ctx.fillRect(bx + 17.5, 16, 1.2, 4);
-
-  ctx.restore();
-}
-
 function drawTopBar(ctx: CanvasRenderingContext2D, ox: number, title: string) {
   // Back chevron (<) flush left, matching IG mobile header
   ctx.strokeStyle = "#141414";
@@ -128,9 +63,9 @@ function drawTopBar(ctx: CanvasRenderingContext2D, ox: number, title: string) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  ctx.moveTo(ox + 18, 38);
-  ctx.lineTo(ox + 12, 44);
-  ctx.lineTo(ox + 18, 50);
+  ctx.moveTo(ox + 18, 22);
+  ctx.lineTo(ox + 12, 28);
+  ctx.lineTo(ox + 18, 34);
   ctx.stroke();
 
   // Centered bold title
@@ -138,13 +73,13 @@ function drawTopBar(ctx: CanvasRenderingContext2D, ox: number, title: string) {
   ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(title, ox + PANEL_W / 2, 44);
+  ctx.fillText(title, ox + PANEL_W / 2, 28);
 
   // Horizontal three dots (...) flush right
   ctx.fillStyle = "#141414";
   for (const dx of [-5, 0, 5]) {
     ctx.beginPath();
-    ctx.arc(ox + PANEL_W - 18 + dx, 44, 1.7, 0, Math.PI * 2);
+    ctx.arc(ox + PANEL_W - 18 + dx, 28, 1.7, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -248,14 +183,13 @@ function drawLeftPanel(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(ox, 0, PANEL_W, PANEL_H);
 
-  drawIosStatusBar(ctx, ox, "10.06");
   drawTopBar(ctx, ox, isReel ? "Insight reel" : "Insight postingan");
 
   // Thumbnail
-  const tw = isReel ? 84 : 96;
-  const th = isReel ? 142 : 118;
+  const tw = isReel ? 88 : 100;
+  const th = isReel ? 148 : 124;
   const tx = ox + (PANEL_W - tw) / 2;
-  const ty = 66;
+  const ty = 54;
   ctx.save();
   roundRect(ctx, tx, ty, tw, th, 10);
   ctx.fillStyle = "#1F1D1A";
@@ -278,18 +212,18 @@ function drawLeftPanel(
   ctx.font = `700 12px ${font}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  ctx.fillText(truncateText(ctx, post.title, PANEL_W - 40), ox + PANEL_W / 2, ty + th + 10);
+  ctx.fillText(truncateText(ctx, post.title, PANEL_W - 40), ox + PANEL_W / 2, ty + th + 12);
 
   ctx.fillStyle = "#737373";
   ctx.font = `400 10px ${font}`;
   ctx.fillText(
     `${formatShortDateId(post.date)} · @${insight.accountUsername}`,
     ox + PANEL_W / 2,
-    ty + th + 26,
+    ty + th + 28,
   );
 
   // 5 icons row
-  const rowY = ty + th + 58;
+  const rowY = ty + th + 66;
   const cols: Array<{ kind: "like" | "comment" | "share" | "repost" | "save"; val: number }> = [
     { kind: "like", val: insight.likes },
     { kind: "comment", val: insight.comments },
@@ -309,7 +243,7 @@ function drawLeftPanel(
   });
 
   // Ringkasan section
-  let y = rowY + 44;
+  let y = rowY + 54;
   ctx.fillStyle = "#141414";
   ctx.font = `700 14px ${font}`;
   ctx.textAlign = "left";
@@ -317,19 +251,19 @@ function drawLeftPanel(
   ctx.fillText("Ringkasan", ox + 18, y);
   drawInfoCircle(ctx, ox + 18 + ctx.measureText("Ringkasan").width + 10, y);
 
-  y += 24;
+  y += 28;
   const drawRow = (label: string, val: string, boldVal = false) => {
     ctx.fillStyle = "#141414";
-    ctx.font = `400 12.5px ${font}`;
+    ctx.font = `400 13px ${font}`;
     ctx.textAlign = "left";
     ctx.fillText(label, ox + 18, y);
-    ctx.font = `${boldVal ? "600" : "400"} 12.5px ${font}`;
+    ctx.font = `${boldVal ? "600" : "400"} 13px ${font}`;
     ctx.textAlign = "right";
     ctx.fillText(val, ox + PANEL_W - 18, y);
   };
   const drawSubRow = (label: string, val: string) => {
     ctx.fillStyle = "#737373";
-    ctx.font = `400 10.5px ${font}`;
+    ctx.font = `400 11px ${font}`;
     ctx.textAlign = "left";
     ctx.fillText(label, ox + 18, y);
     ctx.textAlign = "right";
@@ -337,45 +271,19 @@ function drawLeftPanel(
   };
 
   drawRow("Tayangan", fmtIg(insight.viewsTotal), true);
-  y += 16;
+  y += 18;
   drawSubRow("Instagram", fmtIg(insight.viewsInstagram));
-  y += 14;
+  y += 15;
   drawSubRow("Facebook", fmtIg(insight.viewsFacebook));
-  y += 26;
+  y += 30;
 
   if (isReel) {
     drawRow("Waktu nonton", insight.watchTimeLabel);
-    y += 24;
+    y += 28;
   }
   drawRow("Interaksi", fmtIg(insight.interactionsTotal));
-  y += 24;
+  y += 28;
   drawRow("Aktivitas profil", fmtIg(insight.profileActivity));
-
-  // Bottom Tayangan teaser
-  y += 24;
-  ctx.fillStyle = "#141414";
-  ctx.font = `700 14px ${font}`;
-  ctx.textAlign = "left";
-  ctx.fillText("Tayangan", ox + 18, y);
-  drawInfoCircle(ctx, ox + 18 + ctx.measureText("Tayangan").width + 10, y);
-
-  // Peeking donut arc at bottom
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox, PANEL_H - 44, PANEL_W, 44);
-  ctx.clip();
-  ctx.strokeStyle = "#D900C4";
-  ctx.lineWidth = 8;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(ox + PANEL_W / 2, PANEL_H + 50, 92, Math.PI * 1.15, Math.PI * 1.85);
-  ctx.stroke();
-  ctx.restore();
-
-  // iOS Home indicator
-  ctx.fillStyle = "#141414";
-  roundRect(ctx, ox + (PANEL_W - 110) / 2, PANEL_H - 8, 110, 3.5, 2);
-  ctx.fill();
 
   // Panel outline
   ctx.strokeStyle = "#D4D4D4";
@@ -397,7 +305,6 @@ function drawRightPanel(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(ox, 0, PANEL_W, PANEL_H);
 
-  drawIosStatusBar(ctx, ox, "10.06");
   drawTopBar(ctx, ox, isReel ? "Insight reel" : "Insight postingan");
 
   // Tayangan heading
@@ -405,12 +312,12 @@ function drawRightPanel(
   ctx.font = `700 14px ${font}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText("Tayangan", ox + 18, 70);
-  drawInfoCircle(ctx, ox + 18 + ctx.measureText("Tayangan").width + 10, 70);
+  ctx.fillText("Tayangan", ox + 18, 56);
+  drawInfoCircle(ctx, ox + 18 + ctx.measureText("Tayangan").width + 10, 56);
 
   // Donut Ring: Magenta #D900C4 (Pengikut) + Purple #6C1BFF (Bukan pengikut)
   const cx = ox + PANEL_W / 2;
-  const cy = 188;
+  const cy = 176;
   const r = 92;
   const lineW = 8;
   const capRad = lineW / 2 / r;
@@ -446,41 +353,41 @@ function drawRightPanel(
   ctx.fillText(fmtIg(insight.viewsInstagram), cx, cy + 10);
 
   // Legend
-  let y = 320;
+  let y = 310;
   const drawLegend = (color: string, label: string, pct: number) => {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(ox + 20, y, 3.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#141414";
-    ctx.font = `400 12px ${font}`;
+    ctx.font = `400 12.5px ${font}`;
     ctx.textAlign = "left";
     ctx.fillText(label, ox + 30, y);
-    ctx.font = `500 12px ${font}`;
+    ctx.font = `500 12.5px ${font}`;
     ctx.textAlign = "right";
     ctx.fillText(fmtPctIg(pct), ox + PANEL_W - 18, y);
   };
   drawLegend("#D900C4", "Pengikut", insight.followersPct);
-  y += 22;
+  y += 24;
   drawLegend("#6C1BFF", "Bukan pengikut", insight.nonFollowersPct);
 
   // Divider
-  y += 24;
+  y += 26;
   ctx.fillStyle = "#F0F0F0";
   ctx.fillRect(ox + 18, y, PANEL_W - 36, 1);
 
   // Sumber tayangan teratas
-  y += 24;
+  y += 26;
   ctx.fillStyle = "#141414";
   ctx.font = `700 13.5px ${font}`;
   ctx.textAlign = "left";
   ctx.fillText("Sumber tayangan teratas", ox + 18, y);
 
-  y += 24;
+  y += 26;
   const barW = PANEL_W - 84;
   for (const src of insight.sources) {
     ctx.fillStyle = "#141414";
-    ctx.font = `400 11.5px ${font}`;
+    ctx.font = `400 12px ${font}`;
     ctx.textAlign = "left";
     ctx.fillText(src.label, ox + 18, y);
 
@@ -495,17 +402,12 @@ function drawRightPanel(
     ctx.fill();
 
     ctx.fillStyle = "#141414";
-    ctx.font = `500 11px ${font}`;
+    ctx.font = `500 11.5px ${font}`;
     ctx.textAlign = "right";
     ctx.fillText(fmtPctIg(src.pct), ox + PANEL_W - 18, by + 3);
 
-    y += 42;
+    y += 44;
   }
-
-  // iOS Home indicator
-  ctx.fillStyle = "#141414";
-  roundRect(ctx, ox + (PANEL_W - 110) / 2, PANEL_H - 8, 110, 3.5, 2);
-  ctx.fill();
 
   // Panel outline
   ctx.strokeStyle = "#D4D4D4";
@@ -541,7 +443,7 @@ export async function downloadInsightPng(
   }
 
   const slug = (insight.post.code || "insight").replace(/[^a-z0-9_-]/gi, "-");
-  const suffix = mode === "both" ? "iphone-se-2panel" : mode === "left" ? "ringkasan" : "tayangan";
+  const suffix = mode === "both" ? "2panel" : mode === "left" ? "ringkasan" : "tayangan";
   const a = document.createElement("a");
   a.download = `insight-${slug}-${suffix}.png`;
   a.href = canvas.toDataURL("image/png");
