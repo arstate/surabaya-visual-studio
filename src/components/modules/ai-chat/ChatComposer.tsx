@@ -477,11 +477,9 @@ export function ChatComposer({
               >
                 <span className="sm:hidden">{activeModelMeta.short}</span>
                 <span className="hidden sm:inline">{activeModelMeta.label}</span>
-                {selectedModel !== "offline" ? (
-                  <span className="rounded bg-[#FEF6E4] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-[#8E1E24]">
-                    {THINKING_META[selectedThinking].short}
-                  </span>
-                ) : null}
+                <span className="rounded bg-[#FEF6E4] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-[#8E1E24]">
+                  {THINKING_META[selectedThinking].short}
+                </span>
                 <ChevronDown
                   className={`size-3 shrink-0 opacity-70 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     modelMenuOpen ? "rotate-180" : ""

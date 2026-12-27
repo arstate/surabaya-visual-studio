@@ -16,6 +16,7 @@ import {
   THINKING_META,
   type ModelCapInfo,
   type ModelOption,
+  type SpecificModelId,
   type ThinkingLevel,
   type ToolId,
 } from "./ai-chat/chat-config";
@@ -84,7 +85,7 @@ export function AiChatView({
   const [selectedModel, setSelectedModel] = useState<ModelOption>("auto");
   const [selectedThinking, setSelectedThinking] = useState<ThinkingLevel>("medium");
   const [modelCapsMap, setModelCapsMap] =
-    useState<Record<"gemini-4-hydrogen" | "gemini-helium", ThinkingLevel[]>>(DEFAULT_MODEL_CAPS);
+    useState<Record<SpecificModelId, ThinkingLevel[]>>(DEFAULT_MODEL_CAPS);
   const [loading, setLoading] = useState(false);
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [livePhase, setLivePhase] = useState<0 | 1 | 2 | 3>(0);
@@ -109,11 +110,9 @@ export function AiChatView({
   const activeModelMeta =
     MODEL_OPTIONS.find((m) => m.id === selectedModel) ?? MODEL_OPTIONS[0];
   const availableThinkingLevels: ThinkingLevel[] =
-    selectedModel === "offline"
-      ? []
-      : selectedModel === "auto"
-        ? ALL_AUTO_LEVELS
-        : modelCapsMap[selectedModel] ?? DEFAULT_MODEL_CAPS[selectedModel];
+    selectedModel === "auto"
+      ? ALL_AUTO_LEVELS
+      : modelCapsMap[selectedModel] ?? DEFAULT_MODEL_CAPS[selectedModel];
   const isEmpty = messages.length === 0 && !loading;
 
   useEffect(() => {
@@ -122,7 +121,7 @@ export function AiChatView({
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { modelCaps?: ModelCapInfo[] } | null) => {
         if (!active || !d?.modelCaps?.length) return;
-        const next: Record<"gemini-4-hydrogen" | "gemini-helium", ThinkingLevel[]> = {
+        const next: Record<SpecificModelId, ThinkingLevel[]> = {
           ...DEFAULT_MODEL_CAPS,
         };
         for (const cap of d.modelCaps) {
@@ -204,9 +203,11 @@ export function AiChatView({
         data.session.model === "auto" ||
         data.session.model === "gemini-4-hydrogen" ||
         data.session.model === "gemini-helium" ||
-        data.session.model === "offline"
+        data.session.model === "gemini-3.8-flash"
       ) {
         setSelectedModel(data.session.model);
+      } else {
+        setSelectedModel("auto");
       }
       try {
         window.localStorage.setItem("svs_active_ai_session", data.session.id);
@@ -576,7 +577,7 @@ export function AiChatView({
           stream: true,
           tool: toolToSend,
           model: selectedModel,
-          thinking: selectedModel === "offline" ? undefined : selectedThinking,
+          thinking: selectedThinking,
         }),
       });
       if (res.status === 401 || res.status === 403) {

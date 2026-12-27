@@ -2,7 +2,8 @@ import "server-only";
 import { promises as fs } from "node:fs";
 
 const AI_URL = process.env.AISTUDIO_BASE_URL || "http://127.0.0.1:2048";
-const MODELS = ["gemini-4-hydrogen", "gemini-helium"] as const;
+const MODELS = ["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash"] as const;
+export type LocalAiModelId = (typeof MODELS)[number];
 
 let keyCache: string | null = null;
 let modelCursor = 0;
@@ -39,7 +40,7 @@ export async function checkAiHealth(): Promise<{ online: boolean; models: string
     const data = (await res.json()) as { data?: Array<{ id?: string }> };
     const ids = (data.data ?? [])
       .map((m) => m.id ?? "")
-      .filter((id) => id === "gemini-4-hydrogen" || id === "gemini-helium");
+      .filter((id): id is LocalAiModelId => (MODELS as readonly string[]).includes(id));
     return { online: ids.length > 0, models: ids };
   } catch {
     return { online: false, models: [] };
@@ -50,16 +51,17 @@ export async function checkAiHealth(): Promise<{ online: boolean; models: string
 
 export type AiThinkingLevel = "minimal" | "low" | "medium" | "high" | "extra_high";
 
-export const MODEL_THINKING_LEVELS: Record<"gemini-4-hydrogen" | "gemini-helium", AiThinkingLevel[]> = {
+export const MODEL_THINKING_LEVELS: Record<LocalAiModelId, AiThinkingLevel[]> = {
   "gemini-4-hydrogen": ["low", "medium", "high", "extra_high"],
   "gemini-helium": ["minimal", "low", "medium", "high", "extra_high"],
+  "gemini-3.8-flash": ["minimal", "low", "medium", "high"],
 };
 
 export async function listAiModelCapabilities(): Promise<
-  Array<{ id: "gemini-4-hydrogen" | "gemini-helium"; name: string; thinkingLevels: AiThinkingLevel[]; defaultThinking: AiThinkingLevel }>
+  Array<{ id: LocalAiModelId; name: string; thinkingLevels: AiThinkingLevel[]; defaultThinking: AiThinkingLevel }>
 > {
   const fallback: Array<{
-    id: "gemini-4-hydrogen" | "gemini-helium";
+    id: LocalAiModelId;
     name: string;
     thinkingLevels: AiThinkingLevel[];
     defaultThinking: AiThinkingLevel;
@@ -74,6 +76,12 @@ export async function listAiModelCapabilities(): Promise<
       id: "gemini-helium",
       name: "Gemini Helium",
       thinkingLevels: ["minimal", "low", "medium", "high", "extra_high"],
+      defaultThinking: "medium",
+    },
+    {
+      id: "gemini-3.8-flash",
+      name: "Gemini 3.8 Flash",
+      thinkingLevels: ["minimal", "low", "medium", "high"],
       defaultThinking: "medium",
     },
   ];
@@ -171,7 +179,7 @@ export async function askLocalAiText(
   return null;
 }
 
-export type LocalAiModelOption = "auto" | "gemini-4-hydrogen" | "gemini-helium" | "offline";
+export type LocalAiModelOption = "auto" | LocalAiModelId | "offline";
 
 export type AiContentPart =
   | { type: "text"; text: string }
@@ -211,9 +219,9 @@ export async function askLocalAiWithTools<T>(options: {
 
   const thinkingLevel = options.thinkingLevel ?? "medium";
   const maxRounds = Math.min(Math.max(options.maxRounds ?? 3, 1), 4);
-  const candidates =
-    mode === "gemini-4-hydrogen" || mode === "gemini-helium"
-      ? [mode]
+  const candidates: LocalAiModelId[] =
+    mode !== "auto" && (MODELS as readonly string[]).includes(mode)
+      ? [mode as LocalAiModelId]
       : Array.from({ length: MODELS.length }, (_, i) => MODELS[(modelCursor + i) % MODELS.length]);
 
   for (let attempt = 0; attempt < candidates.length; attempt++) {
@@ -365,9 +373,9 @@ export async function askLocalAiJson<T>(
   const apiKey = await readProxyKey();
   if (!apiKey) return null;
 
-  const candidates =
-    mode === "gemini-4-hydrogen" || mode === "gemini-helium"
-      ? [mode]
+  const candidates: LocalAiModelId[] =
+    mode !== "auto" && (MODELS as readonly string[]).includes(mode)
+      ? [mode as LocalAiModelId]
       : Array.from({ length: MODELS.length }, (_, i) => MODELS[(modelCursor + i) % MODELS.length]);
 
   for (let attempt = 0; attempt < candidates.length; attempt++) {

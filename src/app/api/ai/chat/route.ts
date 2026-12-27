@@ -81,7 +81,7 @@ const schema = z.object({
   replaceFromMessageId: z.string().trim().min(1).max(80).optional(),
   stream: z.boolean().optional(),
   tool: z.enum(ALLOWED_TOOL_IDS).nullable().optional(),
-  model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "offline"]).optional(),
+  model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "offline"]).optional(),
   thinking: z.enum(["minimal", "low", "medium", "high", "extra_high"]).optional(),
 });
 

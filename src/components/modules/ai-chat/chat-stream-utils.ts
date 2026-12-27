@@ -102,7 +102,7 @@ export function buildLiveTraceNodes(params: {
             type: "reasoning" as const,
             label: livePhase >= 3 ? "Merapikan jawaban akhir" : "Menganalisis & berpikir",
             detail:
-              modelLabel + (selectedModel !== "offline" && thinkingLabel ? ` · ${thinkingLabel}` : ""),
+              modelLabel + (thinkingLabel ? ` · ${thinkingLabel}` : ""),
             lines: [
               livePhase >= 3
                 ? "Menyusun poin terstruktur dan tautan aksi sesuai data terbaru…"
