@@ -13,7 +13,6 @@ import {
   MoreHorizontal,
   Repeat2,
   Send,
-  X,
 } from "lucide-react";
 import { computeIgPostInsight } from "@/lib/ig-insight-estimator";
 import { formatIdNumber, formatShortDateId, safeExternalUrl } from "@/lib/format";
@@ -409,15 +408,6 @@ export function IgPostInsightModal({
                 </div>
               ) : null}
             </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Tutup modal"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-[#141414]/90 text-white shadow-xl hover:bg-[#BE2930] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
           </div>
         </div>
 
