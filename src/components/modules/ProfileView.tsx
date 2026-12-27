@@ -270,7 +270,7 @@ export function ProfileView({
   );
 
   const myCrewProjects = projects.filter((p) =>
-    (p.teamRoles ?? []).some(
+    (Array.isArray(p.teamRoles) ? p.teamRoles : []).some(
       (tr) =>
         tr.userId === profile.id ||
         tr.name.trim().toLowerCase() === profile.name.trim().toLowerCase(),

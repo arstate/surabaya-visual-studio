@@ -219,7 +219,7 @@ export function buildProjectTeamMembers(
   }
 
   // 1b. Pembantu produksi / Crew (mis. Kameraman, Talent, Asisten Desain)
-  for (const crew of project.teamRoles ?? []) {
+  for (const crew of Array.isArray(project.teamRoles) ? project.teamRoles : []) {
     if (!crew?.name) continue;
     const m = ensure({ id: crew.userId, name: crew.name, subRole: crew.role });
     if (!m.isPic) {
