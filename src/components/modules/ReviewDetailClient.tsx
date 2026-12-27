@@ -355,6 +355,40 @@ export function ReviewDetailClient({
     }
   };
 
+  const handleReplyComment = async (parentCommentId: string, text: string) => {
+    if (!activeProfile) return false;
+    const clean = text.trim();
+    if (clean.length < 2) {
+      setError("Isi balasan minimal 2 karakter.");
+      return false;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/reviews/${project.id}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parentCommentId,
+          text: clean,
+        }),
+      });
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(handleAuthError(res.status, "Gagal mengirim balasan."));
+      }
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "Gagal mengirim balasan.");
+      setProject(json.project);
+      flash("Balasan ditambahkan.");
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mengirim balasan.");
+      return false;
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDecision = async (action: "acc" | "revisi") => {
     if (!activeProfile) return;
     setSubmitting(true);
@@ -579,14 +613,70 @@ export function ReviewDetailClient({
           </div>
         </header>
 
-        <div className="scrollbar-thin min-h-0 flex-1 p-4 pt-4 sm:p-6 sm:pt-4 lg:overflow-y-auto">
+        {/* Pinned production stepper: 01 Brief -> 02 Moodboard -> 03 Storyboard -> 04 Proyek Final */}
+        <div className="shrink-0 border-b border-[#EAE6E0] bg-white/95 px-4 py-2.5 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Tahap produksi proyek"
+            className="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-[#EAE6E0] bg-[#F7F5F2] p-1.5 sm:gap-1.5"
+          >
+            {(
+              [
+                { id: "brief", step: "01", label: "Brief", count: project.briefDoc?.sections.length ?? 0 },
+                { id: "moodboard", step: "02", label: "Moodboard", count: moodboard.length },
+                { id: "storyboard", step: "03", label: "Storyboard", count: storyboard.length },
+                { id: "final", step: "04", label: "Proyek Final", count: project.comments.length },
+              ] as const
+            ).map((t, idx) => {
+              const active = detailTab === t.id;
+              return (
+                <div key={t.id} className="flex shrink-0 items-center gap-1.5">
+                  {idx > 0 ? (
+                    <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[#B5AEA4] sm:block" />
+                  ) : null}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => switchDetailTab(t.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer sm:gap-2 sm:px-3.5 sm:py-2 ${
+                      active
+                        ? "bg-[#141414] text-white shadow-sm"
+                        : "text-[#5C5752] hover:bg-white hover:text-[#141414]"
+                    }`}
+                  >
+                    <span
+                      className={`font-mono text-[10px] font-bold ${
+                        active ? "text-[#F6BA42]" : "text-[#8F8A82]"
+                      }`}
+                    >
+                      {t.step}
+                    </span>
+                    <span>{t.label}</span>
+                    {t.count > 0 ? (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                          active ? "bg-white/20 text-white" : "bg-[#EAE6E0] text-[#5C5752]"
+                        }`}
+                      >
+                        {t.count}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="scrollbar-thin min-h-0 flex-1 p-4 pt-3 sm:p-6 sm:pt-4 lg:overflow-y-auto">
         {feedback ? (
-          <div className="mt-4 rounded-xl border border-[#6DA06F]/40 bg-[#ECF4EC] px-4 py-2.5 text-xs font-semibold text-[#141414]">
+          <div className="mb-3 rounded-xl border border-[#6DA06F]/40 bg-[#ECF4EC] px-4 py-2.5 text-xs font-semibold text-[#141414]">
             {feedback}
           </div>
         ) : null}
         {error ? (
-          <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#BE2930]/40 bg-[#FCECEC] px-4 py-2.5 text-xs font-semibold text-[#8E1E24]">
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#BE2930]/40 bg-[#FCECEC] px-4 py-2.5 text-xs font-semibold text-[#8E1E24]">
             <span>{error}</span>
             <button
               type="button"
@@ -598,60 +688,6 @@ export function ReviewDetailClient({
             </button>
           </div>
         ) : null}
-
-        {/* Left-to-right production stepper: 01 Brief -> 02 Moodboard -> 03 Storyboard -> 04 Proyek Final */}
-        <div
-          role="tablist"
-          aria-label="Tahap produksi proyek"
-          className="mt-2 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-[#EAE6E0] bg-[#F7F5F2] p-1.5 sm:gap-1.5"
-        >
-          {(
-            [
-              { id: "brief", step: "01", label: "Brief", count: project.briefDoc?.sections.length ?? 0 },
-              { id: "moodboard", step: "02", label: "Moodboard", count: moodboard.length },
-              { id: "storyboard", step: "03", label: "Storyboard", count: storyboard.length },
-              { id: "final", step: "04", label: "Proyek Final", count: project.comments.length },
-            ] as const
-          ).map((t, idx) => {
-            const active = detailTab === t.id;
-            return (
-              <div key={t.id} className="flex shrink-0 items-center gap-1.5">
-                {idx > 0 ? (
-                  <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[#B5AEA4] sm:block" />
-                ) : null}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => switchDetailTab(t.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer sm:gap-2 sm:px-3.5 sm:py-2 ${
-                    active
-                      ? "bg-[#141414] text-white shadow-sm"
-                      : "text-[#5C5752] hover:bg-white hover:text-[#141414]"
-                  }`}
-                >
-                  <span
-                    className={`font-mono text-[10px] font-bold ${
-                      active ? "text-[#F6BA42]" : "text-[#8F8A82]"
-                    }`}
-                  >
-                    {t.step}
-                  </span>
-                  <span>{t.label}</span>
-                  {t.count > 0 ? (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-                        active ? "bg-white/20 text-white" : "bg-[#EAE6E0] text-[#5C5752]"
-                      }`}
-                    >
-                      {t.count}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
-            );
-          })}
-        </div>
 
         {detailTab === "brief" ? (
           <BriefDocEditor
@@ -741,6 +777,7 @@ export function ReviewDetailClient({
             onVersionNoteChange={setVersionNote}
             onDecision={handleDecision}
             onAddComment={handleAddComment}
+            onReplyComment={handleReplyComment}
             onToggleComment={handleToggleComment}
             onSelectVersion={(v) => {
               setSelectedVersion(v);

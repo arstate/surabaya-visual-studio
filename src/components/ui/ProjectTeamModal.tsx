@@ -218,6 +218,17 @@ export function buildProjectTeamMembers(
     if (project.briefDoc?.sections?.length) addContrib(pic, "Brief");
   }
 
+  // 1b. Pembantu produksi / Crew (mis. Kameraman, Talent, Asisten Desain)
+  for (const crew of project.teamRoles ?? []) {
+    if (!crew?.name) continue;
+    const m = ensure({ id: crew.userId, name: crew.name, subRole: crew.role });
+    if (!m.isPic) {
+      m.roleLabel = crew.role;
+      m.subRole = "Tim Produksi";
+    }
+    addContrib(m, crew.role);
+  }
+
   // 2. Moodboard contributors
   const mbCounts = new Map<string, { name: string; id?: string; avatar?: string; count: number }>();
   for (const item of moodboard) {

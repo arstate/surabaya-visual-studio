@@ -152,6 +152,16 @@ export interface RadarIssue {
   link: string;
 }
 
+export interface ReviewCommentReply {
+  id: string;
+  author: string;
+  authorId?: string;
+  authorAvatar?: string;
+  authorRole?: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface ReviewComment {
   id: string;
   slideNumber: number;
@@ -162,6 +172,7 @@ export interface ReviewComment {
   text: string;
   createdAt: string;
   status: "terbuka" | "selesai";
+  replies?: ReviewCommentReply[];
 }
 
 export interface ReviewMediaAsset {
@@ -242,6 +253,11 @@ export interface ReviewProject {
   designNotes?: string;
   previewImage?: string;
   caption: string;
+  teamRoles?: Array<{
+    userId?: string;
+    name: string;
+    role: string;
+  }>;
   briefDoc?: BriefDocument;
   versions: ReviewVersion[];
   comments: ReviewComment[];

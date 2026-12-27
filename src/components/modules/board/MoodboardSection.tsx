@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   ClipboardPaste,
-  Download,
   ExternalLink,
   FileText,
   ImagePlus,
@@ -19,7 +18,8 @@ import { ColorPickerPopover } from "@/components/ui/ColorPickerPopover";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
 import { safeExternalUrl } from "@/lib/format";
-import { isPdfItemUrl, pdfDownloadUrl } from "./board-utils";
+import { PdfFrameViewer } from "./PdfFrameViewer";
+import { isPdfItemUrl } from "./board-utils";
 import type { MoodboardItem } from "@/types/studio";
 
 export function MoodboardSection({
@@ -297,39 +297,11 @@ export function MoodboardSection({
                 className={`card-warm flex flex-col overflow-hidden ${isPdf ? "sm:col-span-2 lg:col-span-3" : ""}`}
               >
                 {isPdf && safeUrl ? (
-                  <div className="border-b border-[#EAE6E0] bg-[#F7F5F2]">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6E0] bg-white px-4 py-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FileText className="h-4 w-4 shrink-0 text-[#BE2930]" />
-                        <span className="truncate text-xs font-bold text-[#141414]">{item.title}</span>
-                        <span className="rounded-full bg-[#FCECEC] px-2 py-0.5 text-[10px] font-semibold text-[#8E1E24]">
-                          PDF
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <a
-                          href={safeUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-[#EAE6E0] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#141414] hover:bg-[#F7F5F2]"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                          <span>Buka Tab</span>
-                        </a>
-                        <a
-                          href={pdfDownloadUrl(safeUrl, item.title)}
-                          download
-                          className="inline-flex items-center gap-1 rounded-full bg-[#141414] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#333333]"
-                        >
-                          <Download className="h-3 w-3" />
-                          <span>Unduh PDF</span>
-                        </a>
-                      </div>
-                    </div>
-                    <iframe
-                      src={`${safeUrl}#toolbar=1&view=FitH`}
+                  <div className="border-b border-[#EAE6E0]">
+                    <PdfFrameViewer
+                      src={safeUrl}
                       title={item.title}
-                      className="h-[460px] w-full bg-white"
+                      heightClass="h-[72vh] min-h-[640px] max-h-[960px]"
                     />
                   </div>
                 ) : item.kind === "image" && safeUrl ? (

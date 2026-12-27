@@ -5,8 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  Download,
-  ExternalLink,
   FileText,
   ImagePlus,
   Loader2,
@@ -16,10 +14,10 @@ import {
 import { CopyButton } from "@/components/ui/CopyButton";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
 import { safeExternalUrl } from "@/lib/format";
+import { PdfFrameViewer } from "./PdfFrameViewer";
 import {
   formatDurationTotal,
   isPdfItemUrl,
-  pdfDownloadUrl,
   sceneStatusLabel,
   sceneStatusStyle,
 } from "./board-utils";
@@ -240,36 +238,13 @@ export function StoryboardSection({
             if (isPdfScene && safeFrame) {
               return (
                 <article key={scene.id} className="card-warm overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6E0] bg-white px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="rounded-full bg-[#141414] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                        S{String(scene.order).padStart(2, "0")}
-                      </span>
-                      <FileText className="h-4 w-4 shrink-0 text-[#BE2930]" />
-                      <h3 className="truncate text-sm font-bold text-[#141414]">{scene.title}</h3>
-                      <span className="rounded-full bg-[#FCECEC] px-2 py-0.5 text-[10px] font-semibold text-[#8E1E24]">
-                        PDF
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <a
-                        href={safeFrame}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full border border-[#EAE6E0] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#141414] hover:bg-[#F7F5F2]"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        <span>Buka Tab</span>
-                      </a>
-                      <a
-                        href={pdfDownloadUrl(safeFrame, scene.title)}
-                        download
-                        className="inline-flex items-center gap-1 rounded-full bg-[#141414] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#333333]"
-                      >
-                        <Download className="h-3 w-3" />
-                        <span>Unduh PDF</span>
-                      </a>
-                      {editable ? (
+                  <PdfFrameViewer
+                    src={safeFrame}
+                    title={scene.title}
+                    badge={`S${String(scene.order).padStart(2, "0")}`}
+                    heightClass="h-[78vh] min-h-[720px] max-h-[1040px]"
+                    actions={
+                      editable ? (
                         <>
                           <button
                             type="button"
@@ -319,13 +294,8 @@ export function StoryboardSection({
                             </button>
                           )}
                         </>
-                      ) : null}
-                    </div>
-                  </div>
-                  <iframe
-                    src={`${safeFrame}#toolbar=1&view=FitH`}
-                    title={scene.title}
-                    className="h-[520px] w-full bg-white"
+                      ) : null
+                    }
                   />
                 </article>
               );
@@ -344,49 +314,76 @@ export function StoryboardSection({
                   e.stopPropagation();
                   void onUploadFile(f, { sceneId: scene.id });
                 }}
-                className="card-warm p-4"
+                className="overflow-hidden rounded-2xl border border-[#141414]/25 bg-white shadow-xs"
               >
-                <div className="flex flex-col gap-4 md:flex-row">
-                  <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-xl border border-[#EAE6E0] bg-[#141414] md:w-52">
-                    {safeFrame ? (
-                      <img src={safeFrame} alt={scene.title} className="h-full w-full object-cover" loading="lazy" />
-                    ) : (
-                      <div className="flex h-full flex-col items-center justify-center gap-1 p-3 text-center text-[11px] text-[#A8A39B]">
-                        <ImagePlus className="h-5 w-5 text-[#F6BA42]" />
-                        <span>Belum ada frame · Ctrl+V di card ini</span>
-                      </div>
-                    )}
-                    <span className="absolute left-2 top-2 rounded-full bg-[#141414]/85 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                      S{String(scene.order).padStart(2, "0")} · {scene.durationSec}d
-                    </span>
+                <div className="grid grid-cols-1 md:grid-cols-[340px_minmax(0,1fr)] lg:grid-cols-[380px_minmax(0,1fr)]">
+                  {/* Left Cell: Large Sketch Frame (PDF Storyboard 2-column table) */}
+                  <div className="flex flex-col justify-between border-b border-[#141414]/20 bg-[#FCFBF9] p-3.5 md:border-b-0 md:border-r">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="rounded bg-[#141414] px-2 py-0.5 font-mono text-[10.5px] font-bold text-white">
+                        S{String(scene.order).padStart(2, "0")} · {scene.durationSec} dtk
+                      </span>
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${sceneStatusStyle(scene.status)}`}>
+                        {scene.status === "siap" ? <Check className="h-3 w-3" /> : null}
+                        <span>{sceneStatusLabel(scene.status)}</span>
+                      </span>
+                    </div>
+                    <div className="relative flex aspect-[9/12] w-full items-center justify-center overflow-hidden rounded-xl border border-[#EAE6E0] bg-white">
+                      {safeFrame ? (
+                        <img
+                          src={safeFrame}
+                          alt={scene.title}
+                          className="h-full w-full object-contain bg-white"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-full flex-col items-center justify-center gap-1.5 p-4 text-center text-xs text-[#5C5752]">
+                          <ImagePlus className="h-6 w-6 text-[#F6BA42]" />
+                          <span>Belum ada frame · Ctrl+V di card ini</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-[#141414]">{scene.title}</h3>
-                        <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${sceneStatusStyle(scene.status)}`}>
-                          {scene.status === "siap" ? <Check className="h-3 w-3" /> : null}
-                          <span>{sceneStatusLabel(scene.status)}</span>
-                        </span>
+                  {/* Right Cell: Scene Details (Segmen, Durasi, Adegan, Teks Layar, VO) */}
+                  <div className="flex min-w-0 flex-col justify-between gap-4 p-4 sm:p-5">
+                    <div className="space-y-3">
+                      <div className="border-b border-[#EAE6E0] pb-2.5">
+                        <p className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#5C5752]">
+                          Segmen &amp; Adegan
+                        </p>
+                        <h3 className="mt-0.5 text-base font-bold text-[#141414]">{scene.title}</h3>
                       </div>
-                      <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-[#141414]">
-                        {scene.visual}
-                      </p>
-                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {scene.onScreenText ? (
-                          <div className="rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-1.5 text-[11px]">
-                            <span className="font-semibold text-[#5C5752]">Teks Layar:</span>{" "}
-                            <span className="text-[#141414]">{scene.onScreenText}</span>
-                          </div>
-                        ) : null}
-                        {scene.voiceover ? (
-                          <div className="rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-1.5 text-[11px]">
-                            <span className="font-semibold text-[#5C5752]">VO:</span>{" "}
-                            <span className="text-[#141414]">{scene.voiceover}</span>
-                          </div>
-                        ) : null}
+
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#5C5752]">
+                          Visual / Adegan
+                        </p>
+                        <p className="mt-1 whitespace-pre-line text-[13px] leading-relaxed text-[#141414]">
+                          {scene.visual}
+                        </p>
                       </div>
+
+                      {(scene.onScreenText || scene.voiceover) ? (
+                        <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+                          {scene.onScreenText ? (
+                            <div className="rounded-xl border border-[#EAE6E0] bg-[#FCFBF9] px-3 py-2 text-xs">
+                              <span className="block font-mono text-[10px] font-bold uppercase text-[#5C5752]">
+                                Teks Layar
+                              </span>
+                              <span className="mt-0.5 block text-[#141414]">{scene.onScreenText}</span>
+                            </div>
+                          ) : null}
+                          {scene.voiceover ? (
+                            <div className="rounded-xl border border-[#EAE6E0] bg-[#FCFBF9] px-3 py-2 text-xs">
+                              <span className="block font-mono text-[10px] font-bold uppercase text-[#5C5752]">
+                                Voiceover (VO)
+                              </span>
+                              <span className="mt-0.5 block text-[#141414]">{scene.voiceover}</span>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE6E0] pt-2.5">

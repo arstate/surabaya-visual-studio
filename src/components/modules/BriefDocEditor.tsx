@@ -466,85 +466,94 @@ export function BriefDocEditor({
   return (
     <div className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_292px]">
       {/* Left: Clean Word/Notes Document Sheet */}
-      <div className="min-w-0 rounded-[20px] border border-[#EAE6E0] bg-white px-5 py-5 sm:px-7 sm:py-6">
-        {/* Top Status Line (type badge lives once in project header) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {dirty ? (
-              <span className="rounded-full bg-[#FEF6E4] border border-[#F6BA42]/60 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#8B420F]">
-                Belum disimpan
+      <div className="min-w-0 overflow-hidden rounded-[20px] border border-[#EAE6E0] bg-white">
+        {/* PDF-Style Document Header Band */}
+        <div className="border-b-2 border-[#141414] bg-[#FCFBF9] px-5 py-4 sm:px-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-[#141414] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-white">
+                BRIEF {kind === "reels" ? "REELS 9:16" : kind === "poster" ? "POSTER 4:5" : "CAROUSEL 4:5"} · {project.code || project.id}
               </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5C5752]">
-                <Check className="h-3.5 w-3.5 text-[#6DA06F]" />
-                Tersimpan
+              {dirty ? (
+                <span className="rounded-full bg-[#FEF6E4] border border-[#F6BA42]/60 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#8B420F]">
+                  Belum disimpan
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5C5752]">
+                  <Check className="h-3.5 w-3.5 text-[#6DA06F]" />
+                  Tersimpan
+                </span>
+              )}
+            </div>
+            {isLocked ? (
+              <span className="rounded-full border border-[#F6BA42]/60 bg-[#FEF6E4] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#8B420F]">
+                {!canEdit ? "Hanya Baca (Milik PIC Lain)" : "Proyek ACC — Hanya Baca"}
               </span>
-            )}
+            ) : null}
           </div>
-          {isLocked ? (
-            <span className="rounded-full border border-[#F6BA42]/60 bg-[#FEF6E4] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#8B420F]">
-              {!canEdit ? "Hanya Baca (Milik PIC Lain)" : "Proyek ACC — Hanya Baca"}
-            </span>
-          ) : null}
+
+          {/* Document Title */}
+          <input
+            value={title}
+            disabled={isLocked}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              markDirty();
+            }}
+            placeholder="Judul proyek..."
+            className="w-full bg-transparent text-xl font-bold tracking-tight text-[#141414] focus:outline-none sm:text-2xl disabled:opacity-80"
+          />
+
+          {/* Structured PDF Metadata Row */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#EAE6E0] pt-2.5 font-mono text-[11px] text-[#5C5752]">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="font-semibold text-[#141414]">Tenggat:</span>
+              <input
+                type="date"
+                disabled={isLocked}
+                value={dueDate}
+                onChange={(e) => {
+                  setDueDate(e.target.value);
+                  markDirty();
+                }}
+                className="bg-transparent font-mono text-[11px] font-medium text-[#141414] focus:outline-none"
+              />
+            </label>
+            <span className="text-[#D6CFC5]">|</span>
+            <label className="inline-flex items-center gap-1.5">
+              <span className="font-semibold text-[#141414]">OPD:</span>
+              <input
+                disabled={isLocked}
+                value={opd}
+                onChange={(e) => {
+                  setOpd(e.target.value);
+                  markDirty();
+                }}
+                className="w-36 bg-transparent font-sans text-[11px] font-medium text-[#141414] focus:outline-none sm:w-44"
+              />
+            </label>
+            <span className="text-[#D6CFC5]">|</span>
+            <div className="inline-flex items-center gap-1.5">
+              <span className="font-semibold text-[#141414]">Kategori:</span>
+              <CustomDropdown
+                compact
+                disabled={isLocked}
+                value={doc.category}
+                onChange={(val) => {
+                  setDoc((prev) => ({ ...prev, category: val as ContentCategory }));
+                  markDirty();
+                }}
+                options={CONTENT_TYPES.map((ct) => ({
+                  value: ct.code,
+                  label: `${ct.code} — ${ct.name}`,
+                }))}
+                ariaLabel="Kategori konten"
+              />
+            </div>
+          </div>
         </div>
 
-        {/* Borderless Document Title */}
-        <input
-          value={title}
-          disabled={isLocked}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            markDirty();
-          }}
-          placeholder="Judul proyek..."
-          className="w-full border-b border-[#EAE6E0] bg-transparent pb-2 text-xl font-bold tracking-tight text-[#141414] focus:border-[#BE2930] focus:outline-none sm:text-2xl disabled:opacity-80"
-        />
-
-        {/* Quiet Inline Metadata Chips */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#5C5752]">
-          <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-1">
-            <span>Tenggat:</span>
-            <input
-              type="date"
-              disabled={isLocked}
-              value={dueDate}
-              onChange={(e) => {
-                setDueDate(e.target.value);
-                markDirty();
-              }}
-              className="bg-transparent font-mono text-[11px] font-medium text-[#141414] focus:outline-none"
-            />
-          </label>
-          <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-1">
-            <span>OPD:</span>
-            <input
-              disabled={isLocked}
-              value={opd}
-              onChange={(e) => {
-                setOpd(e.target.value);
-                markDirty();
-              }}
-              className="w-36 bg-transparent font-sans text-[11px] font-medium text-[#141414] focus:outline-none sm:w-44"
-            />
-          </label>
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-1">
-            <span>Kategori:</span>
-            <CustomDropdown
-              compact
-              disabled={isLocked}
-              value={doc.category}
-              onChange={(val) => {
-                setDoc((prev) => ({ ...prev, category: val as ContentCategory }));
-                markDirty();
-              }}
-              options={CONTENT_TYPES.map((ct) => ({
-                value: ct.code,
-                label: `${ct.code} — ${ct.name}`,
-              }))}
-              ariaLabel="Kategori konten"
-            />
-          </div>
-        </div>
+        <div className="px-5 py-5 sm:px-7 sm:py-6">
 
         {/* Minimal Word/Notes Toolbar */}
         {!isLocked ? (
@@ -670,26 +679,30 @@ export function BriefDocEditor({
           </div>
         ) : null}
 
-        {/* Editable Highlight Sections */}
-        <div className="mt-6 space-y-5">
+        {/* Editable PDF-Style Structured Table Sections */}
+        <div className="mt-5 overflow-hidden rounded-xl border border-[#141414]/25 bg-white">
           {doc.sections.map((sec, idx) => {
             const accent = getAccentStyle(sec.accent);
             return (
               <div
                 key={sec.id}
-                className="group relative pl-4"
-                style={{ borderLeft: `3px solid ${accent.bar}` }}
+                className="group grid grid-cols-1 border-b border-[#141414]/20 last:border-b-0 md:grid-cols-[230px_minmax(0,1fr)]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0">
+                {/* Left Column: Segment Label, Duration & Accent Bar (PDF Table Left Cell) */}
+                <div
+                  className="flex flex-col justify-between gap-2 border-b border-[#141414]/15 bg-[#FCFBF9] p-3.5 md:border-b-0 md:border-r md:border-[#141414]/20"
+                  style={{ borderLeft: `4px solid ${accent.bar}` }}
+                >
+                  <div className="space-y-1.5">
                     <input
                       disabled={isLocked}
                       value={sec.label}
                       onChange={(e) => updateSection(sec.id, { label: e.target.value })}
-                      className="min-w-0 flex-1 max-w-[240px] bg-transparent font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[#5C5752] focus:text-[#141414] focus:outline-none"
+                      className="w-full bg-transparent font-mono text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#141414] focus:outline-none"
                     />
                     {kind === "reels" ? (
-                      <label className="inline-flex shrink-0 items-center gap-1 rounded bg-[#F7F5F2] px-1.5 py-0.5 font-mono text-[10px] text-[#5C5752]">
+                      <label className="inline-flex items-center gap-1 rounded border border-[#EAE6E0] bg-white px-2 py-0.5 font-mono text-[10px] text-[#5C5752]">
+                        <span>Durasi:</span>
                         <input
                           type="number"
                           min={0.5}
@@ -700,7 +713,7 @@ export function BriefDocEditor({
                           onChange={(e) =>
                             updateSection(sec.id, { durationSec: Number(e.target.value) || 4 })
                           }
-                          className="w-10 bg-transparent text-right text-[#141414] focus:outline-none"
+                          className="w-9 bg-transparent text-right font-semibold text-[#141414] focus:outline-none"
                         />
                         <span>dtk</span>
                       </label>
@@ -708,13 +721,13 @@ export function BriefDocEditor({
                   </div>
 
                   {!isLocked ? (
-                    <div className="relative flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
+                    <div className="relative flex items-center gap-1 pt-1 opacity-75 transition-opacity group-hover:opacity-100">
                       <button
                         type="button"
                         disabled={idx === 0}
                         onClick={() => moveSection(idx, -1)}
                         aria-label="Naikkan bagian"
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414] disabled:opacity-30"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-[#EAE6E0] bg-white text-[#5C5752] hover:text-[#141414] disabled:opacity-30"
                       >
                         <ArrowUp className="h-3 w-3" />
                       </button>
@@ -723,7 +736,7 @@ export function BriefDocEditor({
                         disabled={idx === doc.sections.length - 1}
                         onClick={() => moveSection(idx, 1)}
                         aria-label="Turunkan bagian"
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414] disabled:opacity-30"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-[#EAE6E0] bg-white text-[#5C5752] hover:text-[#141414] disabled:opacity-30"
                       >
                         <ArrowDown className="h-3 w-3" />
                       </button>
@@ -733,14 +746,14 @@ export function BriefDocEditor({
                           e.stopPropagation();
                           setAccentPickerId((cur) => (cur === sec.id ? null : sec.id));
                         }}
-                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414] cursor-pointer"
+                        className="rounded border border-[#EAE6E0] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#5C5752] hover:text-[#141414] cursor-pointer"
                       >
                         Warna
                       </button>
                       {accentPickerId === sec.id ? (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute right-6 top-6 z-20 flex items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-2.5 py-1.5 shadow-sm"
+                          className="absolute left-0 top-8 z-20 flex items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-2.5 py-1.5 shadow-sm"
                         >
                           {BRIEF_ACCENTS.map((a) => (
                             <button
@@ -762,7 +775,7 @@ export function BriefDocEditor({
                           type="button"
                           onClick={() => removeSection(idx)}
                           aria-label="Hapus bagian"
-                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24]"
+                          className="ml-auto inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-[#EAE6E0] bg-white text-[#5C5752] hover:border-[#BE2930]/40 hover:bg-[#FCECEC] hover:text-[#8E1E24]"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -771,23 +784,26 @@ export function BriefDocEditor({
                   ) : null}
                 </div>
 
-                <input
-                  disabled={isLocked}
-                  value={sec.title}
-                  onChange={(e) => updateSection(sec.id, { title: e.target.value })}
-                  placeholder="Judul bagian..."
-                  className="mt-1 mb-1 w-full bg-transparent text-[15px] font-bold text-[#141414] focus:outline-none"
-                />
+                {/* Right Column: Section Title + Structured Content Body */}
+                <div className="min-w-0 p-4">
+                  <input
+                    disabled={isLocked}
+                    value={sec.title}
+                    onChange={(e) => updateSection(sec.id, { title: e.target.value })}
+                    placeholder="Judul bagian..."
+                    className="mb-1.5 w-full border-b border-[#F0ECE6] bg-transparent pb-1 text-[15px] font-bold text-[#141414] focus:border-[#BE2930] focus:outline-none"
+                  />
 
-                <EditableSectionBody
-                  sectionId={sec.id}
-                  initialHtml={sec.html}
-                  disabled={isLocked}
-                  onFocusEl={(el, id) => {
-                    if (el) activeEditorRef.current = { el, sectionId: id };
-                  }}
-                  onHtmlChange={(html) => updateSection(sec.id, { html })}
-                />
+                  <EditableSectionBody
+                    sectionId={sec.id}
+                    initialHtml={sec.html}
+                    disabled={isLocked}
+                    onFocusEl={(el, id) => {
+                      if (el) activeEditorRef.current = { el, sectionId: id };
+                    }}
+                    onHtmlChange={(html) => updateSection(sec.id, { html })}
+                  />
+                </div>
               </div>
             );
           })}
@@ -839,6 +855,7 @@ export function BriefDocEditor({
               className="w-full rounded-lg border border-[#EAE6E0] bg-white px-2.5 py-1.5 text-xs text-[#141414] focus:border-[#BE2930] focus:outline-none"
             />
           </div>
+        </div>
         </div>
       </div>
 

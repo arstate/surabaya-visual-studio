@@ -8,7 +8,8 @@ import { formatUserRoles } from "@/lib/roles";
 export const dynamic = "force-dynamic";
 
 const addSchema = z.object({
-  slideNumber: z.number().int().min(1).max(500),
+  slideNumber: z.number().int().min(1).max(500).optional(),
+  parentCommentId: z.string().min(1).max(80).optional(),
   author: z.string().trim().min(1).max(60).optional(),
   text: z.string().trim().min(2, "Komentar minimal 2 karakter.").max(600),
 });
@@ -50,9 +51,29 @@ export async function POST(
       const project = store.projects.find((p) => p.id === id);
       if (!project) return null;
       const now = new Date().toISOString();
+
+      if (parsed.data.parentCommentId) {
+        const parent = project.comments.find((c) => c.id === parsed.data.parentCommentId);
+        if (!parent) return "not_comment" as const;
+        const reply = {
+          id: `rpl-${Date.now().toString(36)}`,
+          author: authorName,
+          authorId: activeProfile?.id,
+          authorAvatar: activeProfile?.avatarPath || "",
+          authorRole: formatUserRoles(activeProfile.roles ?? activeProfile.role),
+          text: parsed.data.text,
+          createdAt: now,
+        };
+        if (!Array.isArray(parent.replies)) parent.replies = [];
+        parent.replies.push(reply);
+        project.updatedAt = now;
+        await writeStore(store);
+        return { project, comment: reply };
+      }
+
       const comment = {
         id: `cmt-${Date.now().toString(36)}`,
-        slideNumber: parsed.data.slideNumber,
+        slideNumber: parsed.data.slideNumber ?? 1,
         author: authorName,
         authorId: activeProfile?.id,
         authorAvatar: activeProfile?.avatarPath || "",
@@ -60,6 +81,7 @@ export async function POST(
         text: parsed.data.text,
         createdAt: now,
         status: "terbuka" as const,
+        replies: [],
       };
       project.comments.push(comment);
       if (project.status === "acc" && isPrivilegedRole(activeProfile.roles ?? activeProfile.role)) {
@@ -73,6 +95,9 @@ export async function POST(
       await writeStore(store);
       return { project, comment };
     });
+    if (out === "not_comment") {
+      return NextResponse.json({ ok: false, error: "Komentar induk tidak ditemukan." }, { status: 404 });
+    }
     if (!out) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }

@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, MessageSquarePlus, RotateCcw } from "lucide-react";
+import { CheckCircle2, MessageSquarePlus, Reply, RotateCcw, Send } from "lucide-react";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
 import { formatShortDateId, formatTimeWib } from "@/lib/format";
 import { formatUserRoles } from "@/lib/roles";
@@ -26,6 +27,7 @@ export function ReviewSidebarPanel({
   onVersionNoteChange,
   onDecision,
   onAddComment,
+  onReplyComment,
   onToggleComment,
   onSelectVersion,
   onSaveVersion,
@@ -49,11 +51,14 @@ export function ReviewSidebarPanel({
   onVersionNoteChange: (val: string) => void;
   onDecision: (action: "acc" | "revisi") => Promise<void>;
   onAddComment: (e: React.FormEvent) => Promise<void>;
+  onReplyComment: (parentCommentId: string, text: string) => Promise<boolean>;
   onToggleComment: (commentId: string, nextStatus: "terbuka" | "selesai") => Promise<void>;
   onSelectVersion: (version: number) => void;
   onSaveVersion: () => Promise<void>;
   onSwitchAccount: () => Promise<void>;
 }) {
+  const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
   return (
     <div className="min-w-0 space-y-4 lg:sticky lg:top-4">
       <div className="card-warm p-5">
@@ -224,6 +229,71 @@ export function ReviewSidebarPanel({
                     </button>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-[#141414]">{c.text}</p>
+
+                  {c.replies && c.replies.length > 0 ? (
+                    <div className="mt-2.5 space-y-2 border-l-2 border-[#D6CFC5] pl-3">
+                      {c.replies.map((r) => (
+                        <div key={r.id} className="rounded-lg bg-white px-2.5 py-2 border border-[#EAE6E0]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <ProfileAvatar name={r.author} src={r.authorAvatar} size="xs" />
+                            <span className="text-[11px] font-bold text-[#141414]">{r.author}</span>
+                            {r.authorRole ? (
+                              <span className="rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 text-[9px] font-medium text-[#5C5752]">
+                                {r.authorRole}
+                              </span>
+                            ) : null}
+                            <span className="text-[10px] text-[#5C5752]">
+                              {formatTimeWib(r.createdAt)}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11.5px] leading-relaxed text-[#141414]">{r.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="mt-2 flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyOpenId((cur) => (cur === c.id ? null : c.id));
+                        setReplyDraft("");
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold text-[#5C5752] hover:bg-white hover:text-[#141414]"
+                    >
+                      <Reply className="h-3 w-3" />
+                      <span>{replyOpenId === c.id ? "Tutup" : "Balas"}</span>
+                    </button>
+                  </div>
+
+                  {replyOpenId === c.id ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const ok = await onReplyComment(c.id, replyDraft);
+                        if (ok) {
+                          setReplyDraft("");
+                          setReplyOpenId(null);
+                        }
+                      }}
+                      className="mt-2 flex items-center gap-1.5"
+                    >
+                      <input
+                        value={replyDraft}
+                        onChange={(e) => setReplyDraft(e.target.value)}
+                        placeholder={`Balas ${c.author}...`}
+                        className="min-w-0 flex-1 rounded-full border border-[#EAE6E0] bg-white px-3 py-1.5 text-[11px] text-[#141414] focus:border-[#BE2930] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={submitting || replyDraft.trim().length < 2}
+                        aria-label="Kirim balasan"
+                        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#141414] text-white hover:bg-[#333333] disabled:opacity-40"
+                      >
+                        <Send className="h-3 w-3" />
+                      </button>
+                    </form>
+                  ) : null}
                 </div>
               );
             })

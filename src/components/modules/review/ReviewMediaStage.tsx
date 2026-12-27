@@ -641,12 +641,12 @@ export function ReviewMediaStage({
         </div>
       </div>
 
-      <div className="card-warm p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="card-warm p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6E0] pb-3">
           <div>
-            <h2 className="text-sm font-bold text-[#141414]">Lampiran Desain & Sumber File</h2>
-            <p className="text-[11px] text-[#5C5752]">
-              Unggah pratinjau ekspor desain dan simpan tautan kerja (Figma, Canva, Drive, dll).
+            <h2 className="text-sm font-bold text-[#141414]">Lampiran Desain &amp; Sumber File</h2>
+            <p className="mt-0.5 text-[11px] text-[#5C5752]">
+              Simpan tautan file kerja (Figma, Canva, Drive) dan catatan teknis produksi.
             </p>
           </div>
           {safeExternalUrl(project.designLink) ? (
@@ -662,7 +662,7 @@ export function ReviewMediaStage({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
           <CustomDropdown
             label="Aplikasi Desain"
             value={designApp}
@@ -677,38 +677,38 @@ export function ReviewMediaStage({
             ]}
           />
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-[#141414]">Tautan File / Figma</span>
+            <span className="mb-1.5 block text-[11px] font-semibold text-[#5C5752]">
+              Tautan File Kerja (Opsional)
+            </span>
             <input
               type="url"
               value={designLink}
               onChange={(e) => onDesignLinkChange(e.target.value)}
-              placeholder="https://www.figma.com/design/..."
-              className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+              placeholder="Tempel tautan Figma, Canva, atau Drive..."
+              className="h-[42px] w-full rounded-xl border border-[#EAE6E0] bg-white px-3.5 text-xs text-[#141414] placeholder:text-[#A8A39B] focus:border-[#BE2930] focus:outline-none"
             />
           </label>
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-[#141414]">Catatan File Desain</span>
+          <span className="mb-1.5 block text-[11px] font-semibold text-[#5C5752]">
+            Catatan File Desain
+          </span>
           <textarea
             rows={2}
             value={designNotes}
             onChange={(e) => onDesignNotesChange(e.target.value)}
             placeholder="Mis. Frame 01–05, font Helvetica / Georgia, foto mentah dari liputan..."
-            className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+            className="w-full resize-none rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-xs leading-relaxed text-[#141414] placeholder:text-[#A8A39B] focus:border-[#BE2930] focus:outline-none"
           />
         </label>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] text-[#5C5752]">
-            Untuk slide gambar &amp; video Reels, gunakan area unggah di panel atas agar langsung tampil di panggung preview.
-          </p>
-
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
           <button
             type="button"
             disabled={savingDesign}
             onClick={() => void onSaveDesignSource()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#141414] px-4 py-2 text-xs font-semibold text-white hover:bg-[#333333] disabled:opacity-60 cursor-pointer"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#141414] px-4 py-2 text-xs font-semibold text-white hover:bg-[#333333] disabled:opacity-60"
           >
             <span>{savingDesign ? "Menyimpan..." : "Simpan Tautan Desain"}</span>
           </button>
