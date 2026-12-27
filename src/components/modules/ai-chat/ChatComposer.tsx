@@ -10,11 +10,13 @@ import {
   Loader2,
   Paperclip,
   Settings2,
+  Sparkles,
   X,
 } from "lucide-react";
 import { PostPickerPopover } from "@/components/ui/PostPickerPopover";
 import {
   ACCEPTED_FILE_TYPES,
+  CHAT_SKILLS,
   CHAT_TOOLS,
   MODEL_OPTIONS,
   QUICK_PROMPTS,
@@ -24,6 +26,7 @@ import {
   type ChatToolDef,
   type ModelOption,
   type PendingAttachment,
+  type SkillId,
   type ThinkingLevel,
   type ToolId,
 } from "./chat-config";
@@ -37,6 +40,7 @@ export function ChatComposer({
   canSend,
   activeTool,
   selectedToolId,
+  selectedSkillIds,
   selectedModel,
   selectedThinking,
   activeModelMeta,
@@ -45,10 +49,12 @@ export function ChatComposer({
   pendingAttachments,
   uploadNotice,
   postPickerOpen,
+  skillMenuOpen,
   toolMenuOpen,
   modelMenuOpen,
   textareaRef,
   fileInputRef,
+  skillMenuRef,
   toolMenuRef,
   modelMenuRef,
   onInputChange,
@@ -59,8 +65,10 @@ export function ChatComposer({
   onOpenImage,
   onSelectedPostsChange,
   onSetPostPickerOpen,
+  onSetSkillMenuOpen,
   onSetToolMenuOpen,
   onSetModelMenuOpen,
+  onToggleSkill,
   onSelectTool,
   onSelectModel,
   onSelectThinking,
@@ -74,6 +82,7 @@ export function ChatComposer({
   canSend: boolean;
   activeTool: ChatToolDef | undefined;
   selectedToolId: ToolId | null;
+  selectedSkillIds: SkillId[];
   selectedModel: ModelOption;
   selectedThinking: ThinkingLevel;
   activeModelMeta: { id: ModelOption; label: string; short: string };
@@ -82,10 +91,12 @@ export function ChatComposer({
   pendingAttachments: PendingAttachment[];
   uploadNotice: string;
   postPickerOpen: boolean;
+  skillMenuOpen: boolean;
   toolMenuOpen: boolean;
   modelMenuOpen: boolean;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
+  skillMenuRef: React.RefObject<HTMLDivElement | null>;
   toolMenuRef: React.RefObject<HTMLDivElement | null>;
   modelMenuRef: React.RefObject<HTMLDivElement | null>;
   onInputChange: (val: string) => void;
@@ -96,8 +107,10 @@ export function ChatComposer({
   onOpenImage: (img: { url: string; name: string }) => void;
   onSelectedPostsChange: (updater: (prev: ArchivePost[]) => ArchivePost[]) => void;
   onSetPostPickerOpen: (val: boolean | ((v: boolean) => boolean)) => void;
+  onSetSkillMenuOpen: (val: boolean | ((v: boolean) => boolean)) => void;
   onSetToolMenuOpen: (val: boolean | ((v: boolean) => boolean)) => void;
   onSetModelMenuOpen: (val: boolean | ((v: boolean) => boolean)) => void;
+  onToggleSkill: (id: SkillId) => void;
   onSelectTool: (id: ToolId | null) => void;
   onSelectModel: (id: ModelOption) => void;
   onSelectThinking: (lvl: ThinkingLevel) => void;
@@ -128,9 +141,13 @@ export function ChatComposer({
               <span className="truncate">
                 Ketik{" "}
                 <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1 font-mono text-[10px] text-[#141414]">
+                  @
+                </kbd>{" "}
+                panggil skill,{" "}
+                <kbd className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1 font-mono text-[10px] text-[#141414]">
                   /
                 </kbd>{" "}
-                untuk memilih mode atau tempel link postingan IG
+                mode, atau tempel link IG
               </span>
             )}
           </span>
@@ -279,14 +296,46 @@ export function ChatComposer({
             <p className="px-3.5 pt-2 text-[11px] font-medium text-[#8E1E24]">{uploadNotice}</p>
           ) : null}
 
+          {selectedSkillIds.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-2">
+              {selectedSkillIds.map((sid) => {
+                const sk = CHAT_SKILLS.find((x) => x.id === sid);
+                if (!sk) return null;
+                return (
+                  <span
+                    key={sid}
+                    className="ai-msg-in inline-flex items-center gap-1 rounded-full border border-[#BE2930]/35 bg-[#FCECEC] px-2.5 py-0.5 text-[11px] font-semibold text-[#8E1E24]"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{sk.tag}</span>
+                    <button
+                      type="button"
+                      aria-label={`Hapus skill ${sk.tag}`}
+                      onClick={() => onToggleSkill(sid)}
+                      className="ml-0.5 cursor-pointer rounded-full hover:text-[#141414]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+
           <textarea
             ref={textareaRef}
             rows={1}
             value={input}
             onPaste={onComposerPaste}
             onChange={(e) => {
-              onInputChange(e.target.value);
+              const val = e.target.value;
+              onInputChange(val);
               onAdjustHeight();
+              if (val.endsWith("@") && (val.length === 1 || /\s@$/.test(val))) {
+                onSetSkillMenuOpen(true);
+                onSetToolMenuOpen(false);
+                onSetModelMenuOpen(false);
+              }
             }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
@@ -296,7 +345,11 @@ export function ChatComposer({
               } else if (e.key === "/" && input === "") {
                 e.preventDefault();
                 onSetToolMenuOpen(true);
+                onSetSkillMenuOpen(false);
                 onSetModelMenuOpen(false);
+              } else if (e.key === "Escape" && skillMenuOpen) {
+                e.preventDefault();
+                onSetSkillMenuOpen(false);
               } else if (e.key === "Backspace" && input === "" && selectedToolId) {
                 e.preventDefault();
                 onSelectTool(null);
@@ -361,6 +414,83 @@ export function ChatComposer({
                 selectedCodes={selectedPosts.map((p) => p.code)}
                 onChangeSelected={(posts) => onSelectedPostsChange(() => posts)}
               />
+            </div>
+
+            <div ref={skillMenuRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={skillMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  onSetSkillMenuOpen((v) => !v);
+                  onSetToolMenuOpen(false);
+                  onSetModelMenuOpen(false);
+                  onSetPostPickerOpen(false);
+                }}
+                title="Panggil skill redaksi (@humanizer, @brainstorming, dll)"
+                className={`ai-btn-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium ${
+                  selectedSkillIds.length > 0 || skillMenuOpen
+                    ? "border-[#BE2930]/50 bg-[#FCECEC] text-[#8E1E24]"
+                    : "border-[#EAE6E0] bg-[#F7F5F2] text-[#141414] hover:border-[#BE2930]/40 hover:bg-white"
+                }`}
+              >
+                <Sparkles className="size-3.5 shrink-0 text-[#BE2930]" aria-hidden="true" />
+                <span className="hidden sm:inline">Skill</span>
+                {selectedSkillIds.length > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#BE2930] px-1 text-[10px] font-bold text-white">
+                    {selectedSkillIds.length}
+                  </span>
+                ) : null}
+              </button>
+
+              {skillMenuOpen ? (
+                <div
+                  role="menu"
+                  aria-label="Pilih skill studio"
+                  className="ai-popover-up absolute bottom-10 left-0 z-40 w-[290px] rounded-2xl border border-[#EAE6E0] bg-white p-1.5 text-[#141414] shadow-xl"
+                >
+                  <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#5C5752]">
+                    <span>Panggil Skill (@)</span>
+                    <span>Maks 3 aktif</span>
+                  </div>
+                  {CHAT_SKILLS.map((sk) => {
+                    const active = selectedSkillIds.includes(sk.id);
+                    return (
+                      <button
+                        key={sk.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onToggleSkill(sk.id);
+                          if (input.endsWith("@")) {
+                            onInputChange(input.slice(0, -1));
+                          }
+                          onSetSkillMenuOpen(false);
+                          textareaRef.current?.focus();
+                        }}
+                        className={`ai-btn-press flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left ${
+                          active ? "bg-[#FCECEC]" : "hover:bg-[#F7F5F2]"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[11px] font-bold text-[#8E1E24]">
+                              {sk.tag}
+                            </span>
+                            <span className="truncate text-[11px] font-medium text-[#141414]">
+                              {sk.label}
+                            </span>
+                          </div>
+                          <p className="truncate text-[10px] text-[#5C5752]">{sk.hint}</p>
+                        </div>
+                        {active ? (
+                          <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
 
             <div ref={toolMenuRef} className="relative">

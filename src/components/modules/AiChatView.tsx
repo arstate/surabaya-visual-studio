@@ -16,6 +16,7 @@ import {
   THINKING_META,
   type ModelCapInfo,
   type ModelOption,
+  type SkillId,
   type SpecificModelId,
   type ThinkingLevel,
   type ToolId,
@@ -82,6 +83,7 @@ export function AiChatView({
   } = useChatAttachments();
   const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
   const [selectedToolId, setSelectedToolId] = useState<ToolId | null>(null);
+  const [selectedSkillIds, setSelectedSkillIds] = useState<SkillId[]>([]);
   const [selectedModel, setSelectedModel] = useState<ModelOption>("auto");
   const [selectedThinking, setSelectedThinking] = useState<ThinkingLevel>("medium");
   const [modelCapsMap, setModelCapsMap] =
@@ -90,6 +92,7 @@ export function AiChatView({
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [livePhase, setLivePhase] = useState<0 | 1 | 2 | 3>(0);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
+  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [postPickerOpen, setPostPickerOpen] = useState(false);
@@ -97,6 +100,7 @@ export function AiChatView({
   const [followUpPool, setFollowUpPool] = useState<Array<{ text: string; tool?: ToolId }>>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const skillMenuRef = useRef<HTMLDivElement>(null);
   const toolMenuRef = useRef<HTMLDivElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -307,6 +311,7 @@ export function AiChatView({
           return;
         }
         if (mobileSessionsOpen) setMobileSessionsOpen(false);
+        if (skillMenuOpen) setSkillMenuOpen(false);
         if (toolMenuOpen) setToolMenuOpen(false);
         if (modelMenuOpen) setModelMenuOpen(false);
         if (loading) {
@@ -318,6 +323,9 @@ export function AiChatView({
     };
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (skillMenuOpen && skillMenuRef.current && !skillMenuRef.current.contains(target)) {
+        setSkillMenuOpen(false);
+      }
       if (toolMenuOpen && toolMenuRef.current && !toolMenuRef.current.contains(target)) {
         setToolMenuOpen(false);
       }
@@ -331,7 +339,7 @@ export function AiChatView({
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("mousedown", onMouseDown);
     };
-  }, [lightboxImage, mobileSessionsOpen, toolMenuOpen, modelMenuOpen, loading]);
+  }, [lightboxImage, mobileSessionsOpen, skillMenuOpen, toolMenuOpen, modelMenuOpen, loading]);
 
   const hasUploadingAttachments = pendingAttachments.some((p) => p.uploading);
   const readyAttachments = pendingAttachments
@@ -544,11 +552,17 @@ export function AiChatView({
       }
       adjustHeight(true);
     }
+    setSkillMenuOpen(false);
     setToolMenuOpen(false);
     setModelMenuOpen(false);
     setPostPickerOpen(false);
     setMobileSessionsOpen(false);
     setLoading(true);
+
+    const skillsToSend = isQuickPrompt ? [] : selectedSkillIds;
+    if (!opts?.replaceFromMessageId && !isQuickPrompt && skillsToSend.length > 0) {
+      setSelectedSkillIds([]);
+    }
 
     try {
       const res = await fetch("/api/ai/chat", {
@@ -576,6 +590,7 @@ export function AiChatView({
           replaceFromMessageId: opts?.replaceFromMessageId,
           stream: true,
           tool: toolToSend,
+          skills: skillsToSend.length > 0 ? skillsToSend : undefined,
           model: selectedModel,
           thinking: selectedThinking,
         }),
@@ -801,6 +816,7 @@ export function AiChatView({
       canSend={canSend}
       activeTool={activeTool}
       selectedToolId={selectedToolId}
+      selectedSkillIds={selectedSkillIds}
       selectedModel={selectedModel}
       selectedThinking={selectedThinking}
       activeModelMeta={activeModelMeta}
@@ -809,10 +825,12 @@ export function AiChatView({
       pendingAttachments={pendingAttachments}
       uploadNotice={uploadNotice}
       postPickerOpen={postPickerOpen}
+      skillMenuOpen={skillMenuOpen}
       toolMenuOpen={toolMenuOpen}
       modelMenuOpen={modelMenuOpen}
       textareaRef={textareaRef}
       fileInputRef={fileInputRef}
+      skillMenuRef={skillMenuRef}
       toolMenuRef={toolMenuRef}
       modelMenuRef={modelMenuRef}
       onInputChange={setInput}
@@ -823,8 +841,14 @@ export function AiChatView({
       onOpenImage={setLightboxImage}
       onSelectedPostsChange={setSelectedPosts}
       onSetPostPickerOpen={setPostPickerOpen}
+      onSetSkillMenuOpen={setSkillMenuOpen}
       onSetToolMenuOpen={setToolMenuOpen}
       onSetModelMenuOpen={setModelMenuOpen}
+      onToggleSkill={(sid) =>
+        setSelectedSkillIds((prev) =>
+          prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid].slice(0, 3),
+        )
+      }
       onSelectTool={setSelectedToolId}
       onSelectModel={setSelectedModel}
       onSelectThinking={(lvl) => {

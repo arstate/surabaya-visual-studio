@@ -2,9 +2,69 @@ import { BarChart3, Compass, FileText, Lightbulb, RefreshCw } from "lucide-react
 import type { ChatAttachment } from "@/types/studio";
 
 export type ToolId = "feed" | "brief" | "idea" | "sync" | "ui";
+export type SkillId =
+  | "humanizer"
+  | "brainstorming"
+  | "uji-netralitas"
+  | "bedah-draf"
+  | "brief-carousel"
+  | "performa-feed";
 export type SpecificModelId = "gemini-4-hydrogen" | "gemini-helium" | "gemini-3.8-flash";
 export type ModelOption = "auto" | SpecificModelId;
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "extra_high";
+
+export interface ChatSkillDef {
+  id: SkillId;
+  tag: string;
+  label: string;
+  hint: string;
+  tool?: ToolId;
+}
+
+export const CHAT_SKILLS: ChatSkillDef[] = [
+  {
+    id: "humanizer",
+    tag: "@humanizer",
+    label: "Humanizer Caption",
+    hint: "Haluskan teks AI jadi bahasa @surabaya yang natural & bebas klise",
+    tool: "brief",
+  },
+  {
+    id: "brainstorming",
+    tag: "@brainstorming",
+    label: "Brainstorming Konten",
+    hint: "3–5 angle konten anti-generik + psikologi + hook kuat",
+    tool: "idea",
+  },
+  {
+    id: "uji-netralitas",
+    tag: "@uji-netralitas",
+    label: "Uji Netralitas ASN",
+    hint: "Audit diksi politik, kata terlarang, & etika redaksi Pemkot",
+    tool: "idea",
+  },
+  {
+    id: "bedah-draf",
+    tag: "@bedah-draf",
+    label: "Bedah Draf GSM",
+    hint: "Audit visual/slide terhadap warna & safe-zone GSM v1.0",
+    tool: "brief",
+  },
+  {
+    id: "brief-carousel",
+    tag: "@brief-carousel",
+    label: "Susun Brief Slide",
+    hint: "Rancang brief per slide siap kirim ke modul Brief & Slide",
+    tool: "brief",
+  },
+  {
+    id: "performa-feed",
+    tag: "@performa-feed",
+    label: "Bedah Performa Feed",
+    hint: "Cari pola pemenang, jam terbaik, & format unggulan @surabaya",
+    tool: "feed",
+  },
+];
 
 export interface ModelCapInfo {
   id: SpecificModelId;

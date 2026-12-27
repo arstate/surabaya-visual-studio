@@ -15,6 +15,10 @@ import {
   extractAllIgShortcodes,
   extractIgShortcode,
 } from "@/lib/ai-tools";
+import {
+  buildSkillSystemDirectives,
+  extractMentionedSkills,
+} from "@/lib/ai-skills";
 import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
 import { fetchIgReferencePosts, isAllowedInstagramMediaUrl } from "@/lib/ig-references";
 import { fetchSurabayaAllFeeds } from "@/lib/meta-ig";
@@ -81,6 +85,7 @@ const schema = z.object({
   replaceFromMessageId: z.string().trim().min(1).max(80).optional(),
   stream: z.boolean().optional(),
   tool: z.enum(ALLOWED_TOOL_IDS).nullable().optional(),
+  skills: z.array(z.string().trim().min(1).max(40)).max(3).optional(),
   model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "offline"]).optional(),
   thinking: z.enum(["minimal", "low", "medium", "high", "extra_high"]).optional(),
 });
@@ -156,9 +161,11 @@ export async function POST(req: Request) {
       replaceFromMessageId,
       stream: wantStream = false,
       tool = null,
+      skills: explicitSkills = [],
       model: requestedModel,
       thinking: requestedThinking,
     } = parsed.data;
+    const activeSkills = extractMentionedSkills(rawMessage, explicitSkills);
     const effectiveThinking: AiThinkingLevel = requestedThinking ?? "medium";
     if (!rawMessage && attachments.length === 0 && selectedPostCodes.length === 0) {
       return NextResponse.json(
@@ -520,6 +527,7 @@ export async function POST(req: Request) {
     const toolHint = tool
       ? `Fokus mode aktif dari user: ${toolLabelMap[tool]} (${tool}). Utamakan jawaban dan action yang paling relevan dengan mode tersebut.`
       : "";
+    const skillDirectives = await buildSkillSystemDirectives(activeSkills);
 
     // Only auto-push UI commands when the user explicitly asked to switch/open/sync/seed
     const explicitUiIntent =
@@ -542,6 +550,7 @@ export async function POST(req: Request) {
       `3 Post teratas:\n${top3Text}`,
       compactSummary ? `Ringkasan konteks sesi sebelumnya:\n${compactSummary}` : "",
       toolHint,
+      skillDirectives,
       `Anda memiliki tool nyata yang dapat dipanggil sebelum menjawab: ${availableTools.map((t) => t.function.name).join(", ")}.`,
       "- Panggil web_search untuk fakta eksternal, berita, atau kebijakan terkini.",
       "- Panggil search_posts atau get_post_detail ketika user menanyakan postingan, reel, caption tertentu, atau menempelkan link Instagram.",
@@ -843,6 +852,16 @@ export async function POST(req: Request) {
         lines: [offlineReason],
         status: "done",
         durationMs: Date.now() - aiStarted,
+      });
+    }
+
+    if (activeSkills.length > 0) {
+      trace.push({
+        id: "active-skills",
+        type: "tool",
+        label: `Skill aktif: ${activeSkills.map((s) => `@${s}`).join(", ")}`,
+        detail: `${activeSkills.length} skill diterapkan`,
+        status: "done",
       });
     }
 

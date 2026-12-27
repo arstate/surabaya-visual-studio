@@ -15,6 +15,12 @@ type FolderTile = {
   bg: string;
   ink: string;
   src?: string;
+  videoSrc?: string;
+  w: number;
+  h: number;
+  previewText?: string;
+  previewTitle?: string;
+  paletteHexes?: string[];
   icon: "brief" | "moodboard" | "storyboard" | "final" | "video";
 };
 
@@ -77,22 +83,39 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
   const kind = inferProjectKind(project);
   const kindMeta = PROJECT_KIND_META[kind];
 
-  const briefCount = project.briefDoc?.sections?.length ?? 0;
+  const briefSections = project.briefDoc?.sections ?? [];
+  const briefCount = briefSections.length;
+  const briefPreviewTitle = briefSections[0]?.title || project.title;
+  const firstBriefHtml = briefSections.find((s) => s.html?.trim())?.html ?? "";
+  const briefPreviewText =
+    firstBriefHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ||
+    project.briefDoc?.summary?.trim() ||
+    "";
   const moodboard = project.moodboard ?? [];
   const storyboard = project.storyboard ?? [];
   const latestMedia = project.versions?.[project.versions.length - 1]?.media ?? [];
   const firstMbImg = moodboard.find((m) => m.kind === "image" && m.url)?.url;
-  const firstMbHex = moodboard.find((m) => m.kind === "palette" && m.hex)?.hex;
+  const mbHexes = moodboard
+    .filter((m) => m.kind === "palette" && m.hex)
+    .map((m) => m.hex!)
+    .slice(0, 4);
+  const firstMbHex = mbHexes[0];
   const firstSbFrame = storyboard.find((s) => s.frameUrl)?.frameUrl;
+  const firstSbScene = storyboard[0];
   const finalThumb = latestMedia[0];
+  const isVerticalVideo = finalThumb?.kind === "video" || kind === "reels";
 
   const tiles: FolderTile[] = [
     {
       id: "brief",
       label: "Brief",
       sub: briefCount > 0 ? `${briefCount} bagian` : "Kosong",
-      bg: briefCount > 0 ? "#141414" : "#E5E0D8",
-      ink: briefCount > 0 ? "#F6BA42" : "#5C5752",
+      bg: briefCount > 0 ? "#FFFDF9" : "#ECE7E0",
+      ink: "#141414",
+      w: 66,
+      h: 88,
+      previewTitle: briefPreviewTitle,
+      previewText: briefPreviewText,
       icon: "brief",
     },
     {
@@ -102,24 +125,39 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
       bg: firstMbHex || (moodboard.length > 0 ? "#B6E9D2" : "#ECE7E0"),
       ink: "#141414",
       src: firstMbImg,
+      paletteHexes: mbHexes,
+      w: 74,
+      h: 74,
       icon: "moodboard",
     },
     {
       id: "storyboard",
       label: "Storyboard",
       sub: storyboard.length > 0 ? `${storyboard.length} scene` : "Kosong",
-      bg: storyboard.length > 0 ? "#F6BA42" : "#ECE7E0",
+      bg: storyboard.length > 0 ? "#FFFFFF" : "#ECE7E0",
       ink: "#141414",
       src: firstSbFrame,
+      previewTitle: firstSbScene?.title || "Storyboard PDF",
+      previewText: firstSbScene?.visual || firstSbScene?.voiceover || "",
+      w: 68,
+      h: 90,
       icon: "storyboard",
     },
     {
       id: "final",
       label: "Konten Final",
-      sub: finalThumb?.kind === "video" ? "Video HD" : finalThumb ? `${latestMedia.length} slide` : "Belum ada",
-      bg: finalThumb ? "#BE2930" : "#E5E0D8",
+      sub:
+        finalThumb?.kind === "video"
+          ? "Video"
+          : finalThumb
+            ? `${latestMedia.length} slide`
+            : "Belum ada",
+      bg: finalThumb ? "#141414" : "#E5E0D8",
       ink: finalThumb ? "#FFFFFF" : "#5C5752",
-      src: finalThumb?.kind === "image" ? finalThumb.url : undefined,
+      src: finalThumb?.kind === "image" ? finalThumb.url : finalThumb?.previewUrl,
+      videoSrc: finalThumb?.kind === "video" && !finalThumb?.previewUrl ? finalThumb.url : undefined,
+      w: isVerticalVideo ? 54 : 70,
+      h: isVerticalVideo ? 92 : 86,
       icon: finalThumb?.kind === "video" ? "video" : "final",
     },
   ];
@@ -133,8 +171,8 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
   };
 
   const n = tiles.length;
-  const spread = hover ? 62 : 52;
-  const rotStep = 22 / (n - 1);
+  const spread = hover ? 56 : 30;
+  const rotStep = 20 / (n - 1);
 
   return (
     <Link
@@ -171,13 +209,14 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
         />
       </div>
 
-      {/* Fanned 4 stage tiles */}
-      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {/* Fanned 4 stage tiles (tucked inside folder at rest, peek out on hover) */}
+      <div className="pointer-events-none absolute inset-0 z-[5]" aria-hidden="true">
         {tiles.map((tile, i) => {
           const k = i - (n - 1) / 2;
           const x = k * spread;
-          const y = k * k * 6 - (hover ? 10 : 0);
-          const rot = k * rotStep * (hover ? 1.15 : 0.9);
+          const baseLift = hover ? -32 : 2;
+          const y = k * k * (hover ? 5 : 2) + baseLift;
+          const rot = k * rotStep * (hover ? 1.15 : 0.45);
           const isHi = hi === i;
           return (
             <div
@@ -186,18 +225,35 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
                 if (e.pointerType === "mouse") setHi(i);
               }}
               onPointerLeave={() => setHi((prev) => (prev === i ? null : prev))}
-              className="pointer-events-auto absolute left-1/2 top-[34px] -ml-[38px] h-[84px] w-[76px] rounded-[18px]"
+              className="pointer-events-auto absolute left-1/2 top-[76px] rounded-[14px]"
               style={{
+                width: `${tile.w}px`,
+                height: `${tile.h}px`,
+                marginLeft: `${-tile.w / 2}px`,
                 zIndex: isHi ? 10 : i + 1,
-                transform: `translate3d(${x}px, ${isHi && !reduced ? y - 16 : y}px, 0) rotate(${isHi ? 0 : rot}deg) scale(${isHi && !reduced ? 1.08 : 1})`,
+                transform: `translate3d(${x}px, ${isHi && !reduced ? y - 14 : y}px, 0) rotate(${isHi ? 0 : rot}deg) scale(${isHi && !reduced ? 1.08 : 1})`,
                 transition: reduced ? "none" : "transform 0.38s cubic-bezier(.2,.8,.2,1)",
               }}
             >
               <div
-                className="flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-[18px] border border-white/80 shadow-[0_12px_26px_-10px_rgba(20,20,20,0.28)]"
+                className="relative flex h-full w-full flex-col overflow-hidden rounded-[14px] border border-[#EAE6E0] shadow-[0_10px_22px_-10px_rgba(20,20,20,0.26)]"
                 style={{ backgroundColor: tile.bg, color: tile.ink }}
               >
-                {tile.src && !broken[tile.id] ? (
+                {tile.videoSrc && !broken[tile.id] ? (
+                  <>
+                    <video
+                      src={`${tile.videoSrc}#t=0.5`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onError={() => setBroken((prev) => ({ ...prev, [tile.id]: true }))}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded bg-[#141414]/80 px-1 py-0.5 text-[8px] font-bold text-white">
+                      <Film className="h-2.5 w-2.5" />
+                    </span>
+                  </>
+                ) : tile.src && !broken[tile.id] ? (
                   <img
                     src={tile.src}
                     alt=""
@@ -205,10 +261,64 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
                     onError={() => setBroken((prev) => ({ ...prev, [tile.id]: true }))}
                     className="h-full w-full object-cover"
                   />
+                ) : tile.id === "brief" && tile.previewText ? (
+                  <div className="flex h-full w-full flex-col justify-between p-2 text-left">
+                    <div>
+                      <span className="inline-block rounded bg-[#FEF6E4] px-1 py-0.5 font-mono text-[7px] font-bold uppercase tracking-wider text-[#8E1E24]">
+                        BRIEF
+                      </span>
+                      <p className="mt-1 line-clamp-2 text-[8px] font-bold leading-tight text-[#141414]">
+                        {tile.previewTitle}
+                      </p>
+                      <p className="mt-1 line-clamp-3 text-[7px] leading-snug text-[#5C5752]">
+                        {tile.previewText}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[7px] font-semibold text-[#8E877E]">
+                      {tile.sub}
+                    </span>
+                  </div>
+                ) : tile.id === "storyboard" && (tile.previewText || storyboard.length > 0) ? (
+                  <div className="flex h-full w-full flex-col justify-between p-2 text-left">
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="inline-block rounded bg-[#BE2930] px-1 py-0.5 font-mono text-[7px] font-bold uppercase tracking-wider text-white">
+                          PDF
+                        </span>
+                        <span className="font-mono text-[7px] font-semibold text-[#5C5752]">
+                          {tile.sub}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[8px] font-bold leading-tight text-[#141414]">
+                        {tile.previewTitle}
+                      </p>
+                      {tile.previewText ? (
+                        <p className="mt-1 line-clamp-3 text-[7px] leading-snug text-[#5C5752]">
+                          {tile.previewText}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="h-0.5 w-full rounded bg-[#EAE6E0]" />
+                      <div className="h-0.5 w-2/3 rounded bg-[#EAE6E0]" />
+                    </div>
+                  </div>
+                ) : tile.id === "moodboard" && tile.paletteHexes && tile.paletteHexes.length > 0 ? (
+                  <div className="grid h-full w-full grid-cols-2 grid-rows-2">
+                    {Array.from({ length: 4 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          backgroundColor:
+                            tile.paletteHexes![idx % tile.paletteHexes!.length],
+                        }}
+                      />
+                    ))}
+                  </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-1 px-1 text-center">
-                    {renderIcon(tile.icon, "h-5 w-5")}
-                    <span className="font-mono text-[9px] font-bold leading-none opacity-90">
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-1 text-center">
+                    {renderIcon(tile.icon, "h-4 w-4")}
+                    <span className="font-mono text-[8.5px] font-bold leading-none opacity-90">
                       {tile.sub}
                     </span>
                   </div>
@@ -226,7 +336,7 @@ export function ProjectFolderCard({ project }: { project: ReviewProject }) {
 
       {/* Frosted warm glass front pocket (tab on left) */}
       <div
-        className="absolute inset-x-0 bottom-0 h-[146px]"
+        className="relative z-10 mt-[100px] h-[146px]"
         style={{
           transform: hover && !reduced ? "translateY(4px)" : "none",
           transition: reduced ? "none" : "transform 0.35s cubic-bezier(.2,.8,.2,1)",
