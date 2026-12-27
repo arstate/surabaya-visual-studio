@@ -252,18 +252,12 @@ export function ChatConversationStream({
           return (
             <div
               key={m.id}
-              className={`group/msg flex gap-3 ${
+              className={`group/msg flex ${
                 m.role === "user"
                   ? "ai-user-msg-in justify-end"
                   : "ai-bot-msg-in justify-start"
               }`}
             >
-              {m.role === "assistant" ? (
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#141414] text-[10px] font-extrabold text-[#F6BA42]">
-                  AI
-                </div>
-              ) : null}
-
               <div
                 className={
                   m.role === "user"
@@ -469,10 +463,7 @@ export function ChatConversationStream({
         })}
 
         {loading && !streamingMsgId ? (
-          <div className="ai-bot-msg-in flex gap-3">
-            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#141414] text-[10px] font-extrabold text-[#F6BA42]">
-              AI
-            </div>
+          <div className="ai-bot-msg-in flex">
             <div className="min-w-0 flex-1 space-y-2">
               <AiThinkingTrace nodes={liveNodes} isWorking />
               <div className="inline-flex items-center gap-2 rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-xs text-[#5C5752]">
