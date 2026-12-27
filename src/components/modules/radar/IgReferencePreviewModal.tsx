@@ -13,8 +13,8 @@ import {
   Film,
   FolderPlus,
   Loader2,
-  Sparkles,
   X,
+  Zap,
 } from "lucide-react";
 import { formatIdNumber, formatShortDateId, safeExternalUrl } from "@/lib/format";
 import type { IgRefPost } from "@/lib/ig-references";
@@ -383,7 +383,7 @@ export function IgReferencePreviewModal({
                 }}
                 className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#F6BA42] bg-[#FEF6E4] px-3 py-2 text-xs font-semibold text-[#141414] hover:bg-[#FDEBC2] cursor-pointer"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#BE2930]" />
+                <Zap className="h-3.5 w-3.5 text-[#BE2930]" />
                 <span>Fresh Idea</span>
               </button>
               <button

@@ -14,8 +14,8 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { formatIdNumber, formatShortDateId } from "@/lib/format";
@@ -327,7 +327,7 @@ export function IgReferenceSection({
               onClick={() => void handleGenerateFreshIdeas()}
               className="inline-flex items-center gap-1.5 rounded-full border border-[#F6BA42] bg-[#FEF6E4] px-3.5 py-1.5 text-[11px] font-semibold text-[#141414] hover:bg-[#FDEBC2] disabled:opacity-50 cursor-pointer"
             >
-              {freshLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[#BE2930]" /> : <Sparkles className="h-3.5 w-3.5 text-[#BE2930]" />}
+              {freshLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[#BE2930]" /> : <Zap className="h-3.5 w-3.5 text-[#BE2930]" />}
               <span>Generate Fresh Idea</span>
             </button>
           ) : null}
@@ -458,7 +458,7 @@ export function IgReferenceSection({
                       onClick={() => onUseAsIdea(`${item.title} — ${item.caption.slice(0, 180)}`)}
                       className="inline-flex flex-1 items-center justify-center gap-1 rounded-full border border-[#EAE6E0] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930]/40 cursor-pointer"
                     >
-                      <Sparkles className="h-3 w-3 text-[#BE2930]" />
+                      <Zap className="h-3 w-3 text-[#BE2930]" />
                       <span>Uji Ide</span>
                     </button>
                     <button
@@ -642,7 +642,7 @@ export function IgReferenceSection({
             <div className="rounded-2xl border border-[#F6BA42]/60 bg-[#FEF6E4]/65 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[#BE2930]" />
+                  <Zap className="h-4 w-4 text-[#BE2930]" />
                   <h3 className="text-xs font-bold text-[#141414]">Fresh Idea Hasil Racikan AI</h3>
                 </div>
                 {freshNotice ? (
@@ -786,7 +786,7 @@ export function IgReferenceSection({
                         title="Generate Fresh Idea dari konten ini"
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#F6BA42] bg-[#FEF6E4] text-[#BE2930] hover:bg-[#FDEBC2] cursor-pointer"
                       >
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <Zap className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </article>

@@ -13,8 +13,8 @@ import {
   Loader2,
   Plus,
   Save,
-  Sparkles,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { CONTENT_TYPES } from "@/config/gsm";
 import { CopyButton, StatusPill } from "@/components/ui/CopyButton";
@@ -644,7 +644,7 @@ export function BriefDocEditor({
                 onClick={() => setAiOpen((v) => !v)}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EAE6E0] bg-white px-3 py-1 text-[11px] font-semibold text-[#141414] hover:border-[#141414]/40"
               >
-                <Sparkles className="h-3 w-3 text-[#BE2930]" />
+                <Zap className="h-3 w-3 text-[#BE2930]" />
                 <span>Isi dari AI</span>
               </button>
             </div>

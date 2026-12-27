@@ -10,7 +10,7 @@ import {
   Loader2,
   Paperclip,
   Settings2,
-  Sparkles,
+  Terminal,
   X,
 } from "lucide-react";
 import { PostPickerPopover } from "@/components/ui/PostPickerPopover";
@@ -306,7 +306,7 @@ export function ChatComposer({
                     key={sid}
                     className="ai-msg-in inline-flex items-center gap-1 rounded-full border border-[#BE2930]/35 bg-[#FCECEC] px-2.5 py-0.5 text-[11px] font-semibold text-[#8E1E24]"
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Terminal className="h-3 w-3" />
                     <span>{sk.tag}</span>
                     <button
                       type="button"
@@ -434,7 +434,7 @@ export function ChatComposer({
                     : "border-[#EAE6E0] bg-[#F7F5F2] text-[#141414] hover:border-[#BE2930]/40 hover:bg-white"
                 }`}
               >
-                <Sparkles className="size-3.5 shrink-0 text-[#BE2930]" aria-hidden="true" />
+                <Terminal className="size-3.5 shrink-0 text-[#BE2930]" aria-hidden="true" />
                 <span className="hidden sm:inline">Skill</span>
                 {selectedSkillIds.length > 0 ? (
                   <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#BE2930] px-1 text-[10px] font-bold text-white">
