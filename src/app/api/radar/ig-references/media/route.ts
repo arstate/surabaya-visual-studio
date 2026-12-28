@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { getActiveProfile } from "@/lib/auth";
 import { isAllowedInstagramMediaUrl } from "@/lib/ig-references";
+import { detectAllowedVisionMime, isAllowedVisionMediaUrl, safeFetchBytes } from "@/lib/safe-fetch";
 
 export const dynamic = "force-dynamic";
+
+const MAX_PROXY_MEDIA_BYTES = 10 * 1024 * 1024;
 
 export async function GET(req: Request) {
   const activeProfile = await getActiveProfile();
@@ -16,34 +19,25 @@ export async function GET(req: Request) {
     return new NextResponse("URL media tidak valid.", { status: 400 });
   }
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const res = await fetch(rawUrl, {
-      signal: ctrl.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; SurabayaVisualStudio/1.0)",
-      },
-    });
-    if (!res.ok) {
-      return new NextResponse("Media tidak tersedia.", { status: 502 });
-    }
-    const contentType = res.headers.get("content-type") || "application/octet-stream";
-    if (!contentType.startsWith("image/") && !contentType.startsWith("video/")) {
-      return new NextResponse("Tipe media tidak didukung.", { status: 415 });
-    }
-    const data = await res.arrayBuffer();
-    return new NextResponse(data, {
-      status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "private, max-age=1800",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  } catch {
-    return new NextResponse("Gagal memuat media.", { status: 504 });
-  } finally {
-    clearTimeout(timer);
+  const res = await safeFetchBytes(rawUrl, {
+    maxBytes: MAX_PROXY_MEDIA_BYTES,
+    timeoutMs: 15_000,
+    allowHost: (u) => isAllowedVisionMediaUrl(u) && !u.hostname.toLowerCase().endsWith(".pinimg.com"),
+  });
+  if (!res.ok) {
+    const status = res.error?.includes("melebihi batas") ? 413 : 502;
+    return new NextResponse(res.error || "Media tidak tersedia.", { status });
   }
+  const sniffedMime = detectAllowedVisionMime(res.bytes);
+  if (!sniffedMime) {
+    return new NextResponse("Format biner media tidak didukung.", { status: 415 });
+  }
+  return new NextResponse(new Uint8Array(res.bytes), {
+    status: 200,
+    headers: {
+      "Content-Type": sniffedMime,
+      "Cache-Control": "private, max-age=1800",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }

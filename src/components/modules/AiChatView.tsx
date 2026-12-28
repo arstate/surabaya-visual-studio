@@ -662,15 +662,20 @@ export function AiChatView({
         const streamResult = await consumeSseChatStream(res.body, {
           onTrace: (tr, refs) => {
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === streamBotId
-                  ? {
-                      ...m,
-                      trace: tr,
-                      referencedPosts: refs && refs.length > 0 ? refs : m.referencedPosts,
-                    }
-                  : m,
-              ),
+              prev.map((m) => {
+                if (m.id !== streamBotId) return m;
+                const runningNodes = (m.trace ?? []).filter((t) => t.status === "running");
+                const serverIds = new Set(tr.map((t) => t.id));
+                const mergedTrace = [
+                  ...tr,
+                  ...runningNodes.filter((t) => !serverIds.has(t.id)),
+                ];
+                return {
+                  ...m,
+                  trace: mergedTrace,
+                  referencedPosts: refs && refs.length > 0 ? refs : m.referencedPosts,
+                };
+              }),
             );
           },
           onDelta: (deltaText) => {
@@ -681,6 +686,28 @@ export function AiChatView({
             );
           },
           onToolProgress: (ev) => {
+            const friendlyToolLabels: Record<string, string> = {
+              web_search: "Mencari di web",
+              get_radar_issues: "Baca Radar Isu",
+              search_posts: "Cari postingan @surabaya",
+              get_post_detail: "Cek detail postingan IG",
+              fetch_ig_post: "Mengambil postingan IG",
+              fetch_url: "Membaca tautan web",
+              get_feed_analytics: "Hitung analitik feed",
+              sync_meta_feed: "Sinkron feed @surabaya",
+              list_reviews: "Lihat proyek review",
+              get_project_detail: "Baca detail proyek",
+              get_gsm_rules: "Baca aturan GSM v1.0",
+              load_skill: "Memuat skill",
+              search_chat_memory: "Cari riwayat obrolan",
+              get_saved_references: "Baca Koleksi Tersimpan",
+              search_ig_trends: "Cari tren akun IG",
+              generate_brief_preview: "Menyusun pratinjau brief",
+              evaluate_content_idea: "Menguji kelayakan ide",
+              navigate_view: "Menyiapkan navigasi",
+              emit_ui_action: "Menyiapkan aksi UI",
+            };
+            const niceLabel = (ev.toolName && friendlyToolLabels[ev.toolName]) || ev.toolName || "Memproses alat";
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== streamBotId) return m;
@@ -691,13 +718,15 @@ export function AiChatView({
                     curTrace.push({
                       id,
                       type: "tool",
-                      label: `Menjalankan ${ev.toolName}`,
+                      label: niceLabel,
                       status: "running",
                     });
                   }
                 } else if (ev.phase === "done" && (ev.callId || ev.toolName)) {
                   const id = `live-${ev.callId || ev.toolName}`;
-                  const filtered = curTrace.filter((t) => t.id !== id);
+                  const filtered = curTrace.filter((t) =>
+                    ev.callId ? t.id !== id : !(t.id === id || (t.status === "running" && t.label === niceLabel)),
+                  );
                   curTrace.length = 0;
                   curTrace.push(...filtered);
                 } else if (ev.phase === "model_switch" && ev.model) {
@@ -846,7 +875,21 @@ export function AiChatView({
       }
     } catch (err) {
       setStreamingMsgId(null);
-      if ((err as { name?: string })?.name === "AbortError") return;
+      if ((err as { name?: string })?.name === "AbortError") {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.role === "assistant" && m.trace?.some((t) => t.status === "running")
+              ? {
+                  ...m,
+                  trace: m.trace.map((t) =>
+                    t.status === "running" ? { ...t, status: "error" as const } : t,
+                  ),
+                }
+              : m,
+          ),
+        );
+        return;
+      }
       setMessages((prev) => [
         ...prev,
         {

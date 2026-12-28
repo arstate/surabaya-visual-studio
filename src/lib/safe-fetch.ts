@@ -456,6 +456,7 @@ export function detectAllowedVisionMime(bytes: Buffer): string | null {
 
 export function isAllowedVisionMediaUrl(url: URL): boolean {
   if (url.protocol !== "https:") return false;
+  if (url.username || url.password) return false;
   if (!ALLOWED_PORTS.has(url.port)) return false;
   const h = url.hostname.toLowerCase();
   return (
@@ -492,6 +493,15 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function isSafeUnicodeScalar(cp: number): boolean {
+  // Exclude ASCII control chars (except \n/\t), UTF-16 lone surrogates, and out-of-range code points
+  if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff) return false;
+  if (cp >= 0xd800 && cp <= 0xdfff) return false;
+  if (cp < 0x20 && cp !== 0x0a && cp !== 0x09) return false;
+  if (cp === 0x7f) return false;
+  return true;
+}
+
 function decodeHtmlEntities(s: string): string {
   return s
     .replace(/&amp;/gi, "&")
@@ -501,11 +511,11 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&#(\d+);/g, (_, n) => {
       const code = Number(n);
-      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : "";
+      return isSafeUnicodeScalar(code) ? String.fromCodePoint(code) : "";
     })
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
       const code = parseInt(h, 16);
-      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : "";
+      return isSafeUnicodeScalar(code) ? String.fromCodePoint(code) : "";
     });
 }
 
@@ -540,7 +550,8 @@ function stripHtmlText(html: string): string {
 
 export function sanitizeUntrustedText(text: string): string {
   return (text || "")
-    .replace(/\[\s*\/?\s*(?:UNTRUSTED_[A-Z_]+|SKILL\s+AKTIF[^\]]*)\s*\]/gi, "[marker]")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u2028-\u202F\uFEFF]/g, "")
+    .replace(/\[\s*\/?\s*(?:UNTRUSTED_[A-Z_]+|SKILL\s+AKTIF[^\]]*|SYSTEM\s*PROMPT[^\]]*)\s*\]/gi, "[marker]")
     .trim();
 }
 
@@ -554,6 +565,474 @@ export interface WebPageSummary {
   textExcerpt: string;
   usedJinaFallback: boolean;
   error?: string;
+}
+
+export interface SafeIgEmbedResult {
+  ok: boolean;
+  code: string;
+  username: string;
+  mediaType: "reel" | "carousel" | "photo";
+  likes: number;
+  comments: number;
+  plays: number | null;
+  caption: string;
+  displayUrl?: string;
+  videoUrl?: string;
+  permalink: string;
+  error?: string;
+}
+
+function unescapeEmbeddedJsonString(raw: string, isHtmlAttr = false): string {
+  // Single-pass unescape supporting single (\/), double (\\/), and triple-backslash (\\\/) IG embed escapes.
+  const unescaped = raw.replace(
+    /\\\\\\(\/)|\\\\(u[0-9a-f]{4}|n|r|t|"|\/|\\)|\\(u[0-9a-f]{4}|n|r|t|"|\/|\\)/gi,
+    (_, tSlash?: string, dTok?: string, sTok?: string) => {
+      if (tSlash) return "/";
+      const tok = (dTok || sTok || "").toLowerCase();
+      if (tok.startsWith("u")) {
+        const cp = parseInt(tok.slice(1), 16);
+        return isSafeUnicodeScalar(cp) ? String.fromCodePoint(cp) : "";
+      }
+      if (tok === "n") return "\n";
+      if (tok === "r") return "";
+      if (tok === "t") return " ";
+      if (tok === '"') return '"';
+      if (tok === "/") return "/";
+      if (tok === "\\") return "\\";
+      return "";
+    },
+  );
+  return isHtmlAttr ? decodeHtmlEntities(unescaped) : unescaped;
+}
+
+function extractIgShortcodeForEmbed(urlOrCode: string): string | null {
+  const s = (urlOrCode || "").trim();
+  if (!s) return null;
+  if (/^[A-Za-z0-9_-]{5,30}$/.test(s)) return s;
+  const m = s.match(/instagram\.com\/(?:[A-Za-z0-9._-]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,30})/i);
+  return m ? m[1] : null;
+}
+
+function extractEmbeddedJsonField(html: string, key: string, maxLen = 8000): string | null {
+  // Deterministic linear scanner supporting both plain JSON ("k":"v") and double-escaped (\"k\":\"v\")
+  const markers = [`\\"${key}\\":\\"`, `"${key}":"`];
+  for (const marker of markers) {
+    const isEsc = marker.startsWith("\\");
+    let pos = 0;
+    while (pos < html.length) {
+      const idx = html.indexOf(marker, pos);
+      if (idx === -1) break;
+      const start = idx + marker.length;
+      let out = "";
+      let i = start;
+      const limit = Math.min(html.length, start + maxLen);
+      let closed = false;
+      while (i < limit) {
+        if (isEsc) {
+          if (html[i] === "\\" && html[i + 1] === '"') {
+            closed = true;
+            break;
+          }
+          if (html[i] === "\\" && html[i + 1] === "\\") {
+            out += html.slice(i, i + 2);
+            i += 2;
+            continue;
+          }
+        } else {
+          if (html[i] === '"') {
+            closed = true;
+            break;
+          }
+          if (html[i] === "\\") {
+            out += html.slice(i, i + 2);
+            i += 2;
+            continue;
+          }
+        }
+        out += html[i];
+        i += 1;
+      }
+      if (closed && out.length > 0) return out;
+      pos = start;
+    }
+  }
+  return null;
+}
+
+function validateAllowedIgCdnUrl(raw?: string, isHtmlAttr = false): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = unescapeEmbeddedJsonString(raw, isHtmlAttr).trim();
+  try {
+    const u = new URL(cleaned);
+    if (!isAllowedVisionMediaUrl(u)) return undefined;
+    if (u.hostname.toLowerCase().endsWith(".pinimg.com")) return undefined;
+    if (u.pathname.includes("\\")) return undefined;
+    return u.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function parseCompactCount(raw: string): number {
+  const cleaned = raw.trim().toLowerCase().replace(/\s+/g, "");
+  const suffix = cleaned.match(/^([\d.,]+)([km])$/);
+  if (suffix) {
+    const num = Number(suffix[1].replace(/,/g, "."));
+    if (!Number.isFinite(num)) return 0;
+    return Math.round(num * (suffix[2] === "m" ? 1_000_000 : 1_000));
+  }
+  return Number(cleaned.replace(/[^\d]/g, "")) || 0;
+}
+
+export async function safeFetchIgEmbed(urlOrCode: string): Promise<SafeIgEmbedResult> {
+  const code = extractIgShortcodeForEmbed(urlOrCode);
+  if (!code) {
+    return {
+      ok: false,
+      code: "",
+      username: "",
+      mediaType: "photo",
+      likes: 0,
+      comments: 0,
+      plays: null,
+      caption: "",
+      permalink: "",
+      error: "Kode atau tautan Instagram tidak valid.",
+    };
+  }
+
+  const permalink = `https://www.instagram.com/p/${code}/`;
+  const allowIgHost = (u: URL) =>
+    u.protocol === "https:" &&
+    !u.username &&
+    !u.password &&
+    ALLOWED_PORTS.has(u.port) &&
+    (u.hostname.toLowerCase() === "www.instagram.com" || u.hostname.toLowerCase() === "instagram.com");
+
+  const candidates = [
+    `https://www.instagram.com/reel/${code}/embed/captioned/`,
+    `https://www.instagram.com/p/${code}/embed/captioned/`,
+  ];
+
+  let body = "";
+  let lastErr = "Halaman embed Instagram tidak tersedia.";
+  for (const embedUrl of candidates) {
+    const res = await safeFetchBytes(embedUrl, {
+      maxBytes: 512 * 1024,
+      timeoutMs: 8000,
+      allowTruncate: true,
+      allowHost: allowIgHost,
+      headers: {
+        // Non-browser UA receives SSR embed HTML with gql_data/EmbeddedMediaImage/video_url
+        "User-Agent": "curl/8.5.0",
+        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+      },
+    });
+    if (!res.ok) {
+      lastErr = res.error || lastErr;
+      continue;
+    }
+    const htmlText = res.bytes.toString("utf8");
+    if (
+      htmlText.includes("EmbeddedMediaImage") ||
+      htmlText.includes("video_url") ||
+      htmlText.includes("shortcode_media")
+    ) {
+      body = htmlText;
+      break;
+    }
+  }
+
+  if (!body) {
+    return {
+      ok: false,
+      code,
+      username: "",
+      mediaType: "photo",
+      likes: 0,
+      comments: 0,
+      plays: null,
+      caption: "",
+      permalink,
+      error: lastErr,
+    };
+  }
+
+  const userMatch =
+    body.match(/class="UsernameText"[^>]*>([^<]{1,60})</i) ||
+    body.match(/\\?"username\\?":\\?"([A-Za-z0-9._]{1,60})\\?"/i);
+  const username = sanitizeUntrustedText((userMatch?.[1] || "").replace(/^@+/, "")).slice(0, 60);
+
+  const likesMatch =
+    body.match(/edge_liked_by\\?":\{\\?"count\\?":(\d+)\}/) ||
+    body.match(/class="HoverCardStatus"[\s\S]{0,200}?([\d.,]+\s*[kKmM]?)\s+(?:likes?|suka)/i);
+  const commentsMatch = body.match(/edge_media_to_comment\\?":\{\\?"count\\?":(\d+)\}/);
+  const viewsMatch = body.match(/video_view_count\\?":(\d+)/);
+
+  const rawCapField = (() => {
+    const idx = body.indexOf("edge_media_to_caption");
+    return idx === -1 ? null : extractEmbeddedJsonField(body.slice(idx, idx + 12000), "text", 8000);
+  })();
+  let caption = rawCapField ? unescapeEmbeddedJsonString(rawCapField, false) : "";
+  if (!caption) {
+    const capDiv = body.match(/class="Caption"[^>]*>([\s\S]{0,8000}?)<\/div>/i);
+    if (capDiv) {
+      caption = stripHtmlText(capDiv[1]).slice(0, 1800);
+    }
+  }
+  caption = sanitizeUntrustedText(caption).slice(0, 1800);
+
+  const rawDisplayAttr = body.match(/class="EmbeddedMediaImage"[^>]*\bsrc="([^"]+)"/i)?.[1];
+  const rawDisplayJson = rawDisplayAttr ? undefined : extractEmbeddedJsonField(body, "display_url", 2400) ?? undefined;
+  const displayUrl = rawDisplayAttr
+    ? validateAllowedIgCdnUrl(rawDisplayAttr, true)
+    : validateAllowedIgCdnUrl(rawDisplayJson, false);
+
+  // Extract video_url deterministically (no nested regex backtracking, handles double-escaped JSON & \u0026)
+  const rawVideoJson = extractEmbeddedJsonField(body, "video_url", 2400) ?? undefined;
+  const videoUrl = validateAllowedIgCdnUrl(rawVideoJson, false);
+
+  const isSidecar = /GraphSidecar/.test(body);
+  const isVideo = Boolean(videoUrl) || /\\?"is_video\\?":true|GraphVideo/i.test(body);
+  const mediaType: SafeIgEmbedResult["mediaType"] = isVideo
+    ? "reel"
+    : isSidecar
+      ? "carousel"
+      : "photo";
+
+  const likes = likesMatch ? parseCompactCount(likesMatch[1]) : 0;
+  const comments = commentsMatch ? Number(commentsMatch[1]) || 0 : 0;
+  const plays = viewsMatch ? Number(viewsMatch[1]) || 0 : null;
+
+  if (!displayUrl && !videoUrl && !caption) {
+    return {
+      ok: false,
+      code,
+      username,
+      mediaType,
+      likes,
+      comments,
+      plays,
+      caption: "",
+      permalink,
+      error: "Postingan IG mungkin privat atau dibatasi oleh Instagram.",
+    };
+  }
+
+  return {
+    ok: true,
+    code,
+    username,
+    mediaType,
+    likes,
+    comments,
+    plays,
+    caption,
+    displayUrl,
+    videoUrl,
+    permalink: isVideo ? `https://www.instagram.com/reel/${code}/` : permalink,
+  };
+}
+
+export interface SafeWebSearchResult {
+  title: string;
+  link: string;
+  snippet: string;
+  source: string;
+}
+
+export async function safeWebSearchGeneral(
+  query: string,
+  maxResults = 6,
+): Promise<{ ok: boolean; results: SafeWebSearchResult[]; source?: string; error?: string }> {
+  const q = query.trim();
+  if (!q) return { ok: false, results: [], error: "Kata kunci pencarian kosong." };
+  const cap = Math.min(Math.max(maxResults, 1), 10);
+
+    // 1) Local 9router Google Grounding search (bypasses Telkomsel DDG TLS block, returns real Indonesian/global results)
+  const routerSearchUrl = (process.env.SVS_SEARCH_URL || "http://127.0.0.1:20128/v1/search").trim();
+  const routerKey = (process.env.SVS_SEARCH_API_KEY || "").trim();
+  if (routerKey) {
+  try {
+    const parsedRouter = new URL(routerSearchUrl);
+    const isLocalRouter =
+      parsedRouter.hostname === "127.0.0.1" || parsedRouter.hostname === "localhost" || parsedRouter.hostname === "[::1]";
+    if (
+      isLocalRouter &&
+      !parsedRouter.username &&
+      !parsedRouter.password &&
+      (parsedRouter.protocol === "http:" || parsedRouter.protocol === "https:")
+    ) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12_000);
+      try {
+        const res = await fetch(routerSearchUrl, {
+          method: "POST",
+          redirect: "error",
+          signal: ctrl.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${routerKey}`,
+          },
+          body: JSON.stringify({
+            model: "ag",
+            query: q,
+            search_type: "web",
+            max_results: cap,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{ title?: string; url?: string; snippet?: string; content?: string }>;
+          };
+          const out: SafeWebSearchResult[] = [];
+          const seen = new Set<string>();
+          for (const it of data.results ?? []) {
+            if (out.length >= cap) break;
+            const rawLink = String(it.url || "").trim();
+            if (!rawLink) continue;
+            let u: URL;
+            try {
+              u = new URL(rawLink);
+              if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+              if (u.username || u.password) continue;
+              if (!ALLOWED_PORTS.has(u.port)) continue;
+              if (isBlockedHostname(u.hostname)) continue;
+            } catch {
+              continue;
+            }
+            const cleanLink = u.toString();
+            if (seen.has(cleanLink)) continue;
+            seen.add(cleanLink);
+            const title = sanitizeUntrustedText(String(it.title || u.hostname)).slice(0, 180);
+            const snippet = sanitizeUntrustedText(String(it.snippet || it.content || "")).slice(0, 360);
+            if (!title) continue;
+            out.push({
+              title,
+              link: cleanLink,
+              snippet,
+              source: sanitizeUntrustedText(u.hostname.replace(/^www\./i, "")).slice(0, 80),
+            });
+          }
+          if (out.length > 0) {
+            return { ok: true, results: out, source: "google-grounding" };
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  } catch {
+    // Fall through to DuckDuckGo HTML fallback
+  }
+  }
+
+  // 2) Fallback: DuckDuckGo HTML (SSRF-safe)
+  const ddg = await safeWebSearchDdg(q, cap);
+  if (ddg.ok) return { ...ddg, source: "duckduckgo" };
+  return ddg;
+}
+
+export async function safeWebSearchDdg(
+  query: string,
+  maxResults = 6,
+): Promise<{ ok: boolean; results: SafeWebSearchResult[]; error?: string }> {
+  const q = query.trim();
+  if (!q) return { ok: false, results: [], error: "Kata kunci pencarian kosong." };
+
+  const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=id-id`;
+  const res = await safeFetchBytes(searchUrl, {
+    maxBytes: 512 * 1024,
+    timeoutMs: 8000,
+    allowTruncate: true,
+    allowHost: (u) =>
+      u.protocol === "https:" &&
+      !u.username &&
+      !u.password &&
+      ALLOWED_PORTS.has(u.port) &&
+      u.hostname.toLowerCase() === "html.duckduckgo.com",
+    headers: {
+      Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+    },
+  });
+
+  if (!res.ok) {
+    return { ok: false, results: [], error: res.error || "Pencarian web umum gagal diakses." };
+  }
+
+  const htmlText = res.bytes.toString("utf8");
+  // DuckDuckGo returns HTTP 202 / anomaly-modal when rate-limiting or serving CAPTCHA
+  if (
+    !htmlText.includes("result__a") &&
+    (res.status === 202 || /anomaly-modal|captcha|Please complete the following challenge/i.test(htmlText))
+  ) {
+    return {
+      ok: false,
+      results: [],
+      error: "DuckDuckGo sedang membatasi permintaan sementara (CAPTCHA/limit).",
+    };
+  }
+
+  const results: SafeWebSearchResult[] = [];
+  const seenLinks = new Set<string>();
+  const blocks = htmlText.split(/class="result\s+results_links/i).slice(1);
+
+  for (const block of blocks) {
+    if (results.length >= Math.min(Math.max(maxResults, 1), 10)) break;
+    // Skip ad blocks
+    const tagEnd = block.indexOf(">");
+    const blockHead = block.slice(0, tagEnd > 0 ? Math.min(tagEnd + 1, 300) : 240);
+    if (/result--ad\b|ad_domain/i.test(blockHead)) continue;
+    const linkMatch = block.match(/class="result__a"[^>]*\bhref=(["'])([^"']+)\1[^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+
+    let rawHref = decodeHtmlEntities(linkMatch[2].trim());
+    if (rawHref.startsWith("//")) rawHref = `https:${rawHref}`;
+    let finalUrl: URL | null = null;
+    try {
+      const parsed = new URL(rawHref, "https://html.duckduckgo.com");
+      const uddg = parsed.searchParams.get("uddg");
+      finalUrl = uddg ? new URL(uddg) : parsed;
+      if (finalUrl.protocol !== "http:" && finalUrl.protocol !== "https:") continue;
+      if (finalUrl.username || finalUrl.password) continue;
+      if (!ALLOWED_PORTS.has(finalUrl.port)) continue;
+      if (isBlockedHostname(finalUrl.hostname)) continue;
+      // Skip DuckDuckGo internal ad redirect endpoints
+      const h = finalUrl.hostname.toLowerCase();
+      if ((h === "duckduckgo.com" || h.endsWith(".duckduckgo.com")) && finalUrl.pathname.startsWith("/y.js")) {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+
+    const cleanLink = finalUrl.toString();
+    if (seenLinks.has(cleanLink)) continue;
+    seenLinks.add(cleanLink);
+
+    const title = sanitizeUntrustedText(stripHtmlText(linkMatch[3])).slice(0, 180);
+    if (!title) continue;
+    const snipMatch = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div)>/i);
+    const snippet = sanitizeUntrustedText(snipMatch ? stripHtmlText(snipMatch[1]) : "").slice(0, 320);
+
+    results.push({
+      title,
+      link: cleanLink,
+      snippet,
+      source: sanitizeUntrustedText(finalUrl.hostname.replace(/^www\./i, "")).slice(0, 80),
+    });
+  }
+
+  if (results.length === 0) {
+    return {
+      ok: false,
+      results: [],
+      error: "Tidak ada hasil web umum yang terbaca untuk kata kunci ini.",
+    };
+  }
+  return { ok: true, results };
 }
 
 export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> {

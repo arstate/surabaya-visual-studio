@@ -254,6 +254,23 @@ export function ChatConversationStream({
               })
             : "";
 
+          const hasVisibleContent = m.content.trim().length > 0;
+          const hideEmptyStreamingBubble = isStreamingThis && !hasVisibleContent;
+          const runningTraceNode = isStreamingThis
+            ? [...(m.trace ?? [])].reverse().find((n) => n.status === "running")
+            : undefined;
+          const streamingStatusLabel = runningTraceNode
+            ? runningTraceNode.label.endsWith("…")
+              ? runningTraceNode.label
+              : `${runningTraceNode.label}…`
+            : livePhase === 0
+              ? "Membaca konteks @surabaya…"
+              : livePhase === 1
+                ? "Memeriksa alat & tautan…"
+                : livePhase === 2
+                  ? "Sedang berpikir…"
+                  : "Menyiapkan jawaban…";
+
           return (
             <div
               key={m.id}
@@ -270,17 +287,36 @@ export function ChatConversationStream({
                     : "min-w-0 flex-1 space-y-2"
                 }
               >
-                {m.role === "assistant" && m.trace && m.trace.length > 0 ? (
-                  <AiThinkingTrace nodes={m.trace} />
+                {m.role === "assistant" && (isStreamingThis || (m.trace && m.trace.length > 0)) ? (
+                  <AiThinkingTrace
+                    nodes={m.trace && m.trace.length > 0 ? m.trace : liveNodes}
+                    isWorking={isStreamingThis}
+                  />
                 ) : null}
 
+                {hideEmptyStreamingBubble ? (
+                  <div className="flex items-center gap-2 py-0.5 text-xs text-[#5C5752]">
+                    <span className="flex items-center gap-1" aria-hidden="true">
+                      <span className="ai-dot-pulse inline-block h-1.5 w-1.5 rounded-full bg-[#BE2930]" />
+                      <span
+                        className="ai-dot-pulse inline-block h-1.5 w-1.5 rounded-full bg-[#BE2930]"
+                        style={{ animationDelay: "180ms" }}
+                      />
+                      <span
+                        className="ai-dot-pulse inline-block h-1.5 w-1.5 rounded-full bg-[#BE2930]"
+                        style={{ animationDelay: "360ms" }}
+                      />
+                    </span>
+                    <span>{streamingStatusLabel}</span>
+                  </div>
+                ) : (
                 <div
                   className={
                     m.role === "user"
                       ? "rounded-[16px_16px_4px_16px] bg-[#BE2930] px-4 py-2.5 text-[13.5px] leading-relaxed text-white [overflow-wrap:anywhere]"
                       : m.model === "error"
                         ? "rounded-[4px_16px_16px_16px] border border-[#BE2930]/35 bg-[#FCECEC]/75 px-4 py-3 text-[13.5px] leading-relaxed text-[#7A1B20] [overflow-wrap:anywhere]"
-                        : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414] [overflow-wrap:anywhere]"
+                        : "ai-bot-msg-in rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414] [overflow-wrap:anywhere]"
                   }
                 >
                   {m.role === "user" && m.referencedPosts && m.referencedPosts.length > 0 ? (
@@ -396,6 +432,7 @@ export function ChatConversationStream({
                     </div>
                   ) : null}
                 </div>
+                )}
 
                 {/* Metadata + quick actions row */}
                 {!isStreamingThis ? (
@@ -482,7 +519,7 @@ export function ChatConversationStream({
           <div className="ai-bot-msg-in flex">
             <div className="min-w-0 flex-1 space-y-2">
               <AiThinkingTrace nodes={liveNodes} isWorking />
-              <div className="inline-flex items-center gap-2 rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-xs text-[#5C5752]">
+              <div className="flex items-center gap-2 py-0.5 text-xs text-[#5C5752]">
                 <span className="flex items-center gap-1" aria-hidden="true">
                   <span className="ai-dot-pulse inline-block h-1.5 w-1.5 rounded-full bg-[#BE2930]" />
                   <span

@@ -14,6 +14,7 @@ import {
 } from "@/lib/ai";
 import {
   AI_TOOL_DEFINITIONS,
+  allowIgEmbedLookup,
   executeAiTool,
   extractAllIgShortcodes,
   extractAllUrls,
@@ -27,7 +28,12 @@ import {
 import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
 import { fetchIgReferencePosts } from "@/lib/ig-references";
 import { fetchSurabayaAllFeeds, findAndCacheIgPost } from "@/lib/meta-ig";
-import { safeFetchMediaDataUrl, safeFetchWebPage, sanitizeUntrustedText } from "@/lib/safe-fetch";
+import {
+  safeFetchIgEmbed,
+  safeFetchMediaDataUrl,
+  safeFetchWebPage,
+  sanitizeUntrustedText,
+} from "@/lib/safe-fetch";
 import { buildLocalIdeaTest } from "@/lib/heuristics";
 import {
   AI_COMPACT_TRIGGER_TOKENS,
@@ -88,11 +94,41 @@ const safeHttpUrlSchema = z
     { message: "URL harus memakai protokol http/https." },
   );
 
+function isSafeProxyThumbPath(v: string): boolean {
+  if (!v.startsWith("/api/radar/ig-references/media?")) return false;
+  try {
+    const u = new URL(v, "http://127.0.0.1");
+    const target = u.searchParams.get("url") || "";
+    const tu = new URL(target);
+    return tu.protocol === "https:" && !tu.username && !tu.password;
+  } catch {
+    return false;
+  }
+}
+
+const safeThumbSchema = z
+  .string()
+  .max(800)
+  .refine(
+    (v) => {
+      if (!v) return true;
+      if (v.startsWith("/api/radar/ig-references/media?")) return isSafeProxyThumbPath(v);
+      if (v.startsWith("/") && !v.startsWith("//")) return true;
+      try {
+        const u = new URL(v);
+        return u.protocol === "https:" && !u.username && !u.password;
+      } catch {
+        return false;
+      }
+    },
+    { message: "URL thumbnail tidak valid." },
+  );
+
 const referencedPostHintSchema = z.object({
   code: z.string().trim().min(1).max(120),
   source: z.enum(["surabaya", "koleksi", "tren_ig"]).optional(),
   title: z.string().max(240).optional(),
-  thumb: z.string().max(800).optional(),
+  thumb: safeThumbSchema.optional(),
   mediaType: z.enum(["reel", "carousel", "photo"]).optional(),
   permalink: safeHttpUrlSchema.optional(),
   likes: z.number().int().min(0).optional(),
@@ -363,6 +399,40 @@ export async function POST(req: Request) {
     for (const raw of selectedPostCodes) addReqCode(raw);
     for (const sc of extractAllIgShortcodes(rawMessage)) addReqCode(sc);
 
+    // Follow-up memory: when user explicitly refers back to the recent IG video/reel without repeating its code,
+    // check only the last 6 messages (avoid false positives on generic concept questions).
+    const isDeicticIgFollowUp =
+      /\b(?:tadi|itu|ini|tersebut|sebelumnya)\b/i.test(rawMessage) &&
+      /\b(?:video|reel|reels|ig|instagram|postingan|post|link|tautan|transisi|motion|klip)\b/i.test(rawMessage);
+    if (requestedCodes.size === 0 && existing && isDeicticIgFollowUp) {
+      const recentStart = Math.max(0, existing.messages.length - 6);
+      for (let i = existing.messages.length - 1; i >= recentStart; i--) {
+        const pm = existing.messages[i];
+        let refs: ChatReferencedPost[] = [];
+        if (pm.referenced_posts_json) {
+          try {
+            const parsed = JSON.parse(pm.referenced_posts_json);
+            if (Array.isArray(parsed)) refs = parsed as ChatReferencedPost[];
+          } catch {
+            refs = [];
+          }
+        }
+        if (refs.length > 0) {
+          const picked = refs[refs.length - 1];
+          const sc = extractIgShortcode(picked.permalink || "") ?? extractIgShortcode(picked.code);
+          if (sc) {
+            addReqCode(sc);
+            break;
+          }
+        }
+        const inText = extractAllIgShortcodes(pm.content || "");
+        if (inText.length > 0) {
+          addReqCode(inText[inText.length - 1]);
+          break;
+        }
+      }
+    }
+
     const detectedUrls = extractAllUrls(rawMessage).filter((u) => !isInstagramHost(u));
     const pinterestUrls = detectedUrls.filter((u) => isPinterestUrl(u));
     const otherWebUrls = detectedUrls.filter((u) => !isPinterestUrl(u));
@@ -374,7 +444,7 @@ export async function POST(req: Request) {
     }
 
     type ResolvedContextPost = ArchivePost & {
-      refSource: "surabaya" | "koleksi" | "tren_ig" | "meta-live";
+      refSource: "surabaya" | "koleksi" | "tren_ig" | "meta-live" | "ig-embed";
       accountLabel?: string;
       ideaNote?: string;
       slidesNote?: string;
@@ -462,14 +532,15 @@ export async function POST(req: Request) {
         }
       }
 
+      const rawUrlMatchByCode = new Map<string, string>();
+      for (const m of rawMessage.matchAll(/https?:\/\/(?:www\.)?instagram\.com\/[^\s<>"')]+/gi)) {
+        const sc = extractIgShortcode(m[0]);
+        if (sc) rawUrlMatchByCode.set(sc.toLowerCase(), m[0]);
+      }
+
       // 4) Uncached IG posts → paginate Meta Graph API + auto-upsert @surabaya posts into SQLite (privileged roles only, max 2 lookups)
       if (hasUnmatchedCode() && effectiveMode !== "offline" && canSyncMeta) {
         const missingCodes = Array.from(requestedCodes).filter((rc) => !seenMatched.has(rc)).slice(0, 2);
-        const rawUrlMatchByCode = new Map<string, string>();
-        for (const m of rawMessage.matchAll(/https?:\/\/(?:www\.)?instagram\.com\/[^\s<>"')]+/gi)) {
-          const sc = extractIgShortcode(m[0]);
-          if (sc) rawUrlMatchByCode.set(sc.toLowerCase(), m[0]);
-        }
         for (const rc of missingCodes) {
           const originalRef = rawUrlMatchByCode.get(rc) || codeOriginalCase.get(rc) || rc;
           const found = await findAndCacheIgPost(originalRef);
@@ -492,6 +563,68 @@ export async function POST(req: Request) {
               status: "done",
             });
           }
+        }
+      }
+
+      // 4b) Uncached IG posts fallback → public IG embed (0 Meta API quota, works for ALL roles & during rate limits)
+      if (hasUnmatchedCode() && effectiveMode !== "offline") {
+        const missingForEmbed = Array.from(requestedCodes).filter((rc) => !seenMatched.has(rc)).slice(0, 2);
+        for (const rc of missingForEmbed) {
+          if (!allowIgEmbedLookup(activeProfile.id)) {
+            trace.push({
+              id: "embed-ig-rl",
+              type: "tool",
+              label: "Batas cek embed IG",
+              detail: "Maks 12/menit per profil",
+              status: "error",
+            });
+            break;
+          }
+          const originalRef = rawUrlMatchByCode.get(rc) || codeOriginalCase.get(rc) || rc;
+          const embed = await safeFetchIgEmbed(originalRef);
+          if (!embed.ok) {
+            trace.push({
+              id: `embed-ig-err-${rc}`,
+              type: "tool",
+              label: `Embed IG ${originalRef.slice(0, 18)}`,
+              detail: embed.error || "Tidak tersedia",
+              status: "error",
+            });
+            continue;
+          }
+          seenMatched.add(rc);
+          seenMatched.add(embed.code.toLowerCase());
+          const handleLabel = embed.username ? `@${embed.username}` : "@instagram";
+          const safeTitle =
+            (embed.caption || "").split(/\n+/)[0]?.trim().slice(0, 120) ||
+            `${handleLabel} · ${embed.code}`;
+          matchedPosts.push({
+            code: embed.code,
+            date: "",
+            mediaType: embed.mediaType,
+            title: safeTitle,
+            caption: embed.caption,
+            likes: embed.likes,
+            comments: embed.comments,
+            plays: embed.plays,
+            thumb: embed.displayUrl || "",
+            full: embed.videoUrl || embed.displayUrl || "",
+            permalink: embed.permalink,
+            source: "archive",
+            refSource: "ig-embed",
+            accountLabel: handleLabel,
+          });
+          trace.push({
+            id: `embed-ig-${embed.code}`,
+            type: "tool",
+            label: `Baca embed IG ${embed.code}`,
+            detail: `${embed.mediaType} · ${handleLabel} · ${embed.likes.toLocaleString("id-ID")} suka`,
+            lines: [
+              embed.videoUrl ? "Video MP4 publik siap dianalisis vision" : "Cover gambar publik siap dianalisis vision",
+              `Tayangan: ${embed.plays !== null ? embed.plays.toLocaleString("id-ID") : "-"} · Komentar: ${embed.comments.toLocaleString("id-ID")}`,
+            ],
+            status: "done",
+          });
         }
       }
 
@@ -592,17 +725,44 @@ export async function POST(req: Request) {
       }
     }
 
-    const referencedPostsForSave: ChatReferencedPost[] = matchedPosts.slice(0, 12).map((p) => ({
-      code: p.code,
-      source: p.refSource === "meta-live" ? "surabaya" : p.refSource,
-      title: p.title,
-      thumb: p.thumb || p.full || "",
-      mediaType: p.mediaType === "reel" || p.mediaType === "carousel" ? p.mediaType : "photo",
-      permalink: p.permalink || "",
-      likes: p.likes || 0,
-      comments: p.comments || 0,
-      accountLabel: p.accountLabel,
-    }));
+    const referencedPostsForSave: ChatReferencedPost[] = matchedPosts.slice(0, 12).map((p) => {
+      const rawThumb = p.thumb || "";
+      const safeSavedThumb = (() => {
+        if (!rawThumb) return "";
+        if (rawThumb.startsWith("/api/radar/ig-references/media?")) {
+          return isSafeProxyThumbPath(rawThumb) ? rawThumb : "";
+        }
+        if (rawThumb.startsWith("/") && !rawThumb.startsWith("//")) return rawThumb;
+        if (p.refSource === "ig-embed") {
+          return `/api/radar/ig-references/media?url=${encodeURIComponent(rawThumb)}`;
+        }
+        try {
+          const u = new URL(rawThumb);
+          return u.protocol === "https:" && !u.username && !u.password ? u.toString() : "";
+        } catch {
+          return "";
+        }
+      })();
+      const mappedSource: ChatReferencedPost["source"] =
+        p.refSource === "meta-live"
+          ? "surabaya"
+          : p.refSource === "ig-embed"
+            ? p.accountLabel === "@surabaya"
+              ? "surabaya"
+              : "tren_ig"
+            : p.refSource;
+      return {
+        code: p.code,
+        source: mappedSource,
+        title: p.title,
+        thumb: safeSavedThumb,
+        mediaType: p.mediaType === "reel" || p.mediaType === "carousel" ? p.mediaType : "photo",
+        permalink: p.permalink || "",
+        likes: p.likes || 0,
+        comments: p.comments || 0,
+        accountLabel: p.accountLabel,
+      };
+    });
 
     // Save user message into SQLite AFTER resolving referencedPosts
     let userMsgId: string | undefined;
@@ -729,7 +889,10 @@ export async function POST(req: Request) {
     const availableTools = canSyncMeta
       ? AI_TOOL_DEFINITIONS
       : AI_TOOL_DEFINITIONS.filter(
-          (t) => t.function.name !== "sync_meta_feed" && t.function.name !== "search_ig_trends",
+          (t) =>
+            t.function.name !== "sync_meta_feed" &&
+            t.function.name !== "search_ig_trends" &&
+            t.function.name !== "fetch_ig_post",
         );
 
     // Plain Markdown system prompt (OpenCode V2 style — NO mandatory JSON blob)
@@ -747,7 +910,9 @@ export async function POST(req: Request) {
       toolHint,
       skillDirectives,
       `Tool tersedia (${availableTools.length}): ${availableTools.map((t) => t.function.name).join(", ")}.`,
-      "- Gunakan `fetch_ig_post` / `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks.",
+      canSyncMeta
+        ? "- Gunakan `fetch_ig_post` / `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks."
+        : "- Gunakan `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks (otomatis cek SQLite lokal lalu embed publik IG).",
       "- Gunakan `fetch_url` untuk membaca link Pinterest/web tambahan yang disebut user.",
       "- Gunakan `get_project_detail` / `list_reviews` untuk status & brief proyek, `get_gsm_rules` untuk aturan GSM v1.0, `search_chat_memory` untuk mengingat sesi sebelumnya, dan `load_skill` untuk panduan spesialis (humanizer/brainstorming/uji-netralitas/bedah-draf/brief-carousel/performa-feed).",
       "- Gunakan `web_search` untuk berita/kebijakan terbaru Surabaya.",
@@ -886,7 +1051,7 @@ export async function POST(req: Request) {
         id: "vision-media",
         type: "data",
         label: "Siapkan media vision",
-        detail: `${visionLabels.length} media aktif`,
+        detail: `${visionLabels.length}/${MAX_VISION_MEDIA} media aktif`,
         lines: visionLabels,
         status: "done",
       });
@@ -1110,8 +1275,14 @@ export async function POST(req: Request) {
       signal?: AbortSignal,
     ) => {
       if (signal?.aborted) return { result: { ok: false, error: "Permintaan dibatalkan." } };
+      const resolvedToolName =
+        !canSyncMeta && name === "sync_meta_feed"
+          ? "get_feed_analytics"
+          : !canSyncMeta && name === "fetch_ig_post"
+            ? "get_post_detail"
+            : name;
       const exec = await executeAiTool(
-        name === "sync_meta_feed" && !canSyncMeta ? "get_feed_analytics" : name,
+        resolvedToolName,
         args,
         { allowUiPush: explicitUiIntent, canSyncMeta, profileId: activeProfile.id, sessionId },
       );

@@ -139,6 +139,8 @@ export function isAllowedInstagramMediaUrl(rawUrl: string): boolean {
   try {
     const u = new URL(rawUrl);
     if (u.protocol !== "https:") return false;
+    if (u.username || u.password) return false;
+    if (u.port && u.port !== "443") return false;
     const h = u.hostname.toLowerCase();
     return (
       h.endsWith(".cdninstagram.com") ||

@@ -12,6 +12,23 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const safeSavedMediaUrlSchema = z
+  .string()
+  .max(1000)
+  .refine(
+    (v) => {
+      if (!v) return true;
+      if (v.startsWith("/") && !v.startsWith("//")) return true;
+      try {
+        const u = new URL(v);
+        return u.protocol === "https:" && !u.username && !u.password;
+      } catch {
+        return false;
+      }
+    },
+    { message: "URL media harus https atau path lokal yang aman." },
+  );
+
 const postSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_collection"),
@@ -27,19 +44,34 @@ const postSchema = z.discriminatedUnion("action", [
     sourceAccount: z.string().max(80).optional(),
     mediaType: z.enum(["reel", "carousel", "photo"]).optional(),
     aspectRatio: z.enum(["4:5", "9:16", "1:1"]).optional(),
-    thumbUrl: z.string().max(1000).optional(),
-    mediaUrl: z.string().max(1000).optional(),
+    thumbUrl: safeSavedMediaUrlSchema.optional(),
+    mediaUrl: safeSavedMediaUrlSchema.optional(),
     slides: z
       .array(
         z.object({
-          id: z.string(),
+          id: z.string().max(120),
           mediaType: z.enum(["image", "video"]),
-          url: z.string(),
-          thumbUrl: z.string(),
+          url: safeSavedMediaUrlSchema,
+          thumbUrl: safeSavedMediaUrlSchema,
         }),
       )
       .optional(),
-    permalink: z.string().max(500).optional(),
+    permalink: z
+      .string()
+      .max(500)
+      .refine(
+        (v) => {
+          if (!v) return true;
+          try {
+            const u = new URL(v);
+            return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password;
+          } catch {
+            return false;
+          }
+        },
+        { message: "Permalink harus URL http/https yang valid." },
+      )
+      .optional(),
     likes: z.number().optional(),
     comments: z.number().optional(),
     ideaJson: z.string().max(4000).optional(),

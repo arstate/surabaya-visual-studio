@@ -15,10 +15,14 @@ const FADE_PX = 18;
 
 function summarizeNodes(nodes: ChatTraceNode[], isWorking: boolean): string {
   if (isWorking) {
+    const running = [...nodes].reverse().find((n) => n.status === "running");
+    if (running) {
+      return running.label.endsWith("…") ? running.label : `${running.label}…`;
+    }
     const active = nodes[nodes.length - 1];
-    if (active?.type === "reasoning") return "Berpikir…";
-    if (active?.type === "data") return "Membaca data @surabaya…";
-    return "Memproses…";
+    if (active?.type === "reasoning") return "Sedang berpikir…";
+    if (active?.type === "data") return "Menganalisis data…";
+    return "Sedang berpikir…";
   }
   const dataCount = nodes.filter((n) => n.type === "data").length;
   const hasThought = nodes.some((n) => n.type === "reasoning");
@@ -86,17 +90,19 @@ function TraceRow({
   last,
   index,
   defaultOpen,
+  isWorking,
 }: {
   node: ChatTraceNode;
   first: boolean;
   last: boolean;
   index: number;
   defaultOpen: boolean;
+  isWorking: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const viewportRef = useRef<HTMLDivElement>(null);
   const isThought = node.type === "reasoning";
-  const isRunning = node.status === "running";
+  const isRunning = isWorking && node.status === "running";
   const failed = node.status === "error";
   const lines = node.lines ?? [];
   const expandable = lines.length > 0;
@@ -249,6 +255,7 @@ export function AiThinkingTrace({
 
   useEffect(() => {
     if (!isWorking) return;
+    setLiveMs(0);
     const started = Date.now();
     const timer = setInterval(() => setLiveMs(Date.now() - started), 100);
     return () => clearInterval(timer);
@@ -314,6 +321,7 @@ export function AiThinkingTrace({
                 last={idx === nodes.length - 1}
                 index={idx}
                 defaultOpen={isWorking && node.type === "reasoning"}
+                isWorking={isWorking}
               />
             ))}
           </div>
