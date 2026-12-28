@@ -277,10 +277,10 @@ export function ChatConversationStream({
                 <div
                   className={
                     m.role === "user"
-                      ? "rounded-[16px_16px_4px_16px] bg-[#BE2930] px-4 py-2.5 text-[13.5px] leading-relaxed text-white"
+                      ? "rounded-[16px_16px_4px_16px] bg-[#BE2930] px-4 py-2.5 text-[13.5px] leading-relaxed text-white [overflow-wrap:anywhere]"
                       : m.model === "error"
-                        ? "rounded-[4px_16px_16px_16px] border border-[#BE2930]/35 bg-[#FCECEC]/75 px-4 py-3 text-[13.5px] leading-relaxed text-[#7A1B20]"
-                        : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414]"
+                        ? "rounded-[4px_16px_16px_16px] border border-[#BE2930]/35 bg-[#FCECEC]/75 px-4 py-3 text-[13.5px] leading-relaxed text-[#7A1B20] [overflow-wrap:anywhere]"
+                        : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414] [overflow-wrap:anywhere]"
                   }
                 >
                   {m.role === "user" && m.referencedPosts && m.referencedPosts.length > 0 ? (
