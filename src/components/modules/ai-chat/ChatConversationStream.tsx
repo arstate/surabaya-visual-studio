@@ -210,11 +210,12 @@ export function ChatConversationStream({
   };
 
   return (
-    <div
-      ref={scrollRef}
-      onScroll={onScroll}
-      className="ai-dark-scroll relative flex-1 overflow-y-auto px-4 py-6 sm:px-10"
-    >
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="ai-dark-scroll relative flex-1 overflow-y-auto px-4 pb-16 pt-6 sm:px-10 sm:pb-12"
+      >
       <div className="mx-auto flex w-full max-w-[740px] flex-col gap-6">
         {compactSummary ? (
           <div className="ai-msg-in rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#5C5752]">
@@ -509,13 +510,14 @@ export function ChatConversationStream({
 
         <div ref={endRef} />
       </div>
+      </div>
 
       {showJumpBottom ? (
         <button
           type="button"
           onClick={onJumpBottom}
           aria-label="Lompat ke pesan terbaru"
-          className="ai-btn-press sticky bottom-3 left-1/2 z-20 mx-auto flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#141414] shadow-md hover:border-[#BE2930]/40 hover:text-[#BE2930]"
+          className="ai-btn-press absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-[#141414] shadow-md backdrop-blur-xs hover:border-[#BE2930]/40 hover:text-[#BE2930]"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           <span>Ke bawah</span>
