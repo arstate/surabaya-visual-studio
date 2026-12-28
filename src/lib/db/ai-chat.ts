@@ -366,19 +366,15 @@ export function updateAiSessionContext(
     | { compact_summary: string; compacted_until_idx: number; model: string }
     | undefined;
   if (!prev) return false;
-  const prevCutoff = Number(prev.compacted_until_idx || 0);
+    const prevCutoff = Number(prev.compacted_until_idx || 0);
   const nextCutoff = patch.compactedUntilIdx !== undefined ? patch.compactedUntilIdx : prevCutoff;
-  const isAdvancingCompact =
-    patch.compactedUntilIdx !== undefined && patch.compactedUntilIdx > prevCutoff;
   const nowIso = new Date().toISOString();
   const nextModel = patch.model ?? prev.model;
   const res =
     patch.compactSummary !== undefined
       ? db
           .prepare(
-            isAdvancingCompact
-              ? "UPDATE ai_sessions SET compact_summary = ?, compacted_until_idx = ?, token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx < ?"
-              : "UPDATE ai_sessions SET compact_summary = ?, compacted_until_idx = ?, token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx = ?",
+            "UPDATE ai_sessions SET compact_summary = ?, compacted_until_idx = ?, token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx = ?",
           )
           .run(
             patch.compactSummary,
@@ -388,7 +384,7 @@ export function updateAiSessionContext(
             nowIso,
             sessionId,
             profileId,
-            nextCutoff,
+            prevCutoff,
           )
       : db
           .prepare(

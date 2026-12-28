@@ -330,7 +330,7 @@ export async function listAiModelCapabilities(): Promise<
       cache: "no-store",
     });
     if (!res.ok) {
-      void res.body?.cancel();
+      void res.body?.cancel().catch(() => undefined);
       return fallback;
     }
     const data = (await res.json()) as {
@@ -407,7 +407,7 @@ export async function askLocalAiText(
           cache: "no-store",
         });
         if (!res.ok) {
-          void res.body?.cancel();
+          void res.body?.cancel().catch(() => undefined);
           if (res.status === 401 || res.status === 403) break;
           continue;
         }
@@ -915,7 +915,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
               cache: "no-store",
             });
             if (!res.ok) {
-              void res.body?.cancel();
+              void res.body?.cancel().catch(() => undefined);
               if (res.status === 401 || res.status === 403) {
                 console.error(`[ai:stream] ${provider.kind} auth error HTTP ${res.status}`);
                 // Break inner model loop to try next provider
@@ -1224,7 +1224,7 @@ export async function askLocalAiJson<T>(
           cache: "no-store",
         });
         if (!res.ok) {
-          void res.body?.cancel();
+          void res.body?.cancel().catch(() => undefined);
           if (res.status === 401 || res.status === 403) {
             console.error(`[ai:json] ${provider.kind} auth error HTTP ${res.status}`);
             break;

@@ -379,10 +379,15 @@ async function doFetchSurabayaAllFeeds(options?: {
 
       const nextAfter = bd.media?.paging?.cursors?.after;
       if (nextAfter && batchItems.length > 0 && collected.length < limit) {
+        if (!VALID_GRAPH_CURSOR.test(nextAfter)) {
+          warning = `Cursor paging Meta tidak valid pada halaman ${page + 1}; berhenti otomatis.`;
+          hasMore = false;
+          break;
+        }
         afterCursor = nextAfter;
         hasMore = true;
       } else {
-        hasMore = Boolean(nextAfter && batchItems.length > 0);
+        hasMore = Boolean(nextAfter && VALID_GRAPH_CURSOR.test(nextAfter) && batchItems.length > 0);
         break;
       }
     } catch {
@@ -597,6 +602,10 @@ async function doFetchSurabayaMonth(options: {
       }
       if (!nextAfter) {
         warning = `Paging Meta tidak lengkap pada halaman ${page + 1} bulan ${month}.`;
+        break;
+      }
+      if (!VALID_GRAPH_CURSOR.test(nextAfter)) {
+        warning = `Cursor paging Meta tidak valid pada halaman ${page + 1} bulan ${month}.`;
         break;
       }
       afterCursor = nextAfter;

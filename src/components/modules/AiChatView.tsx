@@ -106,6 +106,7 @@ export function AiChatView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const loadSeqRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
   const endRef = useRef<HTMLDivElement>(null);
@@ -179,6 +180,7 @@ export function AiChatView({
   }, []);
 
   const loadSessionDetail = useCallback(async (id: string) => {
+    const seq = ++loadSeqRef.current;
     // Abort any in-flight stream from a previous session so callbacks cannot bleed across sessions
     if (abortRef.current) {
       abortRef.current.abort();
@@ -190,9 +192,9 @@ export function AiChatView({
       const res = await fetch(`/api/ai/sessions/${encodeURIComponent(id)}`, {
         cache: "no-store",
       });
-      if (!res.ok) return;
+      if (!res.ok || seq !== loadSeqRef.current) return;
       const data = (await res.json()) as { ok: boolean; session?: ChatSessionDetail };
-      if (!data.ok || !data.session) return;
+      if (!data.ok || !data.session || seq !== loadSeqRef.current) return;
       setPendingAttachments((prev) => {
         for (const item of prev) {
           if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -863,8 +865,10 @@ export function AiChatView({
         },
       ]);
     } finally {
-      if (abortRef.current === ctrl) abortRef.current = null;
-      setLoading(false);
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 

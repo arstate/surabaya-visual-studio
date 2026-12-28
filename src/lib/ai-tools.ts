@@ -440,7 +440,12 @@ export async function executeAiTool(
       case "get_radar_issues": {
         const forceRefresh = Boolean(args.forceRefresh);
         const res = await fetchRadarIssues({ forceRefresh });
-        const items = res.issues.slice(0, 8);
+        const items = res.issues.slice(0, 8).map((it) => ({
+          ...it,
+          title: sanitizeUntrustedText(it.title),
+          source: sanitizeUntrustedText(it.source),
+          summary: sanitizeUntrustedText(it.summary),
+        }));
         return {
           result: { ok: true, source: res.source, fetchedAt: res.fetchedAt, count: items.length, issues: items },
           traceNode: {
@@ -730,7 +735,14 @@ export async function executeAiTool(
             bestFormat: analytics.bestFormat,
             byFormat: analytics.byFormat,
             byDayOfWeek: analytics.byDayOfWeek,
-            topPosts: analytics.topPosts.slice(0, topLimit).map(formatPostBrief),
+            topPosts: analytics.topPosts.slice(0, topLimit).map((p) => {
+              const b = formatPostBrief(p);
+              return {
+                ...b,
+                title: sanitizeUntrustedText(b.title),
+                caption: sanitizeUntrustedText(b.caption),
+              };
+            }),
           },
           traceNode: {
             id: `tool-analytics-${Date.now()}`,

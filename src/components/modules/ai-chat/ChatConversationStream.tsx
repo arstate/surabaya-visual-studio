@@ -70,6 +70,10 @@ function ReferencedPostsStrip({
                 ? "Tren IG"
                 : "@surabaya");
 
+          const safeHref =
+            post.permalink && /^https?:\/\//i.test(post.permalink.trim())
+              ? post.permalink.trim()
+              : "";
           const cardContent = (
             <div
               className={`group flex w-[178px] shrink-0 items-center gap-2.5 overflow-hidden rounded-xl border p-1.5 text-left transition-colors ${
@@ -125,16 +129,12 @@ function ReferencedPostsStrip({
                     <MessageCircle className="h-2.5 w-2.5" />
                     {post.comments.toLocaleString("id-ID")}
                   </span>
-                  {post.permalink ? <ExternalLink className="ml-auto h-2.5 w-2.5 opacity-70" /> : null}
+                  {safeHref ? <ExternalLink className="ml-auto h-2.5 w-2.5 opacity-70" /> : null}
                 </div>
               </div>
             </div>
           );
 
-          const safeHref =
-            post.permalink && /^https?:\/\//i.test(post.permalink.trim())
-              ? post.permalink.trim()
-              : "";
           return safeHref ? (
             <a
               key={`${variant}-${post.code}`}
