@@ -179,6 +179,13 @@ export function AiChatView({
   }, []);
 
   const loadSessionDetail = useCallback(async (id: string) => {
+    // Abort any in-flight stream from a previous session so callbacks cannot bleed across sessions
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setLoading(false);
+    setStreamingMsgId(null);
     try {
       const res = await fetch(`/api/ai/sessions/${encodeURIComponent(id)}`, {
         cache: "no-store",
@@ -635,6 +642,7 @@ export function AiChatView({
       };
 
       let finalData: ChatJsonResp | null = null;
+      let streamErrorData: ChatJsonResp | null = null;
       const streamBotId = `a_${Date.now()}`;
 
       if (contentType.includes("text/event-stream") && res.body) {
@@ -649,10 +657,18 @@ export function AiChatView({
           },
         ]);
 
-        finalData = (await consumeSseChatStream(res.body, {
-          onTrace: (tr) => {
+        const streamResult = await consumeSseChatStream(res.body, {
+          onTrace: (tr, refs) => {
             setMessages((prev) =>
-              prev.map((m) => (m.id === streamBotId ? { ...m, trace: tr } : m)),
+              prev.map((m) =>
+                m.id === streamBotId
+                  ? {
+                      ...m,
+                      trace: tr,
+                      referencedPosts: refs && refs.length > 0 ? refs : m.referencedPosts,
+                    }
+                  : m,
+              ),
             );
           },
           onDelta: (deltaText) => {
@@ -662,10 +678,116 @@ export function AiChatView({
               ),
             );
           },
-        })) as ChatJsonResp | null;
+          onToolProgress: (ev) => {
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== streamBotId) return m;
+                const curTrace = [...(m.trace ?? [])];
+                if (ev.phase === "start" && ev.toolName) {
+                  const id = `live-${ev.callId || ev.toolName}`;
+                  if (!curTrace.some((t) => t.id === id)) {
+                    curTrace.push({
+                      id,
+                      type: "tool",
+                      label: `Menjalankan ${ev.toolName}`,
+                      status: "running",
+                    });
+                  }
+                } else if (ev.phase === "done" && (ev.callId || ev.toolName)) {
+                  const id = `live-${ev.callId || ev.toolName}`;
+                  const filtered = curTrace.filter((t) => t.id !== id);
+                  curTrace.length = 0;
+                  curTrace.push(...filtered);
+                } else if (ev.phase === "model_switch" && ev.model) {
+                  curTrace.push({
+                    id: `switch-${Date.now()}`,
+                    type: "reasoning",
+                    label: `Alih model ke ${ev.model}`,
+                    status: "done",
+                  });
+                }
+                return { ...m, trace: curTrace };
+              }),
+            );
+          },
+        });
+        finalData = streamResult.finalData as ChatJsonResp | null;
+        streamErrorData = streamResult.errorData as ChatJsonResp | null;
         setStreamingMsgId(null);
       } else {
-        finalData = (await res.json()) as ChatJsonResp;
+        const json = (await res.json()) as ChatJsonResp;
+        if (!res.ok || json.ok === false) streamErrorData = json;
+        else finalData = json;
+      }
+
+      if (streamErrorData && !finalData) {
+        if (streamErrorData.sessionId) {
+          setActiveSessionId(streamErrorData.sessionId);
+          try {
+            window.localStorage.setItem("svs_active_ai_session", streamErrorData.sessionId);
+          } catch {
+            // ignore
+          }
+        }
+        const errText =
+          streamErrorData.error ||
+          "Model AI sedang tidak terjangkau. Silakan klik Coba Lagi.";
+        setMessages((prev) => {
+          const syncedUser = prev.map((m) =>
+            m.id === userMsg.id && streamErrorData?.userMessageId
+              ? { ...m, id: streamErrorData.userMessageId }
+              : m,
+          );
+          const hasStreamBot = syncedUser.some((m) => m.id === streamBotId);
+          const errBot: ChatMessage = {
+            id: `err_${Date.now()}`,
+            role: "assistant",
+            content: errText,
+            model: "error",
+            trace: streamErrorData?.trace?.length
+              ? streamErrorData.trace
+              : [
+                  {
+                    id: "ai-err",
+                    type: "reasoning",
+                    label: "Gagal menerima jawaban AI",
+                    detail: errText.slice(0, 80),
+                    status: "error",
+                  },
+                ],
+            createdAt: new Date().toISOString(),
+          };
+          return hasStreamBot
+            ? syncedUser.map((m) => (m.id === streamBotId ? errBot : m))
+            : [...syncedUser, errBot];
+        });
+        void refreshSessions(false);
+        return;
+      }
+
+      if (!finalData && contentType.includes("text/event-stream")) {
+        setMessages((prev) => {
+          const hasStreamBot = prev.some((m) => m.id === streamBotId);
+          const errBot: ChatMessage = {
+            id: `err_${Date.now()}`,
+            role: "assistant",
+            content: "Aliran jawaban AI terputus sebelum selesai. Silakan klik Coba Lagi.",
+            model: "error",
+            trace: [
+              {
+                id: "stream-eof",
+                type: "reasoning",
+                label: "Aliran terputus",
+                status: "error",
+              },
+            ],
+            createdAt: new Date().toISOString(),
+          };
+          return hasStreamBot
+            ? prev.map((m) => (m.id === streamBotId ? errBot : m))
+            : [...prev, errBot];
+        });
+        return;
       }
 
       if (finalData) {

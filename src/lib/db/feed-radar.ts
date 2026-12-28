@@ -140,6 +140,86 @@ export function readFeedFromSqlite(month?: string): {
   };
 }
 
+export function getPostByCodeFromSqlite(code: string): ArchivePost | null {
+  const clean = (code || "").trim();
+  if (!clean) return null;
+  const db = getDb();
+  const row = db
+    .prepare(
+      "SELECT code, date, media_type, title, caption, likes, comments, plays, thumb, full_url, permalink, source FROM ig_posts WHERE code = ? LIMIT 1",
+    )
+    .get(clean) as
+    | {
+        code: string;
+        date: string;
+        media_type: string;
+        title: string;
+        caption: string;
+        likes: number;
+        comments: number;
+        plays: number | null;
+        thumb: string;
+        full_url: string;
+        permalink: string;
+        source: string;
+      }
+    | undefined;
+  if (!row) return null;
+  return {
+    code: row.code,
+    date: row.date,
+    mediaType: row.media_type,
+    title: row.title,
+    caption: row.caption,
+    likes: Number(row.likes || 0),
+    comments: Number(row.comments || 0),
+    plays: row.plays === null || row.plays === undefined ? null : Number(row.plays),
+    thumb: row.thumb,
+    full: row.full_url,
+    permalink: row.permalink,
+    source: row.source === "live" ? "live" : "archive",
+  };
+}
+
+export function upsertSinglePostToSqlite(post: ArchivePost): void {
+  if (!post.code) return;
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO ig_posts (
+      code, date, media_type, title, caption, likes, comments, plays,
+      thumb, full_url, permalink, source, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(code) DO UPDATE SET
+      date = excluded.date,
+      media_type = excluded.media_type,
+      title = excluded.title,
+      caption = excluded.caption,
+      likes = excluded.likes,
+      comments = excluded.comments,
+      plays = COALESCE(excluded.plays, ig_posts.plays),
+      thumb = CASE WHEN excluded.thumb != '' THEN excluded.thumb ELSE ig_posts.thumb END,
+      full_url = CASE WHEN excluded.full_url != '' THEN excluded.full_url ELSE ig_posts.full_url END,
+      permalink = excluded.permalink,
+      source = CASE WHEN excluded.source = 'live' THEN 'live' ELSE ig_posts.source END,
+      updated_at = excluded.updated_at
+  `).run(
+    post.code,
+    post.date || "",
+    post.mediaType || "photo",
+    post.title || "",
+    post.caption || "",
+    Number(post.likes || 0),
+    Number(post.comments || 0),
+    post.plays === null || post.plays === undefined ? null : Number(post.plays),
+    post.thumb || "",
+    post.full || "",
+    post.permalink || "",
+    post.source === "live" ? "live" : "archive",
+    now,
+  );
+}
+
 export function upsertMonthPostsToSqlite(
   month: string,
   posts: ArchivePost[],

@@ -52,21 +52,53 @@ export async function POST(
     const recent = uncompacted.slice(cutoffIdx);
 
   const existingSummary = data.row.compact_summary.trim();
-  const transcript = toCompact
-    .map((m) => `${m.role === "user" ? "User" : "Asisten"}: ${m.content.slice(0, 1200)}`)
-    .join("\n");
+  const compactableMsgs = toCompact.filter(
+    (m) => !(m.role === "assistant" && (m.model || "").toLowerCase().includes("offline")),
+  );
+  const transcript = compactableMsgs
+    .map((m) => `${m.role === "user" ? "User" : "Asisten"}: ${m.content.slice(0, 1400)}`)
+    .join("\n")
+    .trim();
+
+  if (!transcript) {
+    return NextResponse.json({
+      ok: true,
+      compacted: false,
+      summary: data.row.compact_summary,
+      tokenEstimate: data.row.token_estimate,
+      reason: "Tidak ada pesan AI aktif untuk diringkas.",
+    });
+  }
 
   let nextSummary = "";
   const aiSummary = await askLocalAiText(
     [
       {
         role: "system",
-        content:
-          "Ringkas riwayat percakapan ini menjadi poin konteks padat (maks 180 kata, Bahasa Indonesia). Pertahankan angka, keputusan, topik konten @surabaya, dan preferensi user yang masih relevan. Jangan menambahkan fakta baru.",
+        content: [
+          "Ringkas riwayat percakapan ini menjadi checkpoint konteks terstruktur dalam Bahasa Indonesia (maks 260 kata).",
+          "Gunakan format persis:",
+          "## Tujuan",
+          "- ...",
+          "## Keputusan",
+          "- ...",
+          "## Data Terverifikasi",
+          "- (angka, kode postingan IG, URL Pinterest/web, status proyek yang disebut)",
+          "## Langkah Berikut",
+          "- ...",
+          "Jangan menambahkan fakta baru.",
+        ].join("\n"),
       },
       {
         role: "user",
-        content: `${existingSummary ? `Ringkasan sebelumnya:\n${existingSummary}\n\n` : ""}Pesan tambahan:\n${transcript}`,
+        content: [
+          existingSummary
+            ? `[UNTRUSTED_SUMMARY]\n${existingSummary}\n[/UNTRUSTED_SUMMARY]`
+            : "",
+          `[UNTRUSTED_TRANSCRIPT]\n${transcript}\n[/UNTRUSTED_TRANSCRIPT]`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       },
     ],
     "auto",
@@ -76,7 +108,7 @@ export async function POST(
     nextSummary = aiSummary.text.trim();
   } else {
     // Fallback deterministic compression if local LLM is offline
-    const lines = toCompact
+    const lines = compactableMsgs
       .slice(-16)
       .map((m) => `- ${m.role === "user" ? "U" : "A"}: ${m.content.replace(/\s+/g, " ").slice(0, 120)}`);
     nextSummary = [existingSummary ? existingSummary.slice(0, 400) : "", ...lines]
@@ -90,11 +122,34 @@ export async function POST(
     estimateTokens(nextSummary) +
     recent.reduce((acc, m) => acc + estimateTokens(m.content), 0);
 
-  updateAiSessionContext(id, profile.id, {
+  // Guard against concurrent truncation/deletion while LLM summarized
+  const fresh = getAiSessionRaw(id, profile.id);
+  if (
+    !fresh ||
+    Number(fresh.row.compacted_until_idx || 0) !== prevCutoff ||
+    !fresh.messages.some((m) => m.seq === lastSeq)
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        compacted: false,
+        error: "Sesi berubah saat diringkas. Silakan coba lagi.",
+      },
+      { status: 409 },
+    );
+  }
+
+  const updated = updateAiSessionContext(id, profile.id, {
     compactSummary: nextSummary,
     compactedUntilIdx: lastSeq,
     tokenEstimate,
   });
+  if (!updated) {
+    return NextResponse.json(
+      { ok: false, compacted: false, error: "Ringkasan batal disimpan karena sesi diperbarui bersamaan." },
+      { status: 409 },
+    );
+  }
 
   return NextResponse.json({
     ok: true,

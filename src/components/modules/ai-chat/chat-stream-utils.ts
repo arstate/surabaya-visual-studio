@@ -115,46 +115,84 @@ export function buildLiveTraceNodes(params: {
   ];
 }
 
-export async function consumeSseChatStream(
+export function consumeSseChatStream(
   body: ReadableStream<Uint8Array>,
   handlers: {
-    onTrace: (trace: NonNullable<ChatMessage["trace"]>) => void;
+    onTrace: (trace: NonNullable<ChatMessage["trace"]>, referencedPosts?: ChatMessage["referencedPosts"]) => void;
     onDelta: (text: string) => void;
+    onToolProgress?: (ev: {
+      phase: "start" | "done" | "model_switch";
+      toolName?: string;
+      callId?: string;
+      ok?: boolean;
+      durationMs?: number;
+      model?: string;
+    }) => void;
+    onError?: (err: Record<string, unknown>) => void;
   },
-): Promise<Record<string, unknown> | null> {
+): Promise<{ finalData: Record<string, unknown> | null; errorData: Record<string, unknown> | null }> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let finalData: Record<string, unknown> | null = null;
+  let errorData: Record<string, unknown> | null = null;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const frames = buffer.split("\n\n");
-    buffer = frames.pop() ?? "";
-    for (const frame of frames) {
-      const lines = frame.split("\n");
-      let eventName = "message";
-      let dataStr = "";
-      for (const line of lines) {
-        if (line.startsWith("event:")) eventName = line.slice(6).trim();
-        else if (line.startsWith("data:")) dataStr += line.slice(5).trim();
-      }
-      if (!dataStr) continue;
-      try {
-        const payload = JSON.parse(dataStr) as Record<string, unknown>;
-        if (eventName === "trace" && Array.isArray(payload.trace)) {
-          handlers.onTrace(payload.trace as NonNullable<ChatMessage["trace"]>);
-        } else if (eventName === "delta") {
-          handlers.onDelta(String(payload.text || ""));
-        } else if (eventName === "done") {
-          finalData = payload;
-        }
-      } catch {
-        // ignore malformed chunk
-      }
+  const processFrame = (frame: string) => {
+    const lines = frame.split(/\r?\n/);
+    let eventName = "message";
+    const dataParts: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataParts.push(line.slice(5).trim());
     }
-  }
-  return finalData;
+    const dataStr = dataParts.join("\n");
+    if (!dataStr) return;
+    try {
+      const payload = JSON.parse(dataStr) as Record<string, unknown>;
+      if (eventName === "trace" && Array.isArray(payload.trace)) {
+        handlers.onTrace(
+          payload.trace as NonNullable<ChatMessage["trace"]>,
+          Array.isArray(payload.referencedPosts)
+            ? (payload.referencedPosts as ChatMessage["referencedPosts"])
+            : undefined,
+        );
+      } else if (eventName === "delta") {
+        const t = typeof payload.text === "string" ? payload.text : "";
+        if (t) handlers.onDelta(t);
+      } else if (eventName === "tool_progress") {
+        handlers.onToolProgress?.({
+          phase:
+            payload.phase === "start" || payload.phase === "done" || payload.phase === "model_switch"
+              ? payload.phase
+              : "start",
+          toolName: typeof payload.toolName === "string" ? payload.toolName : undefined,
+          callId: typeof payload.callId === "string" ? payload.callId : undefined,
+          ok: typeof payload.ok === "boolean" ? payload.ok : undefined,
+          durationMs: typeof payload.durationMs === "number" ? payload.durationMs : undefined,
+          model: typeof payload.model === "string" ? payload.model : undefined,
+        });
+      } else if (eventName === "error") {
+        errorData = payload;
+        handlers.onError?.(payload);
+      } else if (eventName === "done") {
+        finalData = payload;
+      }
+    } catch {
+      // ignore malformed chunk
+    }
+  };
+
+  return (async () => {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? "";
+      for (const frame of frames) processFrame(frame);
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) processFrame(buffer);
+    return { finalData, errorData };
+  })();
 }

@@ -131,10 +131,14 @@ function ReferencedPostsStrip({
             </div>
           );
 
-          return post.permalink ? (
+          const safeHref =
+            post.permalink && /^https?:\/\//i.test(post.permalink.trim())
+              ? post.permalink.trim()
+              : "";
+          return safeHref ? (
             <a
               key={`${variant}-${post.code}`}
-              href={post.permalink}
+              href={safeHref}
               target="_blank"
               rel="noopener noreferrer"
               className="ai-btn-press block"
@@ -233,7 +237,7 @@ export function ChatConversationStream({
             msgIdx > 0 && messages[msgIdx - 1].role === "user"
               ? messages[msgIdx - 1]
               : undefined;
-          const followUps = isLastAssistant
+          const followUps = isLastAssistant && m.model !== "error"
             ? followUpPool.length > 0
               ? followUpPool
               : getFollowUpSuggestions(
@@ -273,7 +277,9 @@ export function ChatConversationStream({
                   className={
                     m.role === "user"
                       ? "rounded-[16px_16px_4px_16px] bg-[#BE2930] px-4 py-2.5 text-[13.5px] leading-relaxed text-white"
-                      : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414]"
+                      : m.model === "error"
+                        ? "rounded-[4px_16px_16px_16px] border border-[#BE2930]/35 bg-[#FCECEC]/75 px-4 py-3 text-[13.5px] leading-relaxed text-[#7A1B20]"
+                        : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414]"
                   }
                 >
                   {m.role === "user" && m.referencedPosts && m.referencedPosts.length > 0 ? (
@@ -398,9 +404,14 @@ export function ChatConversationStream({
                     }`}
                   >
                     {timeStr ? <span className="tabular-nums">{timeStr}</span> : null}
-                    {m.role === "assistant" && m.model ? (
+                    {m.role === "assistant" && m.model && m.model !== "error" ? (
                       <span className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 text-[9.5px] font-medium text-[#5C5752]">
                         {m.model}
+                      </span>
+                    ) : null}
+                    {m.role === "assistant" && m.model === "error" ? (
+                      <span className="rounded border border-[#BE2930]/35 bg-[#FCECEC] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#8E1E24]">
+                        Gagal
                       </span>
                     ) : null}
                     <button
@@ -433,10 +444,14 @@ export function ChatConversationStream({
                       <button
                         type="button"
                         onClick={onRegenerateLast}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[#5C5752] hover:bg-[#F2EFEA] hover:text-[#141414]"
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 ${
+                          m.model === "error"
+                            ? "border border-[#BE2930]/35 bg-[#FCECEC] font-semibold text-[#8E1E24] hover:bg-[#F9DADA]"
+                            : "text-[#5C5752] hover:bg-[#F2EFEA] hover:text-[#141414]"
+                        }`}
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>Ulangi</span>
+                        <span>{m.model === "error" ? "Coba Lagi" : "Ulangi"}</span>
                       </button>
                     ) : null}
                   </div>

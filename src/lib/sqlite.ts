@@ -18,11 +18,13 @@ export {
 
 export {
   getMonthSyncStatuses,
+  getPostByCodeFromSqlite,
   readFeedFromSqlite,
   readRadarFromSqlite,
   saveFeedToSqlite,
   saveRadarToSqlite,
   upsertMonthPostsToSqlite,
+  upsertSinglePostToSqlite,
   type SqliteFeedMeta,
 } from "./db/feed-radar";
 
@@ -51,6 +53,7 @@ export {
   listAiSessions,
   registerAiAttachmentOwner,
   renameAiSession,
+  searchAiMessagesByProfile,
   truncateAiMessagesFrom,
   updateAiSessionContext,
 } from "./db/ai-chat";

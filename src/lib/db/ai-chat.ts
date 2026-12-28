@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { getDb } from "./connection";
 import type {
   ChatAttachment,
@@ -8,8 +9,8 @@ import type {
   ChatSessionSummary,
 } from "@/types/studio";
 
-export const AI_CONTEXT_WINDOW_TOKENS = 256_000;
-export const AI_COMPACT_TRIGGER_TOKENS = 180_000;
+export const AI_CONTEXT_WINDOW_TOKENS = 1_000_000;
+export const AI_COMPACT_TRIGGER_TOKENS = 750_000;
 
 export function estimateTokens(text: string): number {
   if (!text) return 0;
@@ -103,10 +104,7 @@ export function registerAiAttachmentOwner(meta: {
   db.prepare(`
     INSERT INTO ai_attachments (filename, profile_id, mime, original_name, created_at)
     VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(filename) DO UPDATE SET
-      profile_id = excluded.profile_id,
-      mime = excluded.mime,
-      original_name = excluded.original_name
+    ON CONFLICT(filename) DO NOTHING
   `).run(meta.filename, meta.profileId, meta.mime, meta.originalName, new Date().toISOString());
 }
 
@@ -186,7 +184,7 @@ export function createAiSession(
 ): ChatSessionSummary {
   const db = getDb();
   const now = new Date().toISOString();
-  const id = `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const id = `ses_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
   db.prepare(`
     INSERT INTO ai_sessions (id, profile_id, title, model, compact_summary, compacted_until_idx, token_estimate, created_at, updated_at)
     VALUES (?, ?, ?, ?, '', 0, 0, ?, ?)
@@ -254,7 +252,7 @@ export function appendAiMessage(
       .prepare("SELECT COALESCE(MAX(seq), 0) AS max_seq FROM ai_messages WHERE session_id = ?")
       .get(sessionId) as { max_seq: number };
     const seq = Number(maxRow?.max_seq ?? 0) + 1;
-    const id = msg.id || `m_${Date.now().toString(36)}_${seq}`;
+    const id = msg.id || `m_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}_${seq}`;
 
     db.prepare(`
       INSERT INTO ai_messages (id, session_id, seq, role, content, tool, attachments_json, referenced_posts_json, actions_json, trace_json, model, created_at)
@@ -318,18 +316,37 @@ export function truncateAiMessagesFrom(
   messageId: string,
 ): { removedCount: number } {
   const db = getDb();
-  const owner = db
-    .prepare("SELECT id FROM ai_sessions WHERE id = ? AND profile_id = ?")
-    .get(sessionId, profileId) as { id: string } | undefined;
-  if (!owner) return { removedCount: 0 };
-  const target = db
-    .prepare("SELECT seq FROM ai_messages WHERE id = ? AND session_id = ?")
-    .get(messageId, sessionId) as { seq: number } | undefined;
-  if (!target) return { removedCount: 0 };
-  const res = db
-    .prepare("DELETE FROM ai_messages WHERE session_id = ? AND seq >= ?")
-    .run(sessionId, target.seq);
-  return { removedCount: Number(res.changes || 0) };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const owner = db
+      .prepare("SELECT id, compacted_until_idx FROM ai_sessions WHERE id = ? AND profile_id = ?")
+      .get(sessionId, profileId) as { id: string; compacted_until_idx: number } | undefined;
+    if (!owner) {
+      db.exec("ROLLBACK");
+      return { removedCount: 0 };
+    }
+    const target = db
+      .prepare("SELECT seq FROM ai_messages WHERE id = ? AND session_id = ?")
+      .get(messageId, sessionId) as { seq: number } | undefined;
+    if (!target) {
+      db.exec("ROLLBACK");
+      return { removedCount: 0 };
+    }
+    const res = db
+      .prepare("DELETE FROM ai_messages WHERE session_id = ? AND seq >= ?")
+      .run(sessionId, target.seq);
+    // Reset compaction state if truncated message falls within or before compacted range
+    if (target.seq <= Number(owner.compacted_until_idx || 0)) {
+      db.prepare(
+        "UPDATE ai_sessions SET compact_summary = '', compacted_until_idx = 0, updated_at = ? WHERE id = ? AND profile_id = ?",
+      ).run(new Date().toISOString(), sessionId, profileId);
+    }
+    db.exec("COMMIT");
+    return { removedCount: Number(res.changes || 0) };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 export function updateAiSessionContext(
@@ -341,26 +358,109 @@ export function updateAiSessionContext(
     tokenEstimate: number;
     model?: string;
   },
-): void {
+): boolean {
   const db = getDb();
   const prev = db
     .prepare("SELECT compact_summary, compacted_until_idx, model FROM ai_sessions WHERE id = ? AND profile_id = ?")
     .get(sessionId, profileId) as
     | { compact_summary: string; compacted_until_idx: number; model: string }
     | undefined;
-  if (!prev) return;
-  const nextCutoff =
-    patch.compactedUntilIdx !== undefined ? patch.compactedUntilIdx : prev.compacted_until_idx;
-  db.prepare(
-    "UPDATE ai_sessions SET compact_summary = ?, compacted_until_idx = ?, token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx <= ?",
-  ).run(
-    patch.compactSummary !== undefined ? patch.compactSummary : prev.compact_summary,
-    nextCutoff,
-    patch.tokenEstimate,
-    patch.model ?? prev.model,
-    new Date().toISOString(),
-    sessionId,
-    profileId,
-    nextCutoff,
-  );
+  if (!prev) return false;
+  const prevCutoff = Number(prev.compacted_until_idx || 0);
+  const nextCutoff = patch.compactedUntilIdx !== undefined ? patch.compactedUntilIdx : prevCutoff;
+  const isAdvancingCompact =
+    patch.compactedUntilIdx !== undefined && patch.compactedUntilIdx > prevCutoff;
+  const nowIso = new Date().toISOString();
+  const nextModel = patch.model ?? prev.model;
+  const res =
+    patch.compactSummary !== undefined
+      ? db
+          .prepare(
+            isAdvancingCompact
+              ? "UPDATE ai_sessions SET compact_summary = ?, compacted_until_idx = ?, token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx < ?"
+              : "UPDATE ai_sessions SET compact_summary = ?, compacted_until_idx = ?, token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx = ?",
+          )
+          .run(
+            patch.compactSummary,
+            nextCutoff,
+            patch.tokenEstimate,
+            nextModel,
+            nowIso,
+            sessionId,
+            profileId,
+            nextCutoff,
+          )
+      : db
+          .prepare(
+            "UPDATE ai_sessions SET token_estimate = ?, model = ?, updated_at = ? WHERE id = ? AND profile_id = ? AND compacted_until_idx <= ?",
+          )
+          .run(patch.tokenEstimate, nextModel, nowIso, sessionId, profileId, nextCutoff);
+  return Number(res.changes || 0) > 0;
+}
+
+export function searchAiMessagesByProfile(
+  profileId: string,
+  query: string,
+  options: { excludeSessionId?: string; limit?: number } = {},
+): Array<{
+  sessionId: string;
+  sessionTitle: string;
+  role: string;
+  snippet: string;
+  createdAt: string;
+}> {
+  const cleanQuery = (query || "").trim();
+  if (!cleanQuery || !profileId) return [];
+  const limit = Math.min(Math.max(Number(options.limit || 8), 1), 20);
+  const escaped = cleanQuery.replace(/[\\%_]/g, "\\$&");
+  const pattern = `%${escaped}%`;
+  const db = getDb();
+
+  const rows = (
+    options.excludeSessionId
+      ? db
+          .prepare(`
+            SELECT m.session_id, s.title AS session_title, m.role, m.content, m.created_at
+            FROM ai_messages m
+            INNER JOIN ai_sessions s ON s.id = m.session_id
+            WHERE s.profile_id = ? AND m.session_id != ?
+              AND m.content LIKE ? ESCAPE '\\'
+              AND LOWER(m.model) NOT LIKE '%offline%'
+            ORDER BY m.created_at DESC
+            LIMIT ?
+          `)
+          .all(profileId, options.excludeSessionId, pattern, limit)
+      : db
+          .prepare(`
+            SELECT m.session_id, s.title AS session_title, m.role, m.content, m.created_at
+            FROM ai_messages m
+            INNER JOIN ai_sessions s ON s.id = m.session_id
+            WHERE s.profile_id = ?
+              AND m.content LIKE ? ESCAPE '\\'
+              AND LOWER(m.model) NOT LIKE '%offline%'
+            ORDER BY m.created_at DESC
+            LIMIT ?
+          `)
+          .all(profileId, pattern, limit)
+  ) as Array<{
+    session_id: string;
+    session_title: string;
+    role: string;
+    content: string;
+    created_at: string;
+  }>;
+
+  const lower = cleanQuery.toLowerCase();
+  return rows.map((r) => {
+    const idx = r.content.toLowerCase().indexOf(lower);
+    const start = idx > 80 ? idx - 80 : 0;
+    const snippet = r.content.slice(start, start + 260).replace(/\s+/g, " ").trim();
+    return {
+      sessionId: r.session_id,
+      sessionTitle: r.session_title,
+      role: r.role,
+      snippet: start > 0 ? `…${snippet}` : snippet,
+      createdAt: r.created_at,
+    };
+  });
 }

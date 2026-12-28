@@ -7,17 +7,20 @@ import { BRAND_INFO } from "@/config/gsm";
 import { computeFeedAnalytics } from "@/lib/feed-analytics";
 import {
   getMonthSyncStatuses,
+  getPostByCodeFromSqlite,
   readFeedFromSqlite,
   saveFeedToSqlite,
   upsertMonthPostsToSqlite,
+  upsertSinglePostToSqlite,
 } from "@/lib/sqlite";
 
 export { computeFeedAnalytics };
 
-const META_CRED_PATH = "/home/arya/meta_credentials.json";
+const META_CRED_PATH = process.env.META_CREDENTIALS_PATH || "/home/arya/meta_credentials.json";
 const LEGACY_FEED_CACHE_PATH = path.join(process.cwd(), "data", "feed-cache.json");
 const GRAPH_VERSION = "v22.0";
 const BRIDGE_IG_USER_ID = "17841427561725543"; // @djadi.creative read-only bridge
+const DEFAULT_DISCOVERY_HANDLES = ["surabaya", "sapawargasby"];
 const MAX_FEED_LIMIT = 200;
 const PAGE_SIZE = 50;
 // ponytail: 6-hour SQLite + memory cache so monthly browsing never burns Meta API quota.
@@ -199,7 +202,7 @@ function buildPayloadFromSqlite(
 
 // ponytail: in-memory singleflight dedupe prevents bursty concurrent Meta Graph API quota burn
 let inflightLive: Promise<LiveIgPayload> | null = null;
-let inflightFeed: Promise<FeedSyncPayload> | null = null;
+let inflightFeed: { limit: number; promise: Promise<FeedSyncPayload> } | null = null;
 const inflightMonths = new Map<string, Promise<MonthSyncResult>>();
 
 export async function fetchSurabayaLiveIg(): Promise<LiveIgPayload> {
@@ -269,12 +272,15 @@ export async function fetchSurabayaAllFeeds(options?: {
   forceRefresh?: boolean;
   limit?: number;
 }): Promise<FeedSyncPayload> {
-  if (!options?.forceRefresh && inflightFeed) return inflightFeed;
-  const run = doFetchSurabayaAllFeeds(options).finally(() => {
-    if (inflightFeed === run) inflightFeed = null;
+  const normLimit = Math.min(Math.max(options?.limit ?? MAX_FEED_LIMIT, 20), MAX_FEED_LIMIT);
+  if (!options?.forceRefresh && inflightFeed && inflightFeed.limit >= normLimit) {
+    return inflightFeed.promise;
+  }
+  const promise = doFetchSurabayaAllFeeds({ ...options, limit: normLimit }).finally(() => {
+    if (inflightFeed?.promise === promise) inflightFeed = null;
   });
-  inflightFeed = run;
-  return run;
+  inflightFeed = { limit: normLimit, promise };
+  return promise;
 }
 
 async function doFetchSurabayaAllFeeds(options?: {
@@ -328,9 +334,10 @@ async function doFetchSurabayaAllFeeds(options?: {
       break;
     }
     const batch = Math.min(PAGE_SIZE, remaining);
-    const mediaSpec = afterCursor
-      ? `media.after(${afterCursor}).limit(${batch})`
-      : `media.limit(${batch})`;
+    const mediaSpec =
+      afterCursor && VALID_GRAPH_CURSOR.test(afterCursor)
+        ? `media.after(${afterCursor}).limit(${batch})`
+        : `media.limit(${batch})`;
     const fields = `business_discovery.username(surabaya){username,followers_count,media_count,${mediaSpec}{id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,view_count}}`;
     const url = `https://graph.facebook.com/${GRAPH_VERSION}/${creds.igUserId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(creds.token)}`;
 
@@ -458,7 +465,7 @@ export async function fetchSurabayaMonth(options: {
   force?: boolean;
   maxPages?: number;
 }): Promise<MonthSyncResult> {
-  const key = options.month.trim();
+  const key = `${options.month.trim()}|${options.force ? "1" : "0"}|${options.maxPages ?? ""}`;
   const existing = inflightMonths.get(key);
   if (existing) return existing;
   const run = doFetchSurabayaMonth(options).finally(() => {
@@ -533,9 +540,10 @@ async function doFetchSurabayaMonth(options: {
   let rateLimited = false;
 
   for (let page = 0; page < maxPages; page++) {
-    const mediaSpec = afterCursor
-      ? `media.since(${since}).until(${until}).after(${afterCursor}).limit(${PAGE_SIZE})`
-      : `media.since(${since}).until(${until}).limit(${PAGE_SIZE})`;
+    const mediaSpec =
+      afterCursor && VALID_GRAPH_CURSOR.test(afterCursor)
+        ? `media.since(${since}).until(${until}).after(${afterCursor}).limit(${PAGE_SIZE})`
+        : `media.since(${since}).until(${until}).limit(${PAGE_SIZE})`;
     const fields = `business_discovery.username(surabaya){username,followers_count,media_count,${mediaSpec}{id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,view_count}}`;
     const url = `https://graph.facebook.com/${GRAPH_VERSION}/${creds.igUserId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(creds.token)}`;
 
@@ -582,9 +590,13 @@ async function doFetchSurabayaMonth(options: {
       collected.push(...batchItems);
 
       const nextAfter = bd.media?.paging?.cursors?.after;
-      // business_discovery returns no `next` link: absent or repeated cursor means end of range.
-      if (!nextAfter || nextAfter === afterCursor || batchItems.length === 0) {
+      // business_discovery omits `next` link; only mark complete on empty batch or valid paging object without `after`
+      if (batchItems.length === 0 || (bd.media?.paging && !nextAfter) || (nextAfter && nextAfter === afterCursor)) {
         complete = true;
+        break;
+      }
+      if (!nextAfter) {
+        warning = `Paging Meta tidak lengkap pada halaman ${page + 1} bulan ${month}.`;
         break;
       }
       afterCursor = nextAfter;
@@ -598,10 +610,13 @@ async function doFetchSurabayaMonth(options: {
 
   // Filter strictly to requested month (UTC/WIB boundary safety)
   const monthItems = collected.filter((p) => (p.date || "").startsWith(month));
-  const saved = upsertMonthPostsToSqlite(month, monthItems, complete, {
-    followers,
-    mediaCount,
-  });
+  const saved =
+    pagesFetched > 0 || monthItems.length > 0
+      ? upsertMonthPostsToSqlite(month, monthItems, complete, {
+          followers,
+          mediaCount,
+        })
+      : { monthTotal: 0, syncedAt: new Date().toISOString() };
 
   // Invalidate in-memory feed cache so next GET /api/meta-feed reads fresh SQLite totals.
   cachedFeed = null;
@@ -622,6 +637,197 @@ async function doFetchSurabayaMonth(options: {
     warning,
     rateLimited,
     posts: payloadPosts,
+  };
+}
+
+export interface FoundIgPostResult {
+  ok: boolean;
+  source: "sqlite" | "meta-live" | "not_found";
+  code: string;
+  username?: string;
+  post?: ArchivePost;
+  pagesSearched?: number;
+  cachedToSqlite?: boolean;
+  warning?: string;
+}
+
+export function extractIgPostRef(raw: string): { code: string; username?: string; mediaHint: "reel" | "post" } | null {
+  const input = (raw || "").trim();
+  if (!input) return null;
+  if (/^[A-Za-z0-9_-]{8,16}$/.test(input)) {
+    return { code: input, mediaHint: "post" };
+  }
+  const m = input.match(/instagram\.com\/(?:([A-Za-z0-9._]{2,40})\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]{5,30})/i);
+  if (!m) return null;
+  const rawUser = m[1] ? m[1].replace(/^@+/, "").toLowerCase() : "";
+  const username = rawUser && !["p", "reel", "reels", "tv", "share"].includes(rawUser) ? rawUser : undefined;
+  return {
+    code: m[3],
+    username,
+    mediaHint: m[2].toLowerCase().startsWith("reel") ? "reel" : "post",
+  };
+}
+
+function matchesPostCode(post: ArchivePost, code: string): boolean {
+  if (post.code === code) return true;
+  const m = (post.permalink || "").match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]{5,30})(?:[/?#]|$)/i);
+  return m?.[1] === code;
+}
+
+const VALID_GRAPH_CURSOR = /^[A-Za-z0-9_=-]{1,512}$/;
+const inflightPostLookups = new Map<string, Promise<FoundIgPostResult>>();
+
+export async function findAndCacheIgPost(
+  codeOrUrl: string,
+  options: { candidateHandles?: string[]; maxPages?: number } = {},
+): Promise<FoundIgPostResult> {
+  const ref = extractIgPostRef(codeOrUrl);
+  if (!ref) {
+    return { ok: false, source: "not_found", code: codeOrUrl.trim().slice(0, 32), warning: "Format tautan/shortcode Instagram tidak valid." };
+  }
+  const key = `${ref.code}|${ref.username ?? ""}|${(options.candidateHandles ?? []).join(",")}|${options.maxPages ?? ""}`;
+  const pending = inflightPostLookups.get(key);
+  if (pending) return pending;
+  const run = doFindAndCacheIgPost(ref, options).finally(() => {
+    if (inflightPostLookups.get(key) === run) inflightPostLookups.delete(key);
+  });
+  inflightPostLookups.set(key, run);
+  return run;
+}
+
+// ponytail: 1x paginated Meta business_discovery lookup + single-row SQLite upsert avoids repeat quota burn and never touches ig_sync_meta.
+async function doFindAndCacheIgPost(
+  ref: { code: string; username?: string; mediaHint: "reel" | "post" },
+  options: { candidateHandles?: string[]; maxPages?: number },
+): Promise<FoundIgPostResult> {
+  const code = ref.code;
+
+  // 1. Indexed single-row SQLite lookup first (strict case-sensitive shortcode)
+  const exactRow = getPostByCodeFromSqlite(code);
+  if (exactRow) {
+    const ownerMatch = (exactRow.permalink || "").match(/instagram\.com\/([A-Za-z0-9._]+)\/(?:p|reel|reels|tv)\//i);
+    return {
+      ok: true,
+      source: "sqlite",
+      code: exactRow.code,
+      username: ownerMatch?.[1]?.toLowerCase() || "surabaya",
+      post: exactRow,
+      pagesSearched: 0,
+      cachedToSqlite: false,
+    };
+  }
+
+  // 2. Paginate Meta Graph API business_discovery (strictly READ-ONLY)
+  const creds = await readBridgeToken();
+  if (!creds) {
+    return {
+      ok: false,
+      source: "not_found",
+      code,
+      warning: "Kredensial Meta tidak tersedia di lingkungan ini dan postingan belum ada di SQLite lokal.",
+    };
+  }
+
+  const maxPages = Math.min(Math.max(options.maxPages ?? 8, 1), 10);
+  const globalPageCap = 12;
+  const handles = Array.from(
+    new Set(
+      [ref.username, ...(options.candidateHandles ?? []), ...DEFAULT_DISCOVERY_HANDLES]
+        .map((h) => (h || "").replace(/^@+/, "").trim().toLowerCase())
+        .filter((h) => /^[a-z0-9._]{2,40}$/.test(h)),
+    ),
+  );
+
+  let totalPages = 0;
+  let lastWarning: string | undefined;
+
+  for (const handle of handles) {
+    if (totalPages >= globalPageCap) break;
+    let afterCursor = "";
+    for (let page = 0; page < maxPages && totalPages < globalPageCap; page++) {
+      if (afterCursor && !VALID_GRAPH_CURSOR.test(afterCursor)) break;
+      const mediaSpec = afterCursor
+        ? `media.after(${afterCursor}).limit(100)`
+        : "media.limit(100)";
+      const fields = `business_discovery.username(${handle}){username,followers_count,media_count,${mediaSpec}{id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,view_count}}`;
+      const url = `https://graph.facebook.com/${GRAPH_VERSION}/${creds.igUserId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(creds.token)}`;
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 11000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+        const json = (await res.json().catch(() => null)) as {
+          error?: { code?: number };
+          business_discovery?: {
+            username?: string;
+            followers_count?: number;
+            media_count?: number;
+            media?: {
+              data?: RawIgMedia[];
+              paging?: { cursors?: { after?: string } };
+            };
+          };
+        } | null;
+
+        if (!res.ok || json?.error) {
+          if (json?.error?.code && RATE_LIMIT_CODES.has(json.error.code)) {
+            return {
+              ok: false,
+              source: "not_found",
+              code,
+              pagesSearched: totalPages,
+              warning: `Limit Meta Graph API tercapai (kode ${json.error.code}).`,
+            };
+          }
+          lastWarning = `Graph API HTTP ${res.status} saat mencari di @${handle}.`;
+          break;
+        }
+        const bd = json?.business_discovery;
+        if (!bd) break;
+        totalPages += 1;
+
+        const batch = (bd.media?.data ?? []).map(normalizeMediaItem);
+        const hit = batch.find((p) => matchesPostCode(p, code));
+        if (hit) {
+          const resolvedUser = (bd.username || handle).toLowerCase();
+          // Single-row upsert ONLY for @surabaya; never touch ig_sync_meta
+          let cachedToSqlite = false;
+          if (resolvedUser === "surabaya") {
+            upsertSinglePostToSqlite(hit);
+            cachedFeed = null;
+            cachedToSqlite = true;
+          }
+          return {
+            ok: true,
+            source: "meta-live",
+            code: hit.code,
+            username: resolvedUser,
+            post: hit,
+            pagesSearched: totalPages,
+            cachedToSqlite,
+          };
+        }
+
+        const nextAfter = bd.media?.paging?.cursors?.after || "";
+        if (!nextAfter || nextAfter === afterCursor || !VALID_GRAPH_CURSOR.test(nextAfter) || batch.length === 0) {
+          break;
+        }
+        afterCursor = nextAfter;
+      } catch {
+        lastWarning = `Koneksi Graph API terhenti saat memeriksa @${handle}.`;
+        break;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    source: "not_found",
+    code,
+    pagesSearched: totalPages,
+    warning: lastWarning || `Postingan ${code} tidak ditemukan dalam ${totalPages} halaman Meta (${handles.map((h) => `@${h}`).join(", ")}).`,
   };
 }
 
