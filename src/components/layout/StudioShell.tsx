@@ -410,7 +410,7 @@ export function StudioShell({
       {/* Mobile Quick Bottom Nav */}
       <nav
         aria-label="Navigasi cepat mobile"
-        className="fixed inset-x-2 bottom-2 z-40 flex items-center justify-around gap-0.5 overflow-hidden rounded-2xl border border-[#EAE6E0] bg-[#111111] px-1 py-1.5 text-white shadow-[0_8px_28px_rgba(20,20,20,0.22)] lg:hidden"
+        className="fixed inset-x-2 bottom-2 z-40 flex items-center justify-around gap-0.5 overflow-hidden rounded-2xl border border-[#EAE6E0] bg-[#111111] px-1 py-1.5 text-white shadow-[0_8px_28px_rgba(20,20,20,0.22)] lg:hidden [@media(max-height:520px)]:bottom-1 [@media(max-height:520px)]:py-1"
       >
         {(["beranda", "chat", "radar", "review", "performa"] as StudioModule[]).map((id) => {
           const item = NAV_ITEMS.find((n) => n.id === id);

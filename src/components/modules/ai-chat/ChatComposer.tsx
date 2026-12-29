@@ -121,7 +121,7 @@ export function ChatComposer({
     <div className="mx-auto w-full max-w-[740px]">
       <div className="ai-composer-card rounded-[22px] border border-[#EAE6E0] bg-white shadow-[0_12px_32px_-20px_rgba(20,20,20,0.18)] hover:border-[#D6CFC5] focus-within:border-[#BE2930]/60">
         <div
-          className="flex h-8 items-center justify-between gap-2 px-4 pt-1.5 text-[11px] transition-colors duration-250"
+          className="flex h-8 items-center justify-between gap-2 px-4 pt-1.5 text-[11px] transition-colors duration-250 [@media(max-height:520px)]:hidden"
           style={{ color: activeTool ? "#141414" : "#5C5752" }}
         >
           <span
@@ -357,7 +357,7 @@ export function ChatComposer({
             }}
             placeholder={activeTool?.placeholder ?? "Tanya @surabaya, koleksi tersimpan, atau tempel gambar..."}
             style={activeTool ? { caretColor: activeTool.color } : undefined}
-            className="ai-dark-scroll ai-textarea-smooth block min-h-[72px] max-h-[180px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-1.5 pt-3 text-[14px] leading-relaxed text-[#141414] placeholder:text-[#8E877E] focus:outline-none sm:min-h-[50px] [@media(pointer:coarse)]:text-base"
+            className="ai-dark-scroll ai-textarea-smooth block min-h-[48px] max-h-[180px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-1.5 pt-2.5 text-[14px] leading-relaxed text-[#141414] placeholder:text-[#8E877E] focus:outline-none sm:min-h-[50px] [@media(pointer:coarse)]:text-base [@media(max-height:520px)]:min-h-[38px] [@media(max-height:520px)]:pt-2"
           />
 
           <input
@@ -372,7 +372,7 @@ export function ChatComposer({
             }}
           />
 
-          <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pt-1 [@media(max-height:520px)]:pb-2">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}

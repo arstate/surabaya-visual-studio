@@ -76,7 +76,7 @@ export function Sidebar({
   onCloseMobile: () => void;
 }) {
   const navContent = (
-    <aside className="flex h-full w-[228px] shrink-0 flex-col rounded-[22px] bg-[#111111] p-4 text-white">
+    <aside className="flex h-full w-[228px] shrink-0 flex-col rounded-[22px] bg-[#111111] p-4 text-white [@media(max-height:660px)]:p-3">
       <div className="flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1">
@@ -101,7 +101,7 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav className="mt-5 flex-1 space-y-4 overflow-y-auto pr-0.5" aria-label="Navigasi utama">
+      <nav className="scrollbar-thin mt-5 flex-1 space-y-4 overflow-y-auto pr-0.5 [@media(max-height:660px)]:mt-3 [@media(max-height:660px)]:space-y-2.5" aria-label="Navigasi utama">
         {NAV_GROUPS.map((group) => (
           <div key={group.id} className="space-y-1">
             <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#8F8A82]">
@@ -120,7 +120,7 @@ export function Sidebar({
                     onSelect(item.id);
                     onCloseMobile();
                   }}
-                  className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer [@media(max-height:660px)]:py-1.5 [@media(max-height:660px)]:text-[12.5px] ${
                     isActive
                       ? "bg-[#BE2930] text-white font-semibold"
                       : "text-[#D4CFC7] hover:bg-white/8 hover:text-white"
@@ -146,7 +146,7 @@ export function Sidebar({
         ))}
       </nav>
 
-      <div className="mt-4 space-y-2.5">
+      <div className="mt-4 space-y-2.5 [@media(max-height:660px)]:mt-2 [@media(max-height:660px)]:space-y-1.5">
         <button
           type="button"
           onClick={() => {

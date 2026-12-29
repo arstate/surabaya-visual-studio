@@ -1401,7 +1401,7 @@ export function AiChatView({
       {/* Main Chat Pane */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#FCFBF9]">
         {/* Minimal Console Header */}
-        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#EAE6E0] bg-white px-3 sm:px-5">
+        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#EAE6E0] bg-white px-3 sm:h-14 sm:px-5 [@media(max-height:520px)]:h-11">
           <div className="flex min-w-0 items-center gap-2 text-xs">
             {onOpenMobileMenu ? (
               <button
@@ -1503,7 +1503,7 @@ export function AiChatView({
             />
 
             {/* Bottom Composer — shifts left smoothly to match the stream column whenever a right Sources card is visible */}
-            <div className="ai-dock-in shrink-0 px-4 pb-24 pt-2 sm:px-10 lg:pb-6">
+            <div className="ai-dock-in shrink-0 px-3 pb-20 pt-1.5 sm:px-8 lg:px-10 lg:pb-5 [@media(max-height:520px)]:pb-16 [@media(max-height:520px)]:pt-1">
               <div
                 className={`mx-auto w-full ${
                   alignComposerLeft ? "xl:max-w-[1096px]" : "max-w-[740px]"

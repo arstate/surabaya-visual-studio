@@ -448,7 +448,7 @@ export function ResponseSourcesPanel({
   return (
     <aside
       aria-label="Sumber yang dipakai respon AI"
-      className="ai-panel-in flex max-h-[380px] w-full flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(20,20,20,0.06)] xl:max-h-[calc(100dvh-264px)]"
+      className="ai-panel-in flex max-h-[min(320px,52dvh)] w-full flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(20,20,20,0.06)] lg:max-h-[calc(100dvh-290px)] xl:max-h-[calc(100dvh-264px)] [@media(max-height:520px)]:max-h-[160px]"
     >
       <div className="mb-3 flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2">
