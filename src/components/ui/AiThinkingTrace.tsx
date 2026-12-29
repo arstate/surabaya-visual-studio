@@ -99,7 +99,15 @@ const TraceRow = memo(function TraceRow({
   defaultOpen: boolean;
   isWorking: boolean;
 }) {
+  // Track open state and keep reasoning expanded automatically while working
   const [open, setOpen] = useState(defaultOpen);
+  const prevDefaultOpenRef = useRef(defaultOpen);
+  useEffect(() => {
+    if (defaultOpen && !prevDefaultOpenRef.current) {
+      setOpen(true);
+    }
+    prevDefaultOpenRef.current = defaultOpen;
+  }, [defaultOpen]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const isThought = node.type === "reasoning";
   const isRunning = isWorking && node.status === "running";

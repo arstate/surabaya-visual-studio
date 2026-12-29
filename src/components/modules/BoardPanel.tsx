@@ -21,6 +21,7 @@ export function BoardPanel({
   storyboard,
   onMoodboardChange,
   onStoryboardChange,
+  onProjectUpdated,
   onFeedback,
   onError,
 }: {
@@ -31,10 +32,13 @@ export function BoardPanel({
   storyboard: StoryboardScene[];
   onMoodboardChange: (items: MoodboardItem[]) => void;
   onStoryboardChange: (items: StoryboardScene[]) => void;
+  onProjectUpdated?: (project: ReviewProject) => void;
   onFeedback: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [generatingIds, setGeneratingIds] = useState<Record<string, string>>({});
+  const [revisingMode, setRevisingMode] = useState<"storyboard" | "brief" | null>(null);
 
   const isLocked = false;
   const canManage = (_createdById?: string) => true;
@@ -183,6 +187,84 @@ export function BoardPanel({
     }
   };
 
+  const generateSceneVisual = async (payload: {
+    sceneId: string;
+    prompt: string;
+    model: string;
+    style: "free" | "storyboard" | "editorial" | "flat";
+    aspect: "4:5" | "9:16" | "1:1" | "16:9";
+  }): Promise<boolean> => {
+    setGeneratingIds((prev) => ({ ...prev, [payload.sceneId]: payload.model }));
+    onError("");
+    try {
+      const res = await fetch(`/api/reviews/${project.id}/storyboard-ai`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "generate_frame",
+          ...payload,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Gagal membuat visual scene.");
+      }
+      if (Array.isArray(json.storyboard)) onStoryboardChange(json.storyboard);
+      const rotated =
+        Array.isArray(json.rotatedFrom) && json.rotatedFrom.length > 0
+          ? ` (rotasi otomatis dari ${json.rotatedFrom.join(", ")})`
+          : "";
+      onFeedback(`Visual frame dibuat dengan ${json.model}${rotated}.`);
+      return true;
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Gagal membuat visual scene.");
+      return false;
+    } finally {
+      setGeneratingIds((prev) => {
+        const next = { ...prev };
+        delete next[payload.sceneId];
+        return next;
+      });
+    }
+  };
+
+  const reviseWithAi = async (
+    target: "storyboard" | "brief",
+    prompt: string,
+    syncStoryboard = false,
+  ): Promise<boolean> => {
+    setRevisingMode(target);
+    onError("");
+    try {
+      const res = await fetch(`/api/reviews/${project.id}/storyboard-ai`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          target === "storyboard"
+            ? { mode: "revise_storyboard", prompt }
+            : { mode: "revise_brief", prompt, syncStoryboard },
+        ),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `Gagal merevisi ${target}.`);
+      }
+      if (Array.isArray(json.storyboard)) onStoryboardChange(json.storyboard);
+      if (json.project && onProjectUpdated) onProjectUpdated(json.project);
+      onFeedback(
+        target === "storyboard"
+          ? `Storyboard direvisi oleh ${json.model || "AI"}.`
+          : `Brief direvisi oleh ${json.model || "AI"}${syncStoryboard ? " & disinkronkan ke Storyboard" : ""}.`,
+      );
+      return true;
+    } catch (e) {
+      onError(e instanceof Error ? e.message : `Gagal merevisi ${target}.`);
+      return false;
+    } finally {
+      setRevisingMode(null);
+    }
+  };
+
   const handleDelete = async (targetBoard: "moodboard" | "storyboard", itemId: string) => {
     setBusy(true);
     onError("");
@@ -262,14 +344,19 @@ export function BoardPanel({
   return (
     <StoryboardSection
       storyboard={storyboard}
+      projectFormat={project.format}
       waSummary={waSummary}
       busy={busy}
+      generatingIds={generatingIds}
+      revisingMode={revisingMode}
       isLocked={isLocked}
       canManage={canManage}
       onUploadFile={uploadBoardFile}
       onAddScene={addSceneJson}
       onPatchScene={patchStoryboard}
       onDeleteScene={(id) => handleDelete("storyboard", id)}
+      onGenerateVisual={generateSceneVisual}
+      onReviseWithAi={reviseWithAi}
       onPaste={(e) => void handlePaste(e)}
       onError={onError}
     />

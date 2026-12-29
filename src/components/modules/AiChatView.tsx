@@ -922,24 +922,24 @@ export function AiChatView({
         ]);
 
         const streamResult = await consumeSseChatStream(res.body, {
-          onTrace: (tr, refs) => {
-            setMessages((prev) =>
-              prev.map((m) => {
-                if (m.id !== streamBotId) return m;
-                const runningNodes = (m.trace ?? []).filter((t) => t.status === "running");
-                const serverIds = new Set(tr.map((t) => t.id));
-                const mergedTrace = [
-                  ...tr,
-                  ...runningNodes.filter((t) => !serverIds.has(t.id)),
-                ];
-                return {
-                  ...m,
-                  trace: mergedTrace,
-                  referencedPosts: refs && refs.length > 0 ? refs : m.referencedPosts,
-                };
-              }),
-            );
-          },
+      onTrace: (tr, refs) => {
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== streamBotId) return m;
+            const runningTools = (m.trace ?? []).filter((t) => t.id.startsWith("live-") && t.status === "running");
+            const serverIds = new Set(tr.map((t) => t.id));
+            const mergedTrace = [
+              ...tr,
+              ...runningTools.filter((t) => !serverIds.has(t.id)),
+            ];
+            return {
+              ...m,
+              trace: mergedTrace,
+              referencedPosts: refs && refs.length > 0 ? refs : m.referencedPosts,
+            };
+          }),
+        );
+      },
           onDelta: (deltaText) => {
             if (!deltaText) return;
             streamPendingTextRef.current += deltaText;
@@ -989,7 +989,7 @@ export function AiChatView({
                 } else if (ev.phase === "done" && (ev.callId || ev.toolName)) {
                   const id = `live-${ev.callId || ev.toolName}`;
                   const filtered = curTrace.filter((t) =>
-                    ev.callId ? t.id !== id : !(t.id === id || (t.status === "running" && t.label === niceLabel)),
+                    ev.callId ? t.id !== id : !(t.id === id || (t.id.startsWith("live-") && t.status === "running" && t.label === niceLabel)),
                   );
                   curTrace.length = 0;
                   curTrace.push(...filtered);

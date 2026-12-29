@@ -477,7 +477,7 @@ export function extractSeedMeta(
   else if (/carousel|4:5/i.test(headerText)) kind = "carousel";
 
   let category: ContentCategory = fallbackCategory;
-  const catMatch = /\bKategori\s+([A-G])\b/i.exec(headerText || text.slice(0, 260));
+  const catMatch = /\bKategori\s*:?\s*([A-G])\b/i.exec(headerText || text.slice(0, 320));
   if (catMatch) category = catMatch[1].toUpperCase() as ContentCategory;
 
   const judulLine = text
@@ -491,7 +491,12 @@ export function extractSeedMeta(
     const firstUseful = text
       .split("\n")
       .map((l) => l.trim())
-      .find((l) => l.length >= 3 && !/^\[Brief\b/i.test(l) && !/^(?:slide|scene)\s*\d+/i.test(l));
+      .find(
+        (l) =>
+          l.length >= 3 &&
+          !/^\[Brief\b/i.test(l) &&
+          !/^(?:kategori|format|palet|area aman|rekomendasi|slide|scene)\b/i.test(l),
+      );
     if (firstUseful) {
       title = firstUseful.replace(/^#+\s*/, "").replace(/^\*\*|\*\*$/g, "").trim();
     }
@@ -553,8 +558,8 @@ export function parseSeedBriefText(
     if (capBody) caption = capBody;
   }
 
-  // Split blocks by `Slide N ...:` or `Scene N ...:`
-  const slideHeaderRe = /^\s*(?:\*\*)?(slide|scene)\s*(\d+)\s*(?:\(([^)]+)\)|[-–·:]\s*([^:]+))?\s*:?\s*(?:\*\*)?\s*$/i;
+  // Split blocks by `Slide N ...:` or `Scene N ...:` (supports optional trailing `(note)` like `(19 kata)`)
+  const slideHeaderRe = /^\s*(?:\*\*)?(slide|scene)\s*(\d+)\s*(?:\(([^)]+)\)|[-–—·:]\s*(.+?))?\s*:?\s*(?:\*\*)?\s*$/i;
   const chunks: Array<{ kindWord: string; num: number; tag: string; lines: string[] }> = [];
   const preamble: string[] = [];
   let current: { kindWord: string; num: number; tag: string; lines: string[] } | null = null;
@@ -564,7 +569,10 @@ export function parseSeedBriefText(
     const m = slideHeaderRe.exec(trimmed);
     if (m) {
       if (current) chunks.push(current);
-      const rawTag = (m[3] || m[4] || "").replace(/[:*]+$/g, "").trim();
+      const rawTag = (m[3] || m[4] || "")
+        .replace(/\(\s*\d+\s*kata[^)]*\)/gi, "")
+        .replace(/[:*]+$/g, "")
+        .trim();
       current = {
         kindWord: m[1].toUpperCase() === "SCENE" ? "SCENE" : "SLIDE",
         num: Number(m[2]) || chunks.length + 1,
@@ -586,18 +594,26 @@ export function parseSeedBriefText(
       const numLabel = String(ch.num).padStart(2, "0");
       const defaultTag =
         i === 0 ? "HOOK" : i === chunks.length - 1 ? "PENUTUP & CTA" : "ISI SLIDE";
-      const tag = (ch.tag || defaultTag).toUpperCase().slice(0, 28);
+          const tag = trimAtWord((ch.tag || defaultTag).toUpperCase(), 32);
       const titleLine = ch.lines
-        .map((l) => l.trim())
-        .find((l) => /^(judul|headline|title)\s*:/i.test(l));
+        .map((l) => l.trim().replace(/^[-*•]\s*/, ""))
+        .find((l) => /^(judul|headline|title|hook)\s*:/i.test(l));
+      const cleanLine = (l: string) => l.trim().replace(/^[-*•]\s*/, "");
       const secTitle = titleLine
-        ? titleLine.replace(/^(judul|headline|title)\s*:\s*/i, "").trim()
-        : ch.lines.map((l) => l.trim()).find(Boolean) || `${ch.kindWord} ${ch.num}`;
+        ? titleLine.replace(/^(judul|headline|title|hook)\s*:\s*/i, "").trim()
+        : ch.lines
+            .map((l) => l.trim())
+            .find((l) => l && !/^teks\s*layar\b.*:$/i.test(l) && l !== "---") || `${ch.kindWord} ${ch.num}`;
 
-      // Omit `Judul:`/`Headline:`/`Title:` from body HTML since it is already shown as the section heading
-      const bodyLines = ch.lines.filter(
-        (l) => l.trim().length > 0 && !/^(?:judul|headline|title)\s*:/i.test(l.trim()),
-      );
+      // Omit wrapper `Teks Layar (N kata):`, `---` dividers, and duplicate `Judul:`/`Hook:` from body HTML
+      const bodyLines = ch.lines.filter((l) => {
+        const t = l.trim();
+        if (!t || t === "---") return false;
+        if (/^teks\s*layar\b.*:$/i.test(t)) return false;
+        const c = cleanLine(t);
+        if (/^(?:judul|headline|title)\s*:/i.test(c)) return false;
+        return true;
+      });
       const html = linesToBriefHtml(bodyLines);
       return {
         id: makeId(),
@@ -610,10 +626,12 @@ export function parseSeedBriefText(
 
     const slides = chunks.map((ch, i) => {
       const findField = (re: RegExp) => {
-        const hit = ch.lines.map((l) => l.trim()).find((l) => re.test(l));
+        const hit = ch.lines
+          .map((l) => l.trim().replace(/^[-*•]\s*/, ""))
+          .find((l) => re.test(l));
         return hit ? hit.replace(re, "").trim() : "";
       };
-      const headline = findField(/^(?:judul|headline|title)\s*:\s*/i) || sections[i].title;
+      const headline = findField(/^(?:judul|headline|title|hook)\s*:\s*/i) || sections[i].title;
       const subheadline = findField(/^(?:sub-hook|subjudul|hook|subheadline)\s*:\s*/i);
       const body =
         findField(/^(?:teks|isi|copy|vo|voiceover|body)\s*:\s*/i) ||

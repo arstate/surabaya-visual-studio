@@ -1479,6 +1479,7 @@ export async function POST(req: Request) {
           const toolActions: ActionItem[] = [];
           const fetchedNewFeedRef = { value: false };
           const runningLabels = new Map<string, string>();
+          let liveReasoningRaw = "";
           let streamedChars = 0;
 
           try {
@@ -1493,33 +1494,56 @@ export async function POST(req: Request) {
               maxTokens: AI_MAX_OUTPUT_TOKENS,
               stream: true,
               signal: streamCancelCtrl.signal,
-              onEvent: (ev) => {
-                if (closed || streamCancelCtrl.signal.aborted) return;
-                if (ev.type === "delta" && ev.text) {
-                  streamedChars += ev.text.length;
-                  emit("delta", { text: ev.text });
-                } else if (ev.type === "tool_start") {
-                  const lbl = ev.toolName || "tool";
-                  if (ev.callId) runningLabels.set(ev.callId, lbl);
-                  emit("tool_progress", {
-                    phase: "start",
-                    toolName: lbl,
-                    callId: ev.callId,
-                  });
-                } else if (ev.type === "tool_done") {
-                  const lbl = (ev.callId && runningLabels.get(ev.callId)) || ev.toolName || "tool";
-                  emit("tool_progress", {
-                    phase: "done",
-                    toolName: lbl,
-                    callId: ev.callId,
-                    ok: ev.ok,
-                    durationMs: ev.durationMs,
-                  });
-                  emit("trace", { trace, referencedPosts: referencedPostsForSave });
-                } else if (ev.type === "model_switch") {
-                  emit("tool_progress", { phase: "model_switch", model: ev.model });
-                }
-              },
+      onEvent: (ev) => {
+        if (closed || streamCancelCtrl.signal.aborted) return;
+        if (ev.type === "delta" && ev.text) {
+          streamedChars += ev.text.length;
+          emit("delta", { text: ev.text });
+        } else if (ev.type === "reasoning" && ev.text) {
+          // Accumulate raw reasoning chunks so sentences stay intact in live AiThinkingTrace
+          liveReasoningRaw += ev.text;
+          const lines = liveReasoningRaw
+            .split(/\n+|(?<=[.!?])\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(-24);
+          const existing = trace.find((t) => t.id === "reasoning");
+          if (existing) {
+            existing.lines = lines;
+            existing.status = "running";
+          } else {
+            trace.push({
+              id: "reasoning",
+              type: "reasoning",
+              label: "Proses berpikir",
+              detail: String(effectiveMode),
+              lines,
+              status: "running",
+            });
+          }
+          emit("trace", { trace, referencedPosts: referencedPostsForSave });
+        } else if (ev.type === "tool_start") {
+          const lbl = ev.toolName || "tool";
+          if (ev.callId) runningLabels.set(ev.callId, lbl);
+          emit("tool_progress", {
+            phase: "start",
+            toolName: lbl,
+            callId: ev.callId,
+          });
+        } else if (ev.type === "tool_done") {
+          const lbl = (ev.callId && runningLabels.get(ev.callId)) || ev.toolName || "tool";
+          emit("tool_progress", {
+            phase: "done",
+            toolName: lbl,
+            callId: ev.callId,
+            ok: ev.ok,
+            durationMs: ev.durationMs,
+          });
+          emit("trace", { trace, referencedPosts: referencedPostsForSave });
+        } else if (ev.type === "model_switch") {
+          emit("tool_progress", { phase: "model_switch", model: ev.model });
+        }
+      },
               onToolCall: async (name, args, _callId, signal) => {
                 const exec = await executeChatTool(
                   name,
@@ -1560,19 +1584,28 @@ export async function POST(req: Request) {
             }
             const thoughtText = (aiRes.reasoning || aiRes.data?.thought || "").trim();
             if (thoughtText) {
-              trace.push({
-                id: "reasoning",
-                type: "reasoning",
-                label: "Proses berpikir",
-                detail: aiRes.model,
-                lines: thoughtText
-                  .split(/\n+|(?<=[.!?])\s+/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .slice(0, 6),
-                status: "done",
-                durationMs: aiRes.durationMs,
-              });
+              const thoughtLines = thoughtText
+                .split(/\n+|(?<=[.!?])\s+/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .slice(0, 24);
+              const existingThought = trace.find((t) => t.id === "reasoning");
+              if (existingThought) {
+                existingThought.detail = aiRes.model;
+                existingThought.lines = thoughtLines;
+                existingThought.status = "done";
+                existingThought.durationMs = aiRes.durationMs;
+              } else {
+                trace.push({
+                  id: "reasoning",
+                  type: "reasoning",
+                  label: "Proses berpikir",
+                  detail: aiRes.model,
+                  lines: thoughtLines,
+                  status: "done",
+                  durationMs: aiRes.durationMs,
+                });
+              }
             }
 
             const rawActions = Array.isArray(aiRes.data?.actions) ? aiRes.data.actions : [];

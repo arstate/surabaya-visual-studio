@@ -757,6 +757,7 @@ export function ReviewDetailClient({
             storyboard={storyboard}
             onMoodboardChange={setMoodboard}
             onStoryboardChange={setStoryboard}
+            onProjectUpdated={(updated) => setProject((prev) => ({ ...prev, ...updated }))}
             onFeedback={flash}
             onError={setError}
           />

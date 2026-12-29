@@ -9,7 +9,10 @@ import {
   ImagePlus,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
+  Wand2,
+  X,
 } from "lucide-react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
@@ -24,22 +27,47 @@ import {
 } from "./board-utils";
 import type { StoryboardScene } from "@/types/studio";
 
+const IMAGE_MODEL_OPTIONS = [
+  { id: "auto", label: "Auto (Kombo Rotasi)" },
+  { id: "gemini-3.1-flash-lite-image", label: "Nano Banana 2 Lite (Cepat)" },
+  { id: "gemini-nano-banana-2.1", label: "Nano Banana 2.1" },
+  { id: "gemini-3.1-flash-image", label: "Nano Banana 2" },
+  { id: "gemini-nano-banana-3", label: "Nano Banana 3" },
+  { id: "gemini-2.5-flash-image", label: "Nano Banana 2.5" },
+  { id: "gemini-3-pro-image", label: "Nano Banana Pro" },
+] as const;
+
+const IMAGE_STYLE_OPTIONS = [
+  { id: "free", label: "Free Style" },
+  { id: "storyboard", label: "Sketsa Storyboard" },
+  { id: "editorial", label: "Foto Editorial @surabaya" },
+  { id: "flat", label: "Ilustrasi Flat GSM" },
+] as const;
+
 export function StoryboardSection({
   storyboard,
+  projectFormat = "4:5",
   waSummary,
   busy,
+  generatingIds = {},
+  revisingMode = null,
   isLocked,
   canManage,
   onUploadFile,
   onAddScene,
   onPatchScene,
   onDeleteScene,
+  onGenerateVisual,
+  onReviseWithAi,
   onPaste,
   onError,
 }: {
   storyboard: StoryboardScene[];
+  projectFormat?: "4:5" | "9:16";
   waSummary: string;
   busy: boolean;
+  generatingIds?: Record<string, string>;
+  revisingMode?: "storyboard" | "brief" | null;
   isLocked: boolean;
   canManage: (createdById?: string) => boolean;
   onUploadFile: (file: File, opts?: { sceneId?: string; title?: string; note?: string; durationSec?: number; visual?: string; onScreenText?: string; voiceover?: string }) => Promise<void>;
@@ -56,11 +84,70 @@ export function StoryboardSection({
     patch: { move?: "up" | "down"; status?: StoryboardScene["status"]; frameUrl?: string },
   ) => Promise<void>;
   onDeleteScene: (sceneId: string) => Promise<void>;
+  onGenerateVisual?: (payload: {
+    sceneId: string;
+    prompt: string;
+    model: string;
+    style: "free" | "storyboard" | "editorial" | "flat";
+    aspect: "4:5" | "9:16" | "1:1" | "16:9";
+  }) => Promise<boolean>;
+  onReviseWithAi?: (
+    target: "storyboard" | "brief",
+    prompt: string,
+    syncStoryboard?: boolean,
+  ) => Promise<boolean>;
   onPaste: (e: React.ClipboardEvent) => void;
   onError: (msg: string) => void;
 }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(() => storyboard.length === 0);
+  const [visualModalScene, setVisualModalScene] = useState<StoryboardScene | null>(null);
+  const [visualPrompt, setVisualPrompt] = useState("");
+  const [visualModel, setVisualModel] = useState<string>("auto");
+  const [visualStyle, setVisualStyle] = useState<"free" | "storyboard" | "editorial" | "flat">("free");
+  const [visualAspect, setVisualAspect] = useState<"4:5" | "9:16" | "1:1" | "16:9">(projectFormat);
+  const [reviseModal, setReviseModal] = useState<"storyboard" | "brief" | null>(null);
+  const [revisePrompt, setRevisePrompt] = useState("");
+  const [reviseSyncSb, setReviseSyncSb] = useState(true);
+
+  const openVisualModal = (scene: StoryboardScene) => {
+    setVisualModalScene(scene);
+    setVisualPrompt(scene.visual || scene.title);
+    setVisualAspect(projectFormat);
+  };
+
+  const handleGenerateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!visualModalScene || !onGenerateVisual) return;
+    const targetScene = visualModalScene;
+    const promptVal = visualPrompt.trim() || targetScene.visual || targetScene.title;
+    setVisualModalScene(null);
+    await onGenerateVisual({
+      sceneId: targetScene.id,
+      prompt: promptVal,
+      model: visualModel,
+      style: visualStyle,
+      aspect: visualAspect,
+    });
+  };
+
+  const handleReviseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviseModal || !onReviseWithAi) return;
+    if (revisePrompt.trim().length < 3) {
+      onError("Tulis instruksi revisi minimal 3 karakter.");
+      return;
+    }
+    const ok = await onReviseWithAi(
+      reviseModal,
+      revisePrompt.trim(),
+      reviseModal === "brief" ? reviseSyncSb : false,
+    );
+    if (ok) {
+      setReviseModal(null);
+      setRevisePrompt("");
+    }
+  };
 
   const [sbTitle, setSbTitle] = useState("");
   const [sbDuration, setSbDuration] = useState("4");
@@ -112,6 +199,43 @@ export function StoryboardSection({
           <div className="flex flex-wrap items-center gap-2">
             {!isLocked ? (
               <>
+                {onReviseWithAi ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={Boolean(revisingMode)}
+                      onClick={() => {
+                        setReviseModal("storyboard");
+                        setRevisePrompt("");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#BE2930]/35 bg-[#FCECEC] px-3.5 py-2 text-[11px] font-semibold text-[#8E1E24] transition-colors hover:bg-[#BE2930] hover:text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      {revisingMode === "storyboard" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Wand2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>Revisi Storyboard</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(revisingMode)}
+                      onClick={() => {
+                        setReviseModal("brief");
+                        setRevisePrompt("");
+                        setReviseSyncSb(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] transition-colors hover:border-[#BE2930] hover:text-[#BE2930] disabled:opacity-50 cursor-pointer"
+                    >
+                      {revisingMode === "brief" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5 text-[#BE2930]" />
+                      )}
+                      <span>Revisi Brief</span>
+                    </button>
+                  </>
+                ) : null}
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                   <span>Unggah PDF</span>
@@ -310,7 +434,19 @@ export function StoryboardSection({
                       </span>
                     </div>
                     <div className="relative flex aspect-[9/12] w-full items-center justify-center overflow-hidden rounded-xl border border-[#EAE6E0] bg-white">
-                      {safeFrame ? (
+                      {generatingIds[scene.id] ? (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 bg-[#FCFBF9] p-4 text-center">
+                          <div className="ai-working-shimmer flex h-11 w-11 items-center justify-center rounded-2xl border border-[#BE2930]/25 bg-[#FCECEC] text-[#BE2930]">
+                            <Loader2 className="h-5 w-5 animate-spin" />
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-[#141414]">Membuat visual...</p>
+                            <p className="mt-0.5 font-mono text-[10px] text-[#5C5752]">
+                              {generatingIds[scene.id] === "auto" ? "Kombo rotasi AI" : generatingIds[scene.id]}
+                            </p>
+                          </div>
+                        </div>
+                      ) : safeFrame ? (
                         <img
                           src={safeFrame}
                           alt={scene.title}
@@ -318,9 +454,19 @@ export function StoryboardSection({
                           loading="lazy"
                         />
                       ) : (
-                        <div className="flex h-full flex-col items-center justify-center gap-1.5 p-4 text-center text-xs text-[#5C5752]">
+                        <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-[#5C5752]">
                           <ImagePlus className="h-6 w-6 text-[#F6BA42]" />
-                          <span>Belum ada frame · Ctrl+V di card ini</span>
+                          <span>Belum ada frame · Ctrl+V atau generate AI</span>
+                          {editable && onGenerateVisual ? (
+                            <button
+                              type="button"
+                              onClick={() => openVisualModal(scene)}
+                              className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#8E1E24] cursor-pointer"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>Bikin Visual</span>
+                            </button>
+                          ) : null}
                         </div>
                       )}
                     </div>
@@ -374,6 +520,21 @@ export function StoryboardSection({
                       </div>
                       {editable ? (
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {onGenerateVisual ? (
+                            <button
+                              type="button"
+                              disabled={Boolean(generatingIds[scene.id])}
+                              onClick={() => openVisualModal(scene)}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#BE2930] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-50 cursor-pointer"
+                            >
+                              {generatingIds[scene.id] ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3 w-3" />
+                              )}
+                              <span>{safeFrame ? "Generate Ulang" : "Bikin Visual"}</span>
+                            </button>
+                          ) : null}
                           <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-1 text-[10px] font-semibold text-[#141414] hover:bg-white">
                             <ImagePlus className="h-3 w-3" />
                             <span>{safeFrame ? "Ganti Frame" : "Unggah Frame"}</span>
@@ -453,6 +614,205 @@ export function StoryboardSection({
           setConfirmDeleteId(null);
         }}
       />
+
+      {visualModalScene ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setVisualModalScene(null)}
+        >
+          <form
+            onSubmit={(e) => void handleGenerateSubmit(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#141414]">
+                  Bikin Visual Frame — S{String(visualModalScene.order).padStart(2, "0")}
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#5C5752]">
+                  Terhubung ke aistudio2api. Jika model limit, otomatis rotasi ke model gambar lain.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVisualModalScene(null)}
+                aria-label="Tutup modal"
+                className="rounded-lg p-1 text-[#5C5752] hover:bg-[#F7F5F2] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-[#141414]">Prompt Visual</span>
+                <textarea
+                  rows={4}
+                  required
+                  value={visualPrompt}
+                  onChange={(e) => setVisualPrompt(e.target.value)}
+                  placeholder="Jelaskan komposisi, objek, suasana, pencahayaan..."
+                  className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 text-xs leading-relaxed text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <label className="block sm:col-span-1">
+                  <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Model (Auto Rotasi)</span>
+                  <select
+                    value={visualModel}
+                    onChange={(e) => setVisualModel(e.target.value)}
+                    className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-2 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+                  >
+                    {IMAGE_MODEL_OPTIONS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Gaya</span>
+                  <select
+                    value={visualStyle}
+                    onChange={(e) => setVisualStyle(e.target.value as "free" | "storyboard" | "editorial" | "flat")}
+                    className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-2 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+                  >
+                    {IMAGE_STYLE_OPTIONS.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Rasio</span>
+                  <select
+                    value={visualAspect}
+                    onChange={(e) => setVisualAspect(e.target.value as "4:5" | "9:16" | "1:1" | "16:9")}
+                    className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-2 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+                  >
+                    <option value="4:5">4:5 (Feed)</option>
+                    <option value="9:16">9:16 (Reels)</option>
+                    <option value="1:1">1:1 (Persegi)</option>
+                    <option value="16:9">16:9 (Lanskap)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setVisualModalScene(null)}
+                className="rounded-full border border-[#EAE6E0] px-4 py-2 text-xs font-semibold text-[#141414] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Generate Frame</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {reviseModal ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !revisingMode && setReviseModal(null)}
+        >
+          <form
+            onSubmit={(e) => void handleReviseSubmit(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#141414]">
+                  {reviseModal === "storyboard" ? "Revisi Storyboard dengan AI" : "Revisi Brief dengan AI"}
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#5C5752]">
+                  {reviseModal === "storyboard"
+                    ? "Masukkan arahan revisi untuk memperbarui urutan, durasi, deskripsi visual, teks layar, dan VO."
+                    : "Masukkan arahan revisi untuk memperbarui isi brief langsung dari halaman Storyboard."}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(revisingMode)}
+                onClick={() => setReviseModal(null)}
+                aria-label="Tutup modal"
+                className="rounded-lg p-1 text-[#5C5752] hover:bg-[#F7F5F2] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <textarea
+                rows={4}
+                required
+                autoFocus
+                value={revisePrompt}
+                onChange={(e) => setRevisePrompt(e.target.value)}
+                placeholder={
+                  reviseModal === "storyboard"
+                    ? "Contoh: Buat transisi lebih sinematik, pertegas lighting golden hour di tiap scene, dan ringkas teks layar."
+                    : "Contoh: Ubah nada lebih hangat khas Arek Suroboyo, tambahkan CTA komentar & simpan."
+                }
+                className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 text-xs leading-relaxed text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+              />
+
+              {reviseModal === "brief" ? (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[#141414]">
+                  <input
+                    type="checkbox"
+                    checked={reviseSyncSb}
+                    onChange={(e) => setReviseSyncSb(e.target.checked)}
+                    className="h-4 w-4 accent-[#BE2930]"
+                  />
+                  <span>Tarik &amp; perbarui scene Storyboard otomatis</span>
+                </label>
+              ) : null}
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(revisingMode)}
+                onClick={() => setReviseModal(null)}
+                className="rounded-full border border-[#EAE6E0] px-4 py-2 text-xs font-semibold text-[#141414] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(revisingMode)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-60 cursor-pointer"
+              >
+                {revisingMode ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                <span>{revisingMode ? "Merevisi..." : reviseModal === "storyboard" ? "Terapkan Revisi" : "Revisi Brief"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }
