@@ -682,7 +682,7 @@ export function ChatConversationStream({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="ai-dark-scroll relative flex-1 overflow-y-auto px-4 pb-16 pt-6 sm:px-10 sm:pb-12 [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:pb-6 [@media(max-height:520px)]:pt-3 [overflow-anchor:none]"
+        className="ai-dark-scroll relative flex-1 overflow-y-auto [scrollbar-gutter:stable] px-4 pb-16 pt-6 sm:px-10 sm:pb-12 [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:pb-6 [@media(max-height:520px)]:pt-3 [overflow-anchor:none]"
       >
         <div
           ref={streamContentRef}

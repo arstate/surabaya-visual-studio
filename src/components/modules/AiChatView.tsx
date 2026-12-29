@@ -1502,16 +1502,16 @@ export function AiChatView({
               onVisibleSourcesChange={setAlignComposerLeft}
             />
 
-            {/* Bottom Composer — shifts left smoothly to match the stream column whenever a right Sources card is visible */}
-            <div className="ai-dock-in shrink-0 px-3 pb-20 pt-1.5 sm:px-8 lg:px-10 lg:pb-5 [@media(max-height:520px)]:pb-16 [@media(max-height:520px)]:pt-1">
+            {/* Bottom Composer — exact scrollbar-gutter & padding match with stream */}
+            <div className="ai-dock-in ai-dark-scroll shrink-0 overflow-y-auto [scrollbar-gutter:stable] px-4 pb-20 pt-1.5 sm:px-10 lg:pb-5 [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:pb-16 [@media(max-height:520px)]:pt-1">
               <div
                 className={`mx-auto w-full ${
-                  alignComposerLeft ? "xl:max-w-[1096px]" : "max-w-[740px]"
+                  alignComposerLeft ? "max-w-[740px] xl:max-w-[1096px]" : "max-w-[740px]"
                 }`}
               >
                 <div
-                  className={`w-full max-w-[740px] ${
-                    alignComposerLeft ? "xl:mx-0" : "mx-auto"
+                  className={`w-full min-w-0 ${
+                    alignComposerLeft ? "xl:max-w-[calc(100%-356px)]" : "mx-auto max-w-[740px]"
                   }`}
                 >
                   {composer}
