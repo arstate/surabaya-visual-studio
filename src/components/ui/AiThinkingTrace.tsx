@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Brain, ChevronDown, Database, Wrench } from "lucide-react";
 import type { ChatTraceNode } from "@/types/studio";
 
@@ -84,7 +84,7 @@ function nodeIcon(type: ChatTraceNode["type"], failed: boolean) {
   return <Wrench className={cls} aria-hidden="true" />;
 }
 
-function TraceRow({
+const TraceRow = memo(function TraceRow({
   node,
   first,
   last,
@@ -125,8 +125,8 @@ function TraceRow({
     <div
       className="relative flex w-full flex-col"
       style={{
-        animation: "agent-row-in 420ms cubic-bezier(0.16,1,0.3,1) both",
-        animationDelay: `${70 + index * 70}ms`,
+        animation: "agent-row-in 320ms cubic-bezier(0.16,1,0.3,1) both",
+        animationDelay: `${Math.min(index, 6) * 50}ms`,
       }}
     >
       <ActivityRail hasPredecessor={!first} continues={!last || open} failed={failed} />
@@ -185,7 +185,7 @@ function TraceRow({
           {expandable ? (
             <span className="flex size-4 shrink-0 items-center justify-center text-[#5C5752] transition-colors group-hover/chip:text-[#141414]">
               <ChevronDown
-                className={`size-3 transition-transform duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                className={`size-3 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                   open ? "rotate-0" : "-rotate-90"
                 }`}
               />
@@ -194,54 +194,45 @@ function TraceRow({
         </button>
       </div>
 
-      {expandable ? (
-        <div
-          className={`grid transition-[grid-template-rows,opacity] duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
-          }`}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div style={{ paddingLeft: isThought ? 48 : 56 }}>
-              {isThought ? (
-                <div
-                  ref={viewportRef}
-                  className="max-h-[168px] overflow-y-auto py-1 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                  style={{
-                    maxHeight: THOUGHT_MAX_H,
-                    WebkitMaskImage: mask,
-                    maskImage: mask,
-                  }}
-                >
-                  <div className="flex flex-col gap-1 border-l border-[#EAE6E0] pl-3">
-                    {lines.map((line, i) => (
-                      <p
-                        key={i}
-                        className="m-0 text-[12px] leading-[19px] text-[#5C5752]"
-                        style={{ animation: "agent-fade 320ms cubic-bezier(0.16,1,0.3,1) both" }}
-                      >
-                        {line}
-                      </p>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="my-1 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 font-mono text-[11px] leading-[18px] text-[#141414]">
-                  {lines.map((line, i) => (
-                    <div key={i} className="truncate">
-                      {line}
-                    </div>
-                  ))}
-                </div>
-              )}
+      {expandable && open ? (
+        <div className="ai-trace-expand" style={{ paddingLeft: isThought ? 48 : 56 }}>
+          {isThought ? (
+            <div
+              ref={viewportRef}
+              className="max-h-[168px] overflow-y-auto py-1 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              style={{
+                maxHeight: THOUGHT_MAX_H,
+                WebkitMaskImage: mask,
+                maskImage: mask,
+              }}
+            >
+              <div className="flex flex-col gap-1 border-l border-[#EAE6E0] pl-3">
+                {lines.map((line, i) => (
+                  <p
+                    key={i}
+                    className="m-0 text-[12px] leading-[19px] text-[#5C5752]"
+                  >
+                    {line}
+                  </p>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="my-1 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 font-mono text-[11px] leading-[18px] text-[#141414]">
+              {lines.map((line, i) => (
+                <div key={i} className="truncate">
+                  {line}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
     </div>
   );
-}
+});
 
-export function AiThinkingTrace({
+export const AiThinkingTrace = memo(function AiThinkingTrace({
   nodes,
   isWorking = false,
   totalElapsedMs,
@@ -251,22 +242,53 @@ export function AiThinkingTrace({
   totalElapsedMs?: number;
 }) {
   const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
-  const [liveMs, setLiveMs] = useState(0);
+  const timerRef = useRef<HTMLSpanElement>(null);
 
+  // Direct DOM timer mutation — zero React re-renders while AI is working.
+  // Automatically pauses when the browser tab is hidden.
   useEffect(() => {
     if (!isWorking) return;
-    setLiveMs(0);
-    const started = Date.now();
-    const timer = setInterval(() => setLiveMs(Date.now() - started), 100);
-    return () => clearInterval(timer);
+    const started = performance.now();
+    let timerId: number | null = null;
+
+    const writeElapsed = () => {
+      const el = timerRef.current;
+      if (!el) return;
+      el.textContent = `${((performance.now() - started) / 1000).toFixed(1)}s`;
+    };
+
+    const startTick = () => {
+      if (timerId !== null || document.hidden) return;
+      writeElapsed();
+      timerId = window.setInterval(writeElapsed, 150);
+    };
+
+    const stopTick = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) stopTick();
+      else startTick();
+    };
+
+    startTick();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stopTick();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [isWorking]);
 
-  const totalMs = useMemo(() => {
-    if (isWorking) return liveMs;
+  const staticMs = useMemo(() => {
+    if (isWorking) return undefined;
     if (typeof totalElapsedMs === "number") return totalElapsedMs;
     const sum = nodes.reduce((acc, n) => acc + (n.durationMs ?? 0), 0);
     return sum > 0 ? sum : undefined;
-  }, [isWorking, liveMs, nodes, totalElapsedMs]);
+  }, [isWorking, nodes, totalElapsedMs]);
 
   if (nodes.length === 0) return null;
 
@@ -284,7 +306,7 @@ export function AiThinkingTrace({
         <span className="relative h-[18px] w-[22px] shrink-0">
           <ChevronDown
             aria-hidden="true"
-            className="absolute size-3.5 text-[#5C5752] transition-transform duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="absolute size-3.5 text-[#5C5752] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
             style={{
               left: TRUNK_X - 7,
               top: 2,
@@ -299,34 +321,35 @@ export function AiThinkingTrace({
         ) : (
           <span className="truncate font-normal">{title}</span>
         )}
-        {typeof totalMs === "number" ? (
+        {isWorking ? (
+          <span
+            ref={timerRef}
+            className="ml-1 shrink-0 font-mono text-[10.5px] tabular-nums text-[#5C5752]"
+          >
+            0.0s
+          </span>
+        ) : typeof staticMs === "number" ? (
           <span className="ml-1 shrink-0 font-mono text-[10.5px] tabular-nums text-[#5C5752]">
-            {(totalMs / 1000).toFixed(1)}s
+            {(staticMs / 1000).toFixed(1)}s
           </span>
         ) : null}
       </button>
 
-      <div
-        className={`grid transition-[grid-template-rows,opacity] duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
-        }`}
-      >
-        <div className="min-h-0 overflow-hidden">
-          <div className="flex flex-col pt-0.5">
-            {nodes.map((node, idx) => (
-              <TraceRow
-                key={node.id}
-                node={node}
-                first={idx === 0}
-                last={idx === nodes.length - 1}
-                index={idx}
-                defaultOpen={isWorking && node.type === "reasoning"}
-                isWorking={isWorking}
-              />
-            ))}
-          </div>
+      {expanded ? (
+        <div className="ai-trace-expand flex flex-col pt-0.5">
+          {nodes.map((node, idx) => (
+            <TraceRow
+              key={node.id}
+              node={node}
+              first={idx === 0}
+              last={idx === nodes.length - 1}
+              index={idx}
+              defaultOpen={isWorking && node.type === "reasoning"}
+              isWorking={isWorking}
+            />
+          ))}
         </div>
-      </div>
+      ) : null}
     </div>
   );
-}
+});

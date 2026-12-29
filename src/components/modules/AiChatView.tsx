@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Menu,
   MessageSquarePlus,
@@ -22,7 +22,7 @@ import {
   type ToolId,
 } from "./ai-chat/chat-config";
 import { ChatSessionSidebar } from "./ai-chat/ChatSessionSidebar";
-import { ChatConversationStream } from "./ai-chat/ChatConversationStream";
+import { ChatConversationStream, type StreamTextStore } from "./ai-chat/ChatConversationStream";
 import { ChatComposer } from "./ai-chat/ChatComposer";
 import { useChatAttachments } from "./ai-chat/useChatAttachments";
 import {
@@ -109,14 +109,33 @@ export function AiChatView({
   const abortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const streamContentRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
   const endRef = useRef<HTMLDivElement>(null);
   const streamPendingTextRef = useRef("");
-  const streamTargetMsgIdRef = useRef<string | null>(null);
-  const streamRafRef = useRef<number | null>(null);
+  const streamVisibleTextRef = useRef("");
+  const streamListenersRef = useRef<Set<() => void>>(new Set());
+  const streamTimerRef = useRef<number | null>(null);
   const followRafRef = useRef<number | null>(null);
   const isStreamingRef = useRef(false);
   const programmaticScrollRef = useRef(false);
+
+  const streamStore = useMemo<StreamTextStore>(
+    () => ({
+      get: () => streamVisibleTextRef.current,
+      subscribe: (listener) => {
+        streamListenersRef.current.add(listener);
+        return () => {
+          streamListenersRef.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
+
+  const notifyStreamListeners = useCallback(() => {
+    for (const listener of streamListenersRef.current) listener();
+  }, []);
 
   const activeTool = CHAT_TOOLS.find((t) => t.id === selectedToolId);
   const activeModelMeta =
@@ -194,7 +213,6 @@ export function AiChatView({
       abortRef.current = null;
     }
     flushStreamBuffer();
-    streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
     try {
@@ -297,41 +315,98 @@ export function AiChatView({
     };
   }, [loading]);
 
-  const flushStreamBuffer = useCallback(() => {
-    if (streamRafRef.current !== null) {
-      window.cancelAnimationFrame(streamRafRef.current);
-      streamRafRef.current = null;
+  const scheduleScrollToBottom = useCallback(() => {
+    if (!autoFollowRef.current || followRafRef.current !== null) return;
+    const tick = () => {
+      followRafRef.current = null;
+      const el = scrollRef.current;
+      if (!el || !autoFollowRef.current) return;
+      const target = Math.max(0, el.scrollHeight - el.clientHeight);
+      const diff = target - el.scrollTop;
+      if (diff <= 1) {
+        if (diff > 0) {
+          programmaticScrollRef.current = true;
+          el.scrollTop = target;
+        }
+        return; // Settled — stop rAF completely until next content resize/chunk!
+      }
+      const step = diff > 240 ? diff * 0.42 : diff > 60 ? diff * 0.3 : diff * 0.24;
+      programmaticScrollRef.current = true;
+      el.scrollTop = Math.min(target, el.scrollTop + Math.max(1, step));
+      followRafRef.current = window.requestAnimationFrame(tick);
+    };
+    followRafRef.current = window.requestAnimationFrame(tick);
+  }, []);
+
+  const resetStreamBuffer = useCallback(() => {
+    if (streamTimerRef.current !== null) {
+      window.clearTimeout(streamTimerRef.current);
+      streamTimerRef.current = null;
     }
-    const targetId = streamTargetMsgIdRef.current;
+    streamPendingTextRef.current = "";
+    streamVisibleTextRef.current = "";
+    notifyStreamListeners();
+  }, [notifyStreamListeners]);
+
+  const drainStreamBuffer = useCallback((): string => {
+    if (streamTimerRef.current !== null) {
+      window.clearTimeout(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
+    const full = streamVisibleTextRef.current + streamPendingTextRef.current;
+    streamPendingTextRef.current = "";
+    streamVisibleTextRef.current = full;
+    return full;
+  }, []);
+
+  const flushStreamBuffer = useCallback(() => {
+    if (streamTimerRef.current !== null) {
+      window.clearTimeout(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
     const rem = streamPendingTextRef.current;
     streamPendingTextRef.current = "";
-    if (targetId && rem) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === targetId ? { ...m, content: m.content + rem } : m)),
-      );
+    if (rem) {
+      streamVisibleTextRef.current += rem;
+      notifyStreamListeners();
+      scheduleScrollToBottom();
     }
-  }, []);
+  }, [notifyStreamListeners, scheduleScrollToBottom]);
 
+  // Word-boundary batched streaming commit (~55ms cadence) — zero full-list React re-renders,
+  // zero mid-word wrap jumping on low-end devices.
   const pumpStreamBuffer = useCallback(() => {
-    streamRafRef.current = null;
-    const targetId = streamTargetMsgIdRef.current;
+    streamTimerRef.current = null;
     const pending = streamPendingTextRef.current;
-    if (!targetId || !pending) return;
+    if (!pending) return;
 
-    // Adaptive chars-per-frame: ultra-smooth at 60fps for short chunks, catches up fast for big bursts.
     const len = pending.length;
-    const step = len > 220 ? Math.ceil(len * 0.22) : len > 60 ? 14 : len > 18 ? 6 : 3;
-    const take = pending.slice(0, step);
-    streamPendingTextRef.current = pending.slice(step);
+    let takeLen: number;
+    if (len > 260) {
+      takeLen = Math.ceil(len * 0.35);
+      const nextSpace = pending.indexOf(" ", takeLen);
+      if (nextSpace !== -1 && nextSpace - takeLen < 16) takeLen = nextSpace + 1;
+    } else if (len > 80) {
+      takeLen = 28;
+      const nextSpace = pending.indexOf(" ", takeLen);
+      if (nextSpace !== -1 && nextSpace - takeLen < 14) takeLen = nextSpace + 1;
+    } else if (len > 24) {
+      const nextSpace = pending.indexOf(" ", 10);
+      takeLen = nextSpace !== -1 && nextSpace < 28 ? nextSpace + 1 : 16;
+    } else {
+      takeLen = len;
+    }
 
-    setMessages((prev) =>
-      prev.map((m) => (m.id === targetId ? { ...m, content: m.content + take } : m)),
-    );
+    const take = pending.slice(0, takeLen);
+    streamPendingTextRef.current = pending.slice(takeLen);
+    streamVisibleTextRef.current += take;
+    notifyStreamListeners();
+    scheduleScrollToBottom();
 
     if (streamPendingTextRef.current.length > 0) {
-      streamRafRef.current = window.requestAnimationFrame(pumpStreamBuffer);
+      streamTimerRef.current = window.setTimeout(pumpStreamBuffer, 55);
     }
-  }, []);
+  }, [notifyStreamListeners, scheduleScrollToBottom]);
 
   const handleStreamScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -391,47 +466,24 @@ export function AiChatView({
     };
   }, [isEmpty]);
 
-  // Continuous 60fps rAF lerp scroll while AI is working or streaming (zero scrollIntoView jitter).
+  // Event-driven auto-scroll via ResizeObserver on stream content — zero 60fps idle polling loop.
   useEffect(() => {
     isStreamingRef.current = Boolean(streamingMsgId) || loading;
-    if ((!streamingMsgId && !loading) || isEmpty) {
-      if (followRafRef.current !== null) {
-        window.cancelAnimationFrame(followRafRef.current);
-        followRafRef.current = null;
-      }
-      return;
+    if (isEmpty) return;
+    const contentEl = streamContentRef.current;
+    if (!contentEl) return;
+
+    const ro = new ResizeObserver(() => {
+      if (autoFollowRef.current) scheduleScrollToBottom();
+    });
+    ro.observe(contentEl);
+    if (autoFollowRef.current && isStreamingRef.current) {
+      scheduleScrollToBottom();
     }
-
-    const tick = () => {
-      const el = scrollRef.current;
-      if (el && autoFollowRef.current) {
-        const target = Math.max(0, el.scrollHeight - el.clientHeight);
-        const diff = target - el.scrollTop;
-        if (Math.abs(diff) > 0.5) {
-          // Adaptive lerp: silky at small deltas, keeps right on top of fast streaming bursts.
-          const factor = diff > 220 ? 0.38 : diff > 60 ? 0.26 : 0.2;
-          programmaticScrollRef.current = true;
-          el.scrollTop = Math.min(target, el.scrollTop + diff * factor);
-        } else if (diff !== 0) {
-          programmaticScrollRef.current = true;
-          el.scrollTop = target;
-        }
-      }
-      if (isStreamingRef.current) {
-        followRafRef.current = window.requestAnimationFrame(tick);
-      } else {
-        followRafRef.current = null;
-      }
-    };
-
-    followRafRef.current = window.requestAnimationFrame(tick);
     return () => {
-      if (followRafRef.current !== null) {
-        window.cancelAnimationFrame(followRafRef.current);
-        followRafRef.current = null;
-      }
+      ro.disconnect();
     };
-  }, [streamingMsgId, loading, isEmpty]);
+  }, [streamingMsgId, loading, isEmpty, scheduleScrollToBottom]);
 
   // Reset autoFollow when user sends a new message so it always follows from the very first frame.
   useEffect(() => {
@@ -458,7 +510,7 @@ export function AiChatView({
 
   useEffect(() => {
     return () => {
-      if (streamRafRef.current !== null) window.cancelAnimationFrame(streamRafRef.current);
+      if (streamTimerRef.current !== null) window.clearTimeout(streamTimerRef.current);
       if (followRafRef.current !== null) window.cancelAnimationFrame(followRafRef.current);
     };
   }, []);
@@ -515,7 +567,6 @@ export function AiChatView({
     abortRef.current?.abort();
     abortRef.current = null;
     flushStreamBuffer();
-    streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
     setAlignComposerLeft(false);
@@ -636,7 +687,6 @@ export function AiChatView({
     abortRef.current?.abort();
     abortRef.current = null;
     flushStreamBuffer();
-    streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
     setMessages((prev) => [
@@ -729,6 +779,7 @@ export function AiChatView({
       setSelectedSkillIds([]);
     }
 
+    const partialOnAbortRef = { current: "" };
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -802,10 +853,10 @@ export function AiChatView({
       let finalData: ChatJsonResp | null = null;
       let streamErrorData: ChatJsonResp | null = null;
       const streamBotId = `a_${Date.now()}`;
+      partialOnAbortRef.current = streamBotId;
 
       if (contentType.includes("text/event-stream") && res.body) {
-        streamTargetMsgIdRef.current = streamBotId;
-        streamPendingTextRef.current = "";
+        resetStreamBuffer();
         autoFollowRef.current = true;
         setShowJumpBottom(false);
         setStreamingMsgId(streamBotId);
@@ -841,8 +892,8 @@ export function AiChatView({
           onDelta: (deltaText) => {
             if (!deltaText) return;
             streamPendingTextRef.current += deltaText;
-            if (streamRafRef.current === null) {
-              streamRafRef.current = window.requestAnimationFrame(pumpStreamBuffer);
+            if (streamTimerRef.current === null) {
+              pumpStreamBuffer();
             }
           },
           onToolProgress: (ev) => {
@@ -904,11 +955,14 @@ export function AiChatView({
             );
           },
         });
-        flushStreamBuffer();
-        streamTargetMsgIdRef.current = null;
+        const streamedText = drainStreamBuffer();
         finalData = streamResult.finalData as ChatJsonResp | null;
         streamErrorData = streamResult.errorData as ChatJsonResp | null;
+        if (!finalData && !streamErrorData && streamedText) {
+          streamErrorData = { error: "Aliran jawaban AI terputus sebelum selesai. Silakan klik Coba Lagi." };
+        }
         setStreamingMsgId(null);
+        resetStreamBuffer();
       } else {
         const json = (await res.json()) as ChatJsonResp;
         if (!res.ok || json.ok === false) streamErrorData = json;
@@ -1038,21 +1092,31 @@ export function AiChatView({
         void refreshSessions(false);
       }
     } catch (err) {
-      flushStreamBuffer();
-      streamTargetMsgIdRef.current = null;
+      const partialOnAbort = drainStreamBuffer();
+      resetStreamBuffer();
       setStreamingMsgId(null);
       if ((err as { name?: string })?.name === "AbortError") {
+        const abortTargetId = partialOnAbortRef.current;
         setMessages((prev) =>
-          prev.map((m) =>
-            m.role === "assistant" && m.trace?.some((t) => t.status === "running")
+          prev.map((m) => {
+            if (abortTargetId && m.id === abortTargetId && partialOnAbort) {
+              return {
+                ...m,
+                content: partialOnAbort,
+                trace: m.trace?.map((t) =>
+                  t.status === "running" ? { ...t, status: "error" as const } : t,
+                ),
+              };
+            }
+            return m.role === "assistant" && m.trace?.some((t) => t.status === "running")
               ? {
                   ...m,
                   trace: m.trace.map((t) =>
                     t.status === "running" ? { ...t, status: "error" as const } : t,
                   ),
                 }
-              : m,
-          ),
+              : m;
+          }),
         );
         return;
       }
@@ -1081,28 +1145,38 @@ export function AiChatView({
     }
   };
 
-  const handleRegenerateLast = () => {
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
+
+  const handleQuickSend = useCallback((text: string, tool?: ToolId | null) => {
+    void sendMessageRef.current(text, tool);
+  }, []);
+
+  const handleRegenerateLast = useCallback(() => {
     if (loading || streamingMsgId) return;
     const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === "user");
     if (lastUserIdx === -1) return;
     const userIdx = messages.length - 1 - lastUserIdx;
     const targetUser = messages[userIdx];
-    void sendMessage(targetUser.content, (targetUser.tool as ToolId | undefined) ?? null, {
+    void sendMessageRef.current(targetUser.content, (targetUser.tool as ToolId | undefined) ?? null, {
       replaceFromMessageId: targetUser.id,
       overridePosts: referencedPostsToArchive(targetUser.referencedPosts),
       overrideAttachments: targetUser.attachments,
     });
-  };
+  }, [loading, streamingMsgId, messages]);
 
-  const handleEditAndResend = (messageId: string, newContent: string) => {
-    if (loading || streamingMsgId) return;
-    const targetUser = messages.find((m) => m.id === messageId);
-    void sendMessage(newContent, (targetUser?.tool as ToolId | undefined) ?? null, {
-      replaceFromMessageId: messageId,
-      overridePosts: referencedPostsToArchive(targetUser?.referencedPosts),
-      overrideAttachments: targetUser?.attachments,
-    });
-  };
+  const handleEditAndResend = useCallback(
+    (messageId: string, newContent: string) => {
+      if (loading || streamingMsgId) return;
+      const targetUser = messages.find((m) => m.id === messageId);
+      void sendMessageRef.current(newContent, (targetUser?.tool as ToolId | undefined) ?? null, {
+        replaceFromMessageId: messageId,
+        overridePosts: referencedPostsToArchive(targetUser?.referencedPosts),
+        overrideAttachments: targetUser?.attachments,
+      });
+    },
+    [loading, streamingMsgId, messages],
+  );
 
   const liveNodes: ChatTraceNode[] = buildLiveTraceNodes({
     activeTool,
@@ -1209,7 +1283,7 @@ export function AiChatView({
     >
       {/* Drag & drop overlay */}
       {isDraggingFiles ? (
-        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA]/85 p-6 backdrop-blur-xs">
+        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA]/94 p-6">
           <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#BE2930] bg-white px-10 py-8 text-center shadow-2xl">
             <Paperclip className="h-7 w-7 text-[#BE2930]" />
             <p className="text-sm font-bold text-[#141414]">Lepaskan berkas di sini</p>
@@ -1225,7 +1299,7 @@ export function AiChatView({
           aria-modal="true"
           aria-label={`Pratinjau ${lightboxImage.name}`}
           onClick={() => setLightboxImage(null)}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4 backdrop-blur-xs"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/65 p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1264,7 +1338,7 @@ export function AiChatView({
       {mobileSessionsOpen ? (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div
-            className="ai-backdrop-in fixed inset-0 bg-[#141414]/35 backdrop-blur-xs"
+            className="ai-backdrop-in fixed inset-0 bg-[#141414]/50"
             onClick={() => setMobileSessionsOpen(false)}
           />
           <div className="ai-drawer-in relative z-10 h-full w-[264px] border-r border-[#EAE6E0] shadow-xl">
@@ -1359,17 +1433,19 @@ export function AiChatView({
               compactSummary={compactSummary}
               loading={loading}
               streamingMsgId={streamingMsgId}
+              streamStore={streamStore}
               followUpPool={followUpPool}
               livePhase={livePhase}
               liveNodes={liveNodes}
               scrollRef={scrollRef}
+              streamContentRef={streamContentRef}
               endRef={endRef}
               showJumpBottom={showJumpBottom}
               onScroll={handleStreamScroll}
               onJumpBottom={jumpToBottom}
               onOpenImage={setLightboxImage}
               onExecuteAction={onExecuteAction}
-              onSendMessage={(text, tool) => void sendMessage(text, tool)}
+              onSendMessage={handleQuickSend}
               onRegenerateLast={handleRegenerateLast}
               onEditAndResend={handleEditAndResend}
               onVisibleSourcesChange={setAlignComposerLeft}
@@ -1378,12 +1454,12 @@ export function AiChatView({
             {/* Bottom Composer — shifts left smoothly to match the stream column whenever a right Sources card is visible */}
             <div className="ai-dock-in shrink-0 px-4 pb-24 pt-2 sm:px-10 lg:pb-6">
               <div
-                className={`mx-auto w-full transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`mx-auto w-full ${
                   alignComposerLeft ? "xl:max-w-[1096px]" : "max-w-[740px]"
                 }`}
               >
                 <div
-                  className={`w-full max-w-[740px] transition-[margin] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  className={`w-full max-w-[740px] ${
                     alignComposerLeft ? "xl:mx-0" : "mx-auto"
                   }`}
                 >

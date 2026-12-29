@@ -265,7 +265,7 @@ export function ChatComposer({
                     )}
 
                     {isImg && att.uploading ? (
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[11px] bg-white/75 backdrop-blur-xs">
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[11px] bg-white/85">
                         <Loader2 className="h-4 w-4 animate-spin text-[#BE2930]" />
                       </span>
                     ) : null}

@@ -112,19 +112,24 @@
   border-radius: 999px;
 }
 
-/* ── AI Chat Motion (OpenCode Web Remote inspired: calm deceleration, generous settling, zero snappy jerk) ── */
-@keyframes agent-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+/* ── AI Chat Motion (Compositor-only for low-end 60fps: transform & opacity only) ── */
+@keyframes agent-pulse-opacity {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
 @keyframes agent-fade {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes agent-row-in {
-  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ai-trace-expand {
+  from { opacity: 0; transform: translate3d(0, -4px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
@@ -212,61 +217,62 @@
 }
 
 .ai-btn-press {
-  transition-property: transform, background-color, border-color, color, opacity, box-shadow;
-  transition-duration: 300ms;
+  transition-property: transform, background-color, border-color, color, opacity;
+  transition-duration: 200ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform;
 }
 
 .ai-btn-press:active:not(:disabled) {
-  transform: scale(0.955);
-  transition-duration: 120ms;
+  transform: scale(0.96);
+  transition-duration: 100ms;
 }
 
 .ai-popover-up {
   transform-origin: bottom left;
-  animation: ai-pop-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ai-pop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .ai-popover-up-right {
   transform-origin: bottom right;
-  animation: ai-pop-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ai-pop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .ai-modal-in {
   transform-origin: center center;
-  animation: ai-modal-in 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: ai-modal-in 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .ai-msg-in {
-  animation: ai-msg-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ai-msg-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .ai-user-msg-in {
   transform-origin: bottom right;
-  animation: ai-user-msg-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ai-user-msg-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ai-bot-msg-in {
-  animation: ai-bot-msg-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ai-bot-msg-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Compositor-only pulse — zero background-clip text repaint on low-end GPUs */
 .ai-working-shimmer {
-  background: linear-gradient(
-    90deg,
-    #5c5752 0%,
-    #5c5752 38%,
-    #141414 50%,
-    #5c5752 62%,
-    #5c5752 100%
-  );
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: agent-shimmer 2.1s linear infinite;
+  color: #141414;
+  animation: agent-pulse-opacity 1.8s ease-in-out infinite;
+}
+
+.ai-trace-expand {
+  animation: ai-trace-expand 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* CSS containment for settled chat message rows & long histories */
+.ai-msg-settled {
+  contain: layout paint style;
+}
+
+.ai-msg-offscreen {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 }
 
 .ai-dock-in {
@@ -300,22 +306,19 @@
 
 .ai-panel-in {
   transform-origin: center right;
-  animation: ai-panel-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ai-panel-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ai-sidebar-panel {
   transition:
-    width 400ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 300ms ease;
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms ease;
 }
 
 .ai-composer-card {
   transition:
-    border-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 360ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 340ms cubic-bezier(0.16, 1, 0.3, 1);
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .ai-composer-card:focus-within {
@@ -325,7 +328,7 @@
 }
 
 .ai-textarea-smooth {
-  transition: height 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Height auto-adjusted cleanly via JS without per-frame layout transition */
 }
 
 .review-card-glow {

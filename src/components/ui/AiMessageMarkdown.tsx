@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 
 function CodeBlockWithCopy({ lang, code }: { lang: string; code: string }) {
@@ -37,10 +37,12 @@ function CodeBlockWithCopy({ lang, code }: { lang: string; code: string }) {
   );
 }
 
+const INLINE_RE = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[\s\S]+?\*\*|`[^`\n]+`|\*[^*\n]+\*)/g;
+
 function renderInline(text: string, depth = 0): ReactNode[] {
   if (depth > 3) return [text];
   const tokens: ReactNode[] = [];
-  const re = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[\s\S]+?\*\*|`[^`\n]+`|\*[^*\n]+\*)/g;
+  const re = new RegExp(INLINE_RE.source, "g");
   let last = 0;
   let idx = 0;
   let m: RegExpExecArray | null;
@@ -112,14 +114,41 @@ function splitTableRow(line: string): string[] {
     .map((cell) => cell.trim());
 }
 
-export function AiMessageMarkdown({
-  content,
-  streaming = false,
-}: {
-  content: string;
-  streaming?: boolean;
-}) {
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
+/**
+ * Splits normalized markdown into immutable completed prefix chunks and the active tail chunk
+ * (adapted from OpenCode V2 stream_prefix pattern). During streaming, only the tail re-parses.
+ */
+function splitCompletedMarkdownPrefix(content: string): { prefix: string; tail: string } {
+  const normalized = content.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  let inFence = false;
+  let lastSafeEndLine = -1;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith("```")) {
+      inFence = !inFence;
+      if (!inFence && i + 1 < lines.length && lines[i + 1].trim() === "") {
+        lastSafeEndLine = i + 1;
+      }
+      continue;
+    }
+    if (!inFence && trimmed === "" && i < lines.length - 1) {
+      // Wait for at least one non-empty line after blank boundary before freezing prefix
+      // so tables/lists don't split across blank edge mid-chunk.
+      lastSafeEndLine = i;
+    }
+  }
+
+  if (lastSafeEndLine < 0) return { prefix: "", tail: normalized };
+  const prefix = lines.slice(0, lastSafeEndLine + 1).join("\n");
+  const tail = lines.slice(lastSafeEndLine + 1).join("\n");
+  return { prefix, tail };
+}
+
+function parseMarkdownBlocks(text: string, keyPrefix: string): ReactNode[] {
+  if (!text) return [];
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
   let key = 0;
@@ -135,7 +164,7 @@ export function AiMessageMarkdown({
 
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push(<hr key={`hr${key++}`} className="my-2 border-[#EAE6E0]" />);
+      blocks.push(<hr key={`${keyPrefix}-hr${key++}`} className="my-2 border-[#EAE6E0]" />);
       i += 1;
       continue;
     }
@@ -150,7 +179,13 @@ export function AiMessageMarkdown({
         i += 1;
       }
       if (i < lines.length) i += 1;
-      blocks.push(<CodeBlockWithCopy key={`pre${key++}`} lang={lang} code={codeLines.join("\n")} />);
+      blocks.push(
+        <CodeBlockWithCopy
+          key={`${keyPrefix}-pre${key++}`}
+          lang={lang}
+          code={codeLines.join("\n")}
+        />,
+      );
       continue;
     }
 
@@ -169,7 +204,7 @@ export function AiMessageMarkdown({
       }
       blocks.push(
         <div
-          key={`tbl${key++}`}
+          key={`${keyPrefix}-tbl${key++}`}
           className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#EAE6E0] bg-white"
         >
           <table className="w-full border-collapse text-left text-[12.5px]">
@@ -208,7 +243,7 @@ export function AiMessageMarkdown({
       const lvl = hMatch[1].length;
       blocks.push(
         <h3
-          key={`h${key++}`}
+          key={`${keyPrefix}-h${key++}`}
           className={`flex items-center gap-2 font-semibold tracking-tight text-[#141414] ${
             lvl === 1
               ? "pt-1.5 text-[15.5px]"
@@ -233,7 +268,7 @@ export function AiMessageMarkdown({
       }
       blocks.push(
         <blockquote
-          key={`q${key++}`}
+          key={`${keyPrefix}-q${key++}`}
           className="rounded-r-xl border-l-2 border-[#BE2930]/65 bg-[#F7F5F2] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#5C5752]"
         >
           {renderInline(qLines.join(" "))}
@@ -258,7 +293,7 @@ export function AiMessageMarkdown({
       if (isSlideList) {
         blocks.push(
           <div
-            key={`slides${key++}`}
+            key={`${keyPrefix}-slides${key++}`}
             className="space-y-1.5 rounded-xl border border-[#EAE6E0] bg-[#FCFBF9] p-2.5"
           >
             {items.map((it, idx) => {
@@ -292,7 +327,7 @@ export function AiMessageMarkdown({
       } else if (isKvList) {
         blocks.push(
           <ul
-            key={`kv${key++}`}
+            key={`${keyPrefix}-kv${key++}`}
             className="divide-y divide-[#EAE6E0] overflow-hidden rounded-xl border border-[#EAE6E0] bg-[#FCFBF9]"
           >
             {items.map((it, idx) => {
@@ -322,7 +357,7 @@ export function AiMessageMarkdown({
         );
       } else {
         blocks.push(
-          <ul key={`ul${key++}`} className="space-y-1.5 pl-0.5">
+          <ul key={`${keyPrefix}-ul${key++}`} className="space-y-1.5 pl-0.5">
             {items.map((it, idx) => (
               <li
                 key={idx}
@@ -350,7 +385,7 @@ export function AiMessageMarkdown({
         i += 1;
       }
       blocks.push(
-        <ol key={`ol${key++}`} className="space-y-2 pl-0.5">
+        <ol key={`${keyPrefix}-ol${key++}`} className="space-y-2 pl-0.5">
           {items.map((it, idx) => (
             <li
               key={idx}
@@ -388,15 +423,43 @@ export function AiMessageMarkdown({
       i += 1;
     }
     blocks.push(
-      <p key={`p${key++}`} className="text-[13.5px] leading-[1.68] text-[#141414]">
+      <p key={`${keyPrefix}-p${key++}`} className="text-[13.5px] leading-[1.68] text-[#141414]">
         {renderInline(pLines.join(" "))}
       </p>,
     );
   }
 
+  return blocks;
+}
+
+const FrozenMarkdownPrefix = memo(function FrozenMarkdownPrefix({
+  prefix,
+}: {
+  prefix: string;
+}) {
+  const blocks = useMemo(() => parseMarkdownBlocks(prefix, "pfx"), [prefix]);
+  if (blocks.length === 0) return null;
+  return <>{blocks}</>;
+});
+
+export const AiMessageMarkdown = memo(function AiMessageMarkdown({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  const { prefix, tail } = useMemo(() => {
+    if (!streaming) return { prefix: "", tail: content };
+    return splitCompletedMarkdownPrefix(content);
+  }, [content, streaming]);
+
+  const tailBlocks = useMemo(() => parseMarkdownBlocks(tail, "tail"), [tail]);
+
   return (
     <div className="space-y-3 break-words">
-      {blocks}
+      {prefix ? <FrozenMarkdownPrefix prefix={prefix} /> : null}
+      {tailBlocks}
       {streaming ? (
         <span
           aria-hidden="true"
@@ -405,4 +468,4 @@ export function AiMessageMarkdown({
       ) : null}
     </div>
   );
-}
+});
