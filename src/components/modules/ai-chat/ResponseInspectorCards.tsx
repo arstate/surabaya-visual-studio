@@ -7,6 +7,8 @@ import {
   ExternalLink,
   Globe,
   Instagram,
+  Link2,
+  X,
 } from "lucide-react";
 import type { ChatMessage, ChatReferencedPost, ChatTraceLink, ChatTraceNode } from "@/types/studio";
 
@@ -438,8 +440,10 @@ export function InlineSourceCarousel({ sources }: { sources: ChatTraceLink[] }) 
  */
 export function ResponseSourcesPanel({
   sources,
+  onClose,
 }: {
   sources: ChatTraceLink[];
+  onClose?: () => void;
 }) {
   const [showAll, setShowAll] = useState(false);
   if (sources.length === 0) return null;
@@ -450,30 +454,42 @@ export function ResponseSourcesPanel({
   return (
     <aside
       aria-label="Sumber yang dipakai respon AI"
-      className="ai-panel-in flex w-full flex-col rounded-2xl border border-[#EAE6E0] bg-white p-3 shadow-[0_2px_10px_-4px_rgba(20,20,20,0.06)]"
+      className="ai-panel-in flex w-full flex-col rounded-2xl border border-[#EAE6E0] bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(20,20,20,0.06)]"
     >
-      <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
+      <div className="mb-3 flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2">
-          <h3 className="text-[11.5px] font-semibold tracking-tight text-[#141414]">
-            Sumber Dipakai
+          <h3 className="text-[12px] font-semibold tracking-tight text-[#141414]">
+            Sumber
           </h3>
           <span className="rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#5C5752]">
             {sources.length}
           </span>
         </div>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup sumber respon ini"
+            title="Tutup sumber"
+            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#8E877E] transition-colors hover:bg-[#F2EFEA] hover:text-[#141414]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
 
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col divide-y divide-[#F0ECE6]">
         {visible.map((item) => {
           const host = domainOf(item.url);
-          const sourceLabel = item.source && item.source !== host ? `${item.source} · ${host}` : host || item.source;
+          const sourceLabel =
+            item.source && item.source !== host ? `${item.source} · ${host}` : host || item.source;
           return (
-            <li key={item.url}>
+            <li key={item.url} className="py-2.5 first:pt-0 last:pb-0">
               <a
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group block rounded-xl border border-[#EAE6E0] bg-[#FCFBF9] p-2.5 transition-colors hover:border-[#BE2930]/40 hover:bg-white"
+                className="group block rounded-xl p-1.5 -mx-1.5 transition-colors hover:bg-[#F7F5F2]"
               >
                 {/* Header: Favicon + source · domain + external icon */}
                 <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -490,20 +506,14 @@ export function ResponseSourcesPanel({
                 </div>
 
                 {/* Body: title/meta left + thumbnail right */}
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 text-[12px] font-semibold leading-snug text-[#141414] [overflow-wrap:anywhere] group-hover:text-[#8E1E24]">
+                    <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[#141414] [overflow-wrap:anywhere] group-hover:text-[#8E1E24]">
                       {item.title}
                     </p>
-                    {item.meta ? (
-                      <p className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-[#8E877E]">
-                        {item.meta}
-                      </p>
-                    ) : (
-                      <p className="mt-1 truncate text-[10.5px] text-[#8E877E]">
-                        {host}
-                      </p>
-                    )}
+                    <p className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-[#8E877E]">
+                      {item.meta || host}
+                    </p>
                   </div>
                   <RightThumbnail item={item} />
                 </div>
@@ -533,5 +543,30 @@ export function ResponseSourcesPanel({
         </button>
       ) : null}
     </aside>
+  );
+}
+
+export function SourcesReopenPill({
+  sources,
+  onOpen,
+}: {
+  sources: ChatTraceLink[];
+  onOpen: () => void;
+}) {
+  if (sources.length === 0) return null;
+  const first = sources[0];
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="ai-btn-press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-2.5 py-0.5 text-[10.5px] font-medium text-[#5C5752] hover:border-[#BE2930]/40 hover:bg-[#FCECEC] hover:text-[#8E1E24]"
+    >
+      <Link2 className="h-3 w-3 text-[#BE2930]" aria-hidden="true" />
+      <span className="max-w-[120px] truncate">{first.source || domainOf(first.url)}</span>
+      {sources.length > 1 ? (
+        <span className="tabular-nums text-[#8E877E]">+{sources.length - 1}</span>
+      ) : null}
+      <span className="text-[#8E877E]">· Lihat</span>
+    </button>
   );
 }

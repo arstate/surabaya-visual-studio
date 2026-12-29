@@ -115,6 +115,7 @@ export function AiChatView({
   const streamRafRef = useRef<number | null>(null);
   const followRafRef = useRef<number | null>(null);
   const isStreamingRef = useRef(false);
+  const programmaticScrollRef = useRef(false);
 
   const activeTool = CHAT_TOOLS.find((t) => t.id === selectedToolId);
   const activeModelMeta =
@@ -334,8 +335,13 @@ export function AiChatView({
   const handleStreamScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // Ignore programmatic scroll ticks emitted by our rAF follower so it doesn't falsely disable auto-follow.
+    if (programmaticScrollRef.current) {
+      programmaticScrollRef.current = false;
+      return;
+    }
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const nearBottom = distance < 72;
+    const nearBottom = distance < (isStreamingRef.current ? 160 : 72);
     autoFollowRef.current = nearBottom;
     setShowJumpBottom(!nearBottom);
   }, []);
@@ -353,6 +359,13 @@ export function AiChatView({
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY < -2) {
         autoFollowRef.current = false;
+        setShowJumpBottom(true);
+      } else if (e.deltaY > 2) {
+        const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+        if (dist < 140) {
+          autoFollowRef.current = true;
+          setShowJumpBottom(false);
+        }
       }
     };
     let lastTouchY: number | null = null;
@@ -363,6 +376,7 @@ export function AiChatView({
       const y = e.touches[0]?.clientY;
       if (lastTouchY !== null && y !== undefined && y - lastTouchY > 6) {
         autoFollowRef.current = false;
+        setShowJumpBottom(true);
       }
       if (y !== undefined) lastTouchY = y;
     };
@@ -376,10 +390,10 @@ export function AiChatView({
     };
   }, [isEmpty]);
 
-  // Continuous 60fps rAF lerp scroll while AI is streaming (zero scrollIntoView jitter).
+  // Continuous 60fps rAF lerp scroll while AI is working or streaming (zero scrollIntoView jitter).
   useEffect(() => {
-    isStreamingRef.current = Boolean(streamingMsgId);
-    if (!streamingMsgId || isEmpty) {
+    isStreamingRef.current = Boolean(streamingMsgId) || loading;
+    if ((!streamingMsgId && !loading) || isEmpty) {
       if (followRafRef.current !== null) {
         window.cancelAnimationFrame(followRafRef.current);
         followRafRef.current = null;
@@ -392,11 +406,13 @@ export function AiChatView({
       if (el && autoFollowRef.current) {
         const target = Math.max(0, el.scrollHeight - el.clientHeight);
         const diff = target - el.scrollTop;
-        if (Math.abs(diff) > 0.75) {
-          // Higher lerp factor prevents lagging behind very fast streaming output while staying silky.
-          const factor = diff > 240 ? 0.34 : 0.2;
-          el.scrollTop += diff * factor;
+        if (Math.abs(diff) > 0.5) {
+          // Adaptive lerp: silky at small deltas, keeps right on top of fast streaming bursts.
+          const factor = diff > 220 ? 0.38 : diff > 60 ? 0.26 : 0.2;
+          programmaticScrollRef.current = true;
+          el.scrollTop = Math.min(target, el.scrollTop + diff * factor);
         } else if (diff !== 0) {
+          programmaticScrollRef.current = true;
           el.scrollTop = target;
         }
       }
@@ -414,7 +430,15 @@ export function AiChatView({
         followRafRef.current = null;
       }
     };
-  }, [streamingMsgId, isEmpty]);
+  }, [streamingMsgId, loading, isEmpty]);
+
+  // Reset autoFollow when user sends a new message so it always follows from the very first frame.
+  useEffect(() => {
+    if (loading) {
+      autoFollowRef.current = true;
+      setShowJumpBottom(false);
+    }
+  }, [loading]);
 
   // Smooth one-shot scroll when a new user turn starts or finishes (non-streaming changes).
   useEffect(() => {

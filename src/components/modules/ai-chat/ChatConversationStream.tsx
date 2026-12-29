@@ -24,6 +24,7 @@ import {
   collectUsedSources,
   InlineSourceCarousel,
   ResponseSourcesPanel,
+  SourcesReopenPill,
 } from "./ResponseInspectorCards";
 import type {
   ChatMessage,
@@ -203,6 +204,7 @@ export function ChatConversationStream({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [dismissedSourcesIds, setDismissedSourcesIds] = useState<Record<string, boolean>>({});
 
   const copyMessage = async (id: string, text: string) => {
     try {
@@ -283,6 +285,8 @@ export function ChatConversationStream({
               ? collectUsedSources(m.content, messageTraceNodes, m.referencedPosts)
               : [];
           const hasSources = usedSources.length > 0;
+          const isSourcesDismissed = Boolean(dismissedSourcesIds[m.id]);
+          const showRightCard = hasSources && !isSourcesDismissed;
 
           return (
             <div
@@ -290,7 +294,7 @@ export function ChatConversationStream({
               className={`group/msg mx-auto flex w-full transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 m.role === "user"
                   ? "ai-user-msg-in max-w-[740px] justify-end"
-                  : hasSources
+                  : showRightCard
                     ? "max-w-[740px] flex-col gap-3 xl:max-w-[1096px] xl:flex-row xl:items-start xl:gap-6"
                     : "max-w-[740px] flex-col"
               }`}
@@ -299,7 +303,7 @@ export function ChatConversationStream({
                 className={
                   m.role === "user"
                     ? "max-w-[85%] sm:max-w-[72%]"
-                    : hasSources
+                    : showRightCard
                       ? "min-w-0 w-full flex-1 space-y-2 xl:max-w-[740px]"
                       : "min-w-0 w-full space-y-2"
                 }
@@ -463,6 +467,18 @@ export function ChatConversationStream({
                     }`}
                   >
                     {timeStr ? <span className="tabular-nums">{timeStr}</span> : null}
+                    {hasSources && isSourcesDismissed ? (
+                      <SourcesReopenPill
+                        sources={usedSources}
+                        onOpen={() =>
+                          setDismissedSourcesIds((prev) => {
+                            const next = { ...prev };
+                            delete next[m.id];
+                            return next;
+                          })
+                        }
+                      />
+                    ) : null}
                     {m.role === "assistant" && m.model && m.model !== "error" ? (
                       <span className="rounded border border-[#EAE6E0] bg-[#F7F5F2] px-1.5 py-0.5 text-[9.5px] font-medium text-[#5C5752]">
                         {m.model}
@@ -533,9 +549,14 @@ export function ChatConversationStream({
                 ) : null}
               </div>
 
-              {hasSources ? (
+              {showRightCard ? (
                 <div className="w-full min-w-0 xl:sticky xl:top-3 xl:w-[332px] xl:shrink-0">
-                  <ResponseSourcesPanel sources={usedSources} />
+                  <ResponseSourcesPanel
+                    sources={usedSources}
+                    onClose={() =>
+                      setDismissedSourcesIds((prev) => ({ ...prev, [m.id]: true }))
+                    }
+                  />
                 </div>
               ) : null}
             </div>
