@@ -287,11 +287,24 @@ export interface StudioUiCommand {
 
 export type ChatTraceNodeType = "reasoning" | "data" | "tool" | "action";
 
+export type ChatTraceLinkKind = "web" | "ig" | "project" | "collection" | "data";
+
+export interface ChatTraceLink {
+  title: string;
+  url: string;
+  source?: string;
+  kind?: ChatTraceLinkKind;
+  meta?: string;
+  thumb?: string;
+}
+
 export interface ChatTraceNode {
   id: string;
   type: ChatTraceNodeType;
   label: string;
   detail?: string;
+  engine?: string;
+  links?: ChatTraceLink[];
   lines?: string[];
   status: "running" | "done" | "error";
   durationMs?: number;

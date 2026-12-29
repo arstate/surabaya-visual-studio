@@ -640,6 +640,19 @@ export async function POST(req: Request) {
             type: "tool",
             label: `Baca embed IG ${embed.code}`,
             detail: `${embed.mediaType} · ${handleLabel} · ${embed.likes.toLocaleString("id-ID")} suka`,
+            engine: "ig-embed",
+            links: [
+              {
+                title: sanitizeUntrustedText(safeTitle).slice(0, 120),
+                url: embed.permalink,
+                source: handleLabel,
+                kind: "ig",
+                meta: `${embed.mediaType} · ${embed.likes.toLocaleString("id-ID")} suka`,
+                ...(embed.displayUrl
+                  ? { thumb: `/api/radar/ig-references/media?url=${encodeURIComponent(embed.displayUrl)}` }
+                  : {}),
+              },
+            ],
             lines: [
               embed.videoUrl ? "Video MP4 publik siap dianalisis vision" : "Cover gambar publik siap dianalisis vision",
               `Tayangan: ${embed.plays !== null ? embed.plays.toLocaleString("id-ID") : "-"} · Komentar: ${embed.comments.toLocaleString("id-ID")}`,
@@ -752,11 +765,49 @@ export async function POST(req: Request) {
             .filter(Boolean)
             .join("\n"),
         );
+        const safeFinalPageUrl = (() => {
+          try {
+            const u = new URL(page.finalUrl || page.url);
+            return (u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password
+              ? u.toString().slice(0, 600)
+              : "";
+          } catch {
+            return "";
+          }
+        })();
+        const safeFinalImgUrl = (() => {
+          if (!page.imageUrl) return "";
+          try {
+            const u = new URL(page.imageUrl);
+            return (u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password
+              ? u.toString().slice(0, 600)
+              : "";
+          } catch {
+            return "";
+          }
+        })();
+        const safeTitle = (page.title || page.url).replace(/\s+/g, " ").trim();
+        const detailTitle =
+          safeTitle.length > 48
+            ? `${safeTitle.slice(0, 47).replace(/\s+\S*$/, "").trimEnd() || safeTitle.slice(0, 47)}…`
+            : safeTitle;
         trace.push({
           id: `auto-url-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           type: "tool",
           label: isPinterestUrl(page.url) ? "Baca pin Pinterest" : "Baca tautan web",
-          detail: `${(page.title || page.url).slice(0, 38)}`,
+          detail: detailTitle,
+          engine: page.usedJinaFallback ? "r.jina.ai" : "fetch-web",
+          links: safeFinalPageUrl
+            ? [
+                {
+                  title: sanitizeUntrustedText(page.title || safeFinalPageUrl).slice(0, 120),
+                  url: safeFinalPageUrl,
+                  source: isPinterestUrl(page.url) ? "Pinterest" : "Web",
+                  kind: "web",
+                  ...(safeFinalImgUrl ? { thumb: safeFinalImgUrl } : {}),
+                },
+              ]
+            : undefined,
           lines: [page.finalUrl || page.url, imgNote],
           status: "done",
         });

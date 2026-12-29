@@ -141,10 +141,10 @@ function TraceRow({
         }}
       >
         {isRunning ? (
-          <span
-            aria-hidden="true"
-            className="size-3 animate-spin rounded-full border-[1.5px] border-[#EAE6E0] border-t-[#BE2930]"
-          />
+          <span className="relative flex size-3 items-center justify-center" aria-hidden="true">
+            <span className="absolute size-3 animate-ping rounded-full bg-[#BE2930]/25" />
+            <span className="size-2 rounded-full bg-[#BE2930] animate-[agent-pulse-dot_1.2s_ease-in-out_infinite]" />
+          </span>
         ) : (
           nodeIcon(node.type, failed)
         )}
@@ -293,7 +293,7 @@ export function AiThinkingTrace({
           />
         </span>
         {isWorking ? (
-          <span className="truncate font-semibold text-[#141414]">
+          <span className="ai-working-shimmer truncate font-semibold">
             {title}
           </span>
         ) : (

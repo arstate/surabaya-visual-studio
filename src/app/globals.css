@@ -124,8 +124,13 @@
 }
 
 @keyframes agent-row-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes agent-pulse-dot {
+  0%, 100% { transform: scale(0.85); opacity: 0.45; }
+  50% { transform: scale(1.15); opacity: 1; }
 }
 
 @keyframes agent-stop-breathe {
@@ -144,17 +149,17 @@
 }
 
 @keyframes ai-msg-in {
-  0% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.99); }
+  0% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.992); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes ai-user-msg-in {
-  0% { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.975); }
+  0% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.97); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes ai-bot-msg-in {
-  0% { opacity: 0; transform: translate3d(0, 14px, 0); }
+  0% { opacity: 0; transform: translate3d(0, 10px, 0); }
   100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
@@ -238,13 +243,30 @@
 }
 
 .ai-user-msg-in {
-  animation: ai-user-msg-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom right;
+  animation: ai-user-msg-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 .ai-bot-msg-in {
-  animation: ai-bot-msg-in 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ai-bot-msg-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
+}
+
+.ai-working-shimmer {
+  background: linear-gradient(
+    90deg,
+    #5c5752 0%,
+    #5c5752 38%,
+    #141414 50%,
+    #5c5752 62%,
+    #5c5752 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: agent-shimmer 2.1s linear infinite;
 }
 
 .ai-dock-in {

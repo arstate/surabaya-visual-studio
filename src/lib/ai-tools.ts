@@ -27,6 +27,8 @@ import { readStore } from "@/lib/store";
 import { ALLOWED_MODULES } from "@/lib/ui-control";
 import type {
   ArchivePost,
+  ChatTraceLink,
+  ChatTraceLinkKind,
   ChatTraceNode,
   ContentCategory,
   ProjectKind,
@@ -557,6 +559,88 @@ const trimTraceQuery = (q: string, max = 38): string => {
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
 };
 
+const stripUntrustedTag = (s: string): string =>
+  s.replace(/\[\/?UNTRUSTED_[A-Z_]+\]\s*/g, "").trim();
+
+export function safeTraceUrl(raw: unknown, allowInternal = false): string | null {
+  if (typeof raw !== "string") return null;
+  const v = stripUntrustedTag(raw).trim();
+  if (!v) return null;
+  if (allowInternal && v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\")) {
+    return v.slice(0, 400);
+  }
+  try {
+    const u = new URL(v);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
+    return u.toString().slice(0, 600);
+  } catch {
+    return null;
+  }
+}
+
+function safeTraceThumb(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const v = stripUntrustedTag(raw).trim();
+  if (!v) return undefined;
+  if (
+    v.startsWith("/") &&
+    !v.startsWith("//") &&
+    !v.startsWith("/\\") &&
+    (v.startsWith("/assets/") ||
+      v.startsWith("/api/radar/ig-references/media?") ||
+      v.startsWith("/api/media/") ||
+      v.startsWith("/api/ai/attachments/"))
+  ) {
+    return v.slice(0, 600);
+  }
+  try {
+    const u = new URL(v);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return undefined;
+    const host = u.hostname.toLowerCase();
+    // Avoid broken hotlinks / proxy-only Instagram CDN URLs unless proxied by caller
+    if (host.includes("cdninstagram.com") || host.includes("fbcdn.net")) {
+      return `/api/radar/ig-references/media?url=${encodeURIComponent(u.toString())}`;
+    }
+    return u.toString().slice(0, 600);
+  } catch {
+    return undefined;
+  }
+}
+
+function makeTraceLink(
+  title: unknown,
+  rawUrl: unknown,
+  opts: { source?: unknown; kind?: ChatTraceLinkKind; meta?: unknown; thumb?: unknown; allowInternal?: boolean } = {},
+): ChatTraceLink | null {
+  const url = safeTraceUrl(rawUrl, Boolean(opts.allowInternal));
+  if (!url) return null;
+  const cleanTitle = sanitizeUntrustedText(stripUntrustedTag(String(title || url))).slice(0, 140);
+  if (!cleanTitle) return null;
+  const source = opts.source ? sanitizeUntrustedText(stripUntrustedTag(String(opts.source))).slice(0, 60) : undefined;
+  const meta = opts.meta ? sanitizeUntrustedText(stripUntrustedTag(String(opts.meta))).slice(0, 80) : undefined;
+  const thumb = safeTraceThumb(opts.thumb);
+  return {
+    title: cleanTitle,
+    url,
+    ...(source ? { source } : {}),
+    ...(opts.kind ? { kind: opts.kind } : {}),
+    ...(meta ? { meta } : {}),
+    ...(thumb ? { thumb } : {}),
+  };
+}
+
+function compactTraceLinks(items: Array<ChatTraceLink | null | undefined>, max = 8): ChatTraceLink[] {
+  const seen = new Set<string>();
+  const out: ChatTraceLink[] = [];
+  for (const it of items) {
+    if (!it || seen.has(it.url)) continue;
+    seen.add(it.url);
+    out.push(it);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export async function executeAiTool(
   name: string,
   args: Record<string, unknown>,
@@ -623,6 +707,12 @@ export async function executeAiTool(
                 type: "tool",
                 label: `Cari web: ${trimTraceQuery(query)}`,
                 detail: `${web.results.length} hasil (${web.source || "web"})`,
+                engine: web.source || "web",
+                links: compactTraceLinks(
+                  web.results.slice(0, 6).map((it) =>
+                    makeTraceLink(it.title, it.link, { source: it.source, kind: "web" }),
+                  ),
+                ),
                 lines: web.results.slice(0, 4).map((it) => `[${it.source}] ${it.title}`),
                 status: "done",
                 durationMs: Date.now() - started,
@@ -658,6 +748,12 @@ export async function executeAiTool(
                 items.length > 0
                   ? `${items.length} hasil berita (web umum dibatasi)`
                   : "Web umum dibatasi sementara",
+              engine: items.length > 0 ? rssFallback.source : undefined,
+              links: compactTraceLinks(
+                items.slice(0, 6).map((it) =>
+                  makeTraceLink(it.title, it.link, { source: it.source, kind: "web", meta: it.category }),
+                ),
+              ),
               lines: web.error ? [web.error] : undefined,
               status: items.length > 0 ? "done" : "error",
               durationMs: Date.now() - started,
@@ -689,6 +785,12 @@ export async function executeAiTool(
             type: "tool",
             label: `Cari berita: "${query.slice(0, 32)}"`,
             detail: `${items.length} hasil berita`,
+            engine: res.source,
+            links: compactTraceLinks(
+              items.slice(0, 6).map((it) =>
+                makeTraceLink(it.title, it.link, { source: it.source, kind: "web", meta: it.category }),
+              ),
+            ),
             lines: items.slice(0, 4).map((it) => `[${it.source.replace(/\[\/?UNTRUSTED_WEB_DATA\]\s*/g, "")}] ${it.title.replace(/\[\/?UNTRUSTED_WEB_DATA\]\s*/g, "")}`),
             status: "done",
             durationMs: Date.now() - started,
@@ -712,6 +814,12 @@ export async function executeAiTool(
             type: "tool",
             label: "Baca Radar Isu",
             detail: `${items.length} isu (${res.source})`,
+            engine: res.source,
+            links: compactTraceLinks(
+              items.slice(0, 6).map((it) =>
+                makeTraceLink(it.title, it.link, { source: it.source, kind: "web", meta: it.category }),
+              ),
+            ),
             lines: items.slice(0, 4).map((it) => `[${it.category}] ${it.title}`),
             status: "done",
             durationMs: Date.now() - started,
@@ -774,6 +882,17 @@ export async function executeAiTool(
             type: "tool",
             label: "Cari postingan @surabaya",
             detail: `${items.length} cocok · tampil ${picked.length}`,
+            engine: localDb.posts.length > 0 ? "sqlite" : "meta-api",
+            links: compactTraceLinks(
+              items.slice(0, 6).map((p) =>
+                makeTraceLink(p.title || `Post ${p.code}`, p.permalink, {
+                  source: "@surabaya",
+                  kind: "ig",
+                  meta: `${p.mediaType} · ${p.likes.toLocaleString("id-ID")} suka`,
+                  thumb: p.thumb,
+                }),
+              ),
+            ),
             lines: picked
               .slice(0, 4)
               .map((p) => `[${p.mediaType}] ${p.date} · ${p.title.replace(/\[\/?UNTRUSTED_IG_DATA\]\s*/g, "").slice(0, 56)}`),
@@ -857,6 +976,19 @@ export async function executeAiTool(
               type: "tool",
               label: `Baca embed IG ${embed.code}`,
               detail: `${embed.mediaType} · @${embed.username || "ig"} · ${embed.likes} suka`,
+              engine: "ig-embed",
+              links: compactTraceLinks([
+                makeTraceLink(
+                  embed.caption.slice(0, 72) || `@${embed.username || "instagram"} · ${embed.code}`,
+                  embed.permalink,
+                  {
+                    source: embed.username ? `@${embed.username}` : "Instagram",
+                    kind: "ig",
+                    meta: `${embed.mediaType} · ${embed.likes.toLocaleString("id-ID")} suka`,
+                    thumb: embed.displayUrl,
+                  },
+                ),
+              ]),
               lines: [
                 embed.videoUrl ? "Video MP4 publik terdeteksi" : "Cover gambar terdeteksi",
                 ...(metaWarning ? [metaWarning] : []),
@@ -903,6 +1035,15 @@ export async function executeAiTool(
               type: "data",
               label: `Baca post lokal ${localHit.code}`,
               detail: `${localHit.mediaType} · ${localHit.likes} suka`,
+              engine: "sqlite",
+              links: compactTraceLinks([
+                makeTraceLink(localHit.title || `Post ${localHit.code}`, localHit.permalink, {
+                  source: "@surabaya",
+                  kind: "ig",
+                  meta: `${localHit.mediaType} · ${localHit.likes.toLocaleString("id-ID")} suka`,
+                  thumb: localHit.thumb,
+                }),
+              ]),
               status: "done",
               durationMs: Date.now() - started,
             },
@@ -953,6 +1094,15 @@ export async function executeAiTool(
             type: "tool",
             label: "Ambil detail postingan IG",
             detail: `${hit.code} · ${hit.mediaType} (${found.source})`,
+            engine: found.source,
+            links: compactTraceLinks([
+              makeTraceLink(hit.title || `Post ${hit.code}`, hit.permalink, {
+                source: found.username ? `@${found.username}` : "@surabaya",
+                kind: "ig",
+                meta: `${hit.mediaType} · ${hit.likes.toLocaleString("id-ID")} suka`,
+                thumb: hit.thumb,
+              }),
+            ]),
             lines: [
               `${hit.title.slice(0, 72)}`,
               `${hit.likes} suka · ${hit.comments} komentar · ${visionStatus}`,
@@ -1056,6 +1206,24 @@ export async function executeAiTool(
                 type: "tool",
                 label: `Baca profil IG @${safeHandle}`,
                 detail: `${igProfile.followers ?? "-"} followers · ${igProfile.posts.length} post (browser AI)`,
+                engine: "camoucat-ig-profile",
+                links: compactTraceLinks([
+                  makeTraceLink(
+                    igProfile.fullName ? `${igProfile.fullName} (@${igProfile.handle})` : `@${igProfile.handle}`,
+                    `https://www.instagram.com/${igProfile.handle}/`,
+                    { source: "Instagram", kind: "ig", meta: `${igProfile.followers ?? "-"} followers` },
+                  ),
+                  ...igProfile.bioLinks.slice(0, 2).map((b) =>
+                    makeTraceLink(b.title || b.url, b.url, { source: "Link Bio", kind: "web" }),
+                  ),
+                  ...igProfile.posts.slice(0, 4).map((p) =>
+                    makeTraceLink(
+                      p.caption ? p.caption.replace(/\s+/g, " ").slice(0, 80) : `Post ${p.code}`,
+                      p.permalink,
+                      { source: `@${igProfile.handle}`, kind: "ig", meta: p.mediaType },
+                    ),
+                  ),
+                ]),
                 status: "done",
                 durationMs: Date.now() - started,
               },
@@ -1087,6 +1255,12 @@ export async function executeAiTool(
                 type: "tool",
                 label: `Cari profil IG @${safeHandle}`,
                 detail: `${searchRes.results.length} hasil (${searchRes.source || "web"})`,
+                engine: searchRes.source || "web",
+                links: compactTraceLinks(
+                  searchRes.results.slice(0, 6).map((it) =>
+                    makeTraceLink(it.title, it.link, { source: it.source, kind: "web" }),
+                  ),
+                ),
                 status: "done",
                 durationMs: Date.now() - started,
               },
@@ -1167,6 +1341,14 @@ export async function executeAiTool(
               type: "tool",
               label: `Baca embed IG ${embed.code}`,
               detail: `${embed.mediaType} · @${safeUser}`,
+              engine: "ig-embed",
+              links: compactTraceLinks([
+                makeTraceLink(
+                  embed.caption.slice(0, 72) || `@${safeUser} · ${embed.code}`,
+                  embed.permalink,
+                  { source: `@${safeUser}`, kind: "ig", meta: `${embed.mediaType} · ${embed.likes.toLocaleString("id-ID")} suka`, thumb: embed.displayUrl },
+                ),
+              ]),
               status: "done",
               durationMs: Date.now() - started,
             },
@@ -1238,7 +1420,20 @@ export async function executeAiTool(
             id: `tool-url-${Date.now()}`,
             type: "tool",
             label: "Baca tautan web",
-            detail: `${(page.title || rawUrl).slice(0, 36)}`,
+            detail: (() => {
+              const t = (page.title || rawUrl).replace(/\s+/g, " ").trim();
+              if (t.length <= 48) return t;
+              const cut = t.slice(0, 47);
+              return `${(cut.replace(/\s+\S*$/, "").trimEnd() || cut)}…`;
+            })(),
+            engine: page.usedJinaFallback ? "r.jina.ai" : "fetch-web",
+            links: compactTraceLinks([
+              makeTraceLink(page.title || page.finalUrl || rawUrl, page.finalUrl || rawUrl, {
+                source: page.usedJinaFallback ? "Jina Reader" : "Web",
+                kind: "web",
+                thumb: safeImgUrl || undefined,
+              }),
+            ]),
             lines: [
               `Sumber: ${page.finalUrl || rawUrl}`,
               visionStatus,
@@ -1356,20 +1551,19 @@ export async function executeAiTool(
       case "list_reviews": {
         const statusFilter = String(args.status || "all").toLowerCase();
         const store = await readStore();
-        const projects = store.projects
-          .filter((p) => statusFilter === "all" || p.status === statusFilter)
-          .map((p) => ({
-            id: p.id,
-            code: p.code,
-            title: p.title,
-            format: p.format,
-            status: p.status,
-            score: p.score,
-            pic: p.pic,
-            opd: p.opd,
-            dueDate: p.dueDate,
-            openComments: p.comments.filter((c) => c.status === "terbuka").length,
-          }));
+        const rawProjects = store.projects.filter((p) => statusFilter === "all" || p.status === statusFilter);
+        const projects = rawProjects.map((p) => ({
+          id: p.id,
+          code: p.code,
+          title: p.title,
+          format: p.format,
+          status: p.status,
+          score: p.score,
+          pic: p.pic,
+          opd: p.opd,
+          dueDate: p.dueDate,
+          openComments: p.comments.filter((c) => c.status === "terbuka").length,
+        }));
         return {
           result: { ok: true, total: projects.length, projects },
           traceNode: {
@@ -1377,6 +1571,18 @@ export async function executeAiTool(
             type: "tool",
             label: "Cek Proyek",
             detail: `${projects.length} proyek`,
+            engine: "sqlite",
+            links: compactTraceLinks(
+              rawProjects.slice(0, 6).map((p) =>
+                makeTraceLink(p.title, `/review/${p.id}?tab=brief`, {
+                  source: p.code,
+                  kind: "project",
+                  meta: p.status,
+                  thumb: p.previewImage || p.moodboard?.find((m) => m.kind === "image" && m.url)?.url,
+                  allowInternal: true,
+                }),
+              ),
+            ),
             lines: projects.slice(0, 4).map((p) => `${p.code} · ${p.title} [${p.status}]`),
             status: "done",
             durationMs: Date.now() - started,
@@ -1538,6 +1744,17 @@ export async function executeAiTool(
             type: "tool",
             label: "Cari Tren Akun IG Lain",
             detail: `${picked.length} referensi (${data.source})`,
+            engine: data.source,
+            links: compactTraceLinks(
+              data.posts.slice(0, 6).map((p) =>
+                makeTraceLink(p.title || p.accountLabel, p.permalink, {
+                  source: p.accountLabel,
+                  kind: "ig",
+                  meta: `${p.mediaType} · ${p.likes.toLocaleString("id-ID")} suka`,
+                  thumb: p.thumb,
+                }),
+              ),
+            ),
             status: "done",
             durationMs: Date.now() - started,
           },
@@ -1647,6 +1864,16 @@ export async function executeAiTool(
             type: "data",
             label: `Baca proyek ${hit.code}`,
             detail: `${hit.title.slice(0, 36)} [${hit.status}]`,
+            engine: "sqlite",
+            links: compactTraceLinks([
+              makeTraceLink(hit.title, `/review/${hit.id}?tab=brief`, {
+                source: hit.code,
+                kind: "project",
+                meta: `${hit.format} · ${hit.status}`,
+                thumb: hit.previewImage || hit.moodboard?.find((m) => m.kind === "image" && m.url)?.url,
+                allowInternal: true,
+              }),
+            ]),
             status: "done",
             durationMs: Date.now() - started,
           },
@@ -1852,6 +2079,16 @@ export async function executeAiTool(
             type: "action",
             label: `Proyek dibuat: ${proj.title.slice(0, 32)}`,
             detail: `${proj.code} · /review/${proj.id}`,
+            engine: "sqlite",
+            links: compactTraceLinks([
+              makeTraceLink(proj.title, `/review/${proj.id}?tab=brief`, {
+                source: proj.code,
+                kind: "project",
+                meta: `${proj.formatLabel} · ${proj.status}`,
+                thumb: proj.previewImage || proj.moodboard?.find((m) => m.kind === "image" && m.url)?.url,
+                allowInternal: true,
+              }),
+            ]),
             lines: [
               `Format: ${proj.formatLabel}`,
               `PIC: ${proj.pic}`,
@@ -1978,6 +2215,15 @@ export async function executeAiTool(
             type: "action",
             label: `Tersimpan: ${saved.title.slice(0, 32)}`,
             detail: `Koleksi: ${saved.collectionName}`,
+            engine: "koleksi",
+            links: compactTraceLinks([
+              makeTraceLink(saved.title, saved.permalink || "", {
+                source: saved.collectionName,
+                kind: "collection",
+                meta: saved.kind === "fresh_idea" ? "Ide segar" : "Referensi IG",
+                thumb: saved.thumbUrl,
+              }),
+            ]),
             status: "done",
             durationMs: Date.now() - started,
           },
