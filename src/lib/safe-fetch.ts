@@ -745,6 +745,14 @@ export async function safeFetchIgEmbed(urlOrCode: string): Promise<SafeIgEmbedRe
   }
 
   if (!body) {
+    // Optional local Camoucat browser fallback for JS/anti-bot IG embed walls
+    const browserEmbed = await safeBrowserIgEmbed(code);
+    if (browserEmbed && browserEmbed.ok && browserEmbed.html) {
+      body = browserEmbed.html;
+    }
+  }
+
+  if (!body) {
     return {
       ok: false,
       code,
@@ -842,6 +850,184 @@ export interface SafeWebSearchResult {
   source: string;
 }
 
+export interface SafeIgProfileResult {
+  ok: boolean;
+  handle: string;
+  fullName: string;
+  bio: string;
+  followers: number | string | null;
+  following: number | string | null;
+  postsCount: number | string | null;
+  isVerified: boolean;
+  isPrivate: boolean;
+  profilePicUrl: string;
+  bioLinks: Array<{ title: string; url: string }>;
+  posts: Array<{
+    code: string;
+    mediaType: "photo" | "carousel" | "reel";
+    permalink: string;
+    caption: string;
+    displayUrl: string;
+    alt: string;
+  }>;
+  error?: string;
+}
+
+function getLocalBrowserConfig(): { baseUrl: string; key: string } | null {
+  const baseUrl = (process.env.SVS_BROWSER_URL || "").trim().replace(/\/+$/, "");
+  const key = (process.env.SVS_BROWSER_KEY || "").trim();
+  if (!baseUrl || !key) return null;
+  try {
+    const u = new URL(baseUrl);
+    const isLoopback = u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]";
+    if (!isLoopback || u.username || u.password || (u.protocol !== "http:" && u.protocol !== "https:")) {
+      return null;
+    }
+    return { baseUrl: `${u.protocol}//${u.host}`, key };
+  } catch {
+    return null;
+  }
+}
+
+async function callLocalBrowserSidecar<T>(
+  endpoint: "/ig-profile" | "/ig-embed" | "/browse" | "/search",
+  payload: Record<string, unknown>,
+  timeoutMs = 30_000,
+): Promise<T | null> {
+  const cfg = getLocalBrowserConfig();
+  if (!cfg) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${cfg.baseUrl}${endpoint}`, {
+      method: "POST",
+      redirect: "error",
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.key}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function safeBrowserIgProfile(handle: string): Promise<SafeIgProfileResult | null> {
+  const clean = handle.trim().replace(/^@+/, "");
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(clean)) return null;
+  const raw = await callLocalBrowserSidecar<SafeIgProfileResult>("/ig-profile", { handle: clean }, 32_000);
+  if (!raw || !raw.ok) return null;
+  const bioLinks: Array<{ title: string; url: string }> = [];
+  for (const bl of Array.isArray(raw.bioLinks) ? raw.bioLinks.slice(0, 5) : []) {
+    try {
+      const u = new URL(String(bl?.url || ""));
+      if ((u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password && ALLOWED_PORTS.has(u.port) && !isBlockedHostname(u.hostname)) {
+        bioLinks.push({
+          title: sanitizeUntrustedText(String(bl?.title || "")).slice(0, 80),
+          url: sanitizeUntrustedText(u.toString()).slice(0, 300),
+        });
+      }
+    } catch {
+      continue;
+    }
+  }
+  const posts: SafeIgProfileResult["posts"] = [];
+  for (const p of Array.isArray(raw.posts) ? raw.posts.slice(0, 12) : []) {
+    const code = String(p?.code || "").trim();
+    if (!/^[A-Za-z0-9_-]{6,32}$/.test(code)) continue;
+    const mediaType = p?.mediaType === "reel" ? "reel" : p?.mediaType === "carousel" ? "carousel" : "photo";
+    const displayUrl = validateAllowedIgCdnUrl(String(p?.displayUrl || ""), false) || "";
+    posts.push({
+      code,
+      mediaType,
+      permalink: `https://www.instagram.com/${mediaType === "reel" ? "reel" : "p"}/${code}/`,
+      caption: sanitizeUntrustedText(String(p?.caption || "")).slice(0, 320),
+      displayUrl,
+      alt: sanitizeUntrustedText(String(p?.alt || "")).slice(0, 160),
+    });
+  }
+  return {
+    ok: true,
+    handle: sanitizeUntrustedText(clean).slice(0, 30),
+    fullName: sanitizeUntrustedText(String(raw.fullName || "")).slice(0, 120),
+    bio: sanitizeUntrustedText(String(raw.bio || "")).slice(0, 600),
+    followers: typeof raw.followers === "number" || typeof raw.followers === "string" ? raw.followers : null,
+    following: typeof raw.following === "number" || typeof raw.following === "string" ? raw.following : null,
+    postsCount: typeof raw.postsCount === "number" || typeof raw.postsCount === "string" ? raw.postsCount : null,
+    isVerified: Boolean(raw.isVerified),
+    isPrivate: Boolean(raw.isPrivate),
+    profilePicUrl: validateAllowedIgCdnUrl(String(raw.profilePicUrl || ""), false) || "",
+    bioLinks,
+    posts,
+  };
+}
+
+async function safeBrowserIgEmbed(code: string): Promise<{ ok: boolean; html?: string } | null> {
+  if (!/^[A-Za-z0-9_-]{6,32}$/.test(code)) return null;
+  return callLocalBrowserSidecar<{ ok: boolean; html?: string }>(
+    "/ig-embed",
+    { url: `https://www.instagram.com/p/${code}/` },
+    26_000,
+  );
+}
+
+async function safeBrowserWebSearch(
+  query: string,
+  cap: number,
+): Promise<{ ok: boolean; results: SafeWebSearchResult[]; source?: string }> {
+  const raw = await callLocalBrowserSidecar<{
+    ok: boolean;
+    source?: string;
+    results?: Array<{ title?: string; url?: string; snippet?: string; source?: string }>;
+  }>("/search", { query, maxResults: cap }, 30_000);
+  if (!raw || !raw.ok || !Array.isArray(raw.results)) return { ok: false, results: [] };
+  const out: SafeWebSearchResult[] = [];
+  const seen = new Set<string>();
+  for (const it of raw.results) {
+    if (out.length >= cap) break;
+    const rawLink = String(it.url || "").trim();
+    if (!rawLink) continue;
+    let u: URL;
+    try {
+      u = new URL(rawLink);
+      if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+      if (u.username || u.password) continue;
+      if (!ALLOWED_PORTS.has(u.port)) continue;
+      if (isBlockedHostname(u.hostname)) continue;
+    } catch {
+      continue;
+    }
+    const cleanLink = sanitizeUntrustedText(u.toString());
+    if (seen.has(cleanLink)) continue;
+    seen.add(cleanLink);
+    const title = sanitizeUntrustedText(String(it.title || u.hostname)).slice(0, 180);
+    if (!title) continue;
+    out.push({
+      title,
+      link: cleanLink,
+      snippet: sanitizeUntrustedText(String(it.snippet || "")).slice(0, 360),
+      source: sanitizeUntrustedText(String(it.source || u.hostname.replace(/^www\./i, ""))).slice(0, 80),
+    });
+  }
+  return { ok: out.length > 0, results: out, source: raw.source || "camoucat" };
+}
+
+// ponytail: in-memory TTL cache + SearXNG empty-result cooldown prevents self-DDoS bursts across parallel tool calls.
+const WEB_SEARCH_CACHE_TTL_MS = 120_000;
+const WEB_SEARCH_CACHE_MAX = 100;
+const SEARXNG_EMPTY_COOLDOWN_MS = 60_000;
+const webSearchCache = new Map<
+  string,
+  { expiresAt: number; payload: { ok: boolean; results: SafeWebSearchResult[]; source?: string } }
+>();
+let searxngCooldownUntil = 0;
+
 export async function safeWebSearchGeneral(
   query: string,
   maxResults = 6,
@@ -849,8 +1035,23 @@ export async function safeWebSearchGeneral(
   const q = query.trim();
   if (!q) return { ok: false, results: [], error: "Kata kunci pencarian kosong." };
   const cap = Math.min(Math.max(maxResults, 1), 10);
+  const cacheKey = `${cap}:${q.toLowerCase()}`;
+  const cached = webSearchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.payload;
+  }
+  const cacheAndReturn = (res: { ok: boolean; results: SafeWebSearchResult[]; source?: string }) => {
+    if (res.ok && res.results.length > 0) {
+      if (webSearchCache.size >= WEB_SEARCH_CACHE_MAX) {
+        const firstKey = webSearchCache.keys().next().value;
+        if (firstKey) webSearchCache.delete(firstKey);
+      }
+      webSearchCache.set(cacheKey, { expiresAt: Date.now() + WEB_SEARCH_CACHE_TTL_MS, payload: res });
+    }
+    return res;
+  };
 
-    // 1) Local 9router Google Grounding search (bypasses Telkomsel DDG TLS block, returns real Indonesian/global results)
+  // 1) Local 9router search (SearXNG first, then Google Grounding ag — capped retry + cooldown)
   const routerSearchUrl = (process.env.SVS_SEARCH_URL || "http://127.0.0.1:20128/v1/search").trim();
   const routerKey = (process.env.SVS_SEARCH_API_KEY || "").trim();
   if (routerKey) {
@@ -869,7 +1070,7 @@ export async function safeWebSearchGeneral(
         queryText: string,
       ): Promise<SafeWebSearchResult[]> => {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 12_000);
+        const timer = setTimeout(() => ctrl.abort(), 10_000);
         try {
           const res = await fetch(routerSearchUrl, {
             method: "POST",
@@ -925,28 +1126,8 @@ export async function safeWebSearchGeneral(
         }
       };
 
-      // 1a) Primary: SearXNG via 9router (exact operator support: site:, quotes, direct real URLs)
-      const sxFirst = await runRouterQuery("searxng", q);
-      if (sxFirst.length > 0) {
-        return { ok: true, results: sxFirst, source: "searxng" };
-      }
-
-      // Normalize site:instagram.com/<handle> -> site:instagram.com "<handle>" for SearXNG
+      // Normalized single retry candidate (replaces 11x serial retry storm)
       const igSitePath = q.match(/\bsite:\s*(?:https?:\/\/)?(?:www\.)?instagram\.com\/([A-Za-z0-9._]{1,30})/i);
-      if (igSitePath?.[1]) {
-        const sxIg = await runRouterQuery("searxng", `site:instagram.com "${igSitePath[1]}"`);
-        if (sxIg.length > 0) {
-          return { ok: true, results: sxIg, source: "searxng" };
-        }
-      }
-
-      // 1b) Fallback: Google Grounding (ag) via 9router
-      const firstResults = await runRouterQuery("ag", q);
-      if (firstResults.length > 0) {
-        return { ok: true, results: firstResults, source: "google-grounding" };
-      }
-
-      // Retry without search operators (site:, quotes, boolean OR) because grounding returns 0 on strict syntax
       const strippedOps = q
         .replace(/\bsite:\s*([^\s]+)/gi, (_, target: string) =>
           target.replace(/^https?:\/\/(www\.)?/i, "").replace(/[/._-]+/g, " "),
@@ -955,37 +1136,58 @@ export async function safeWebSearchGeneral(
         .replace(/\b(?:OR|AND)\b/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      const looseTokens = strippedOps
-        .replace(/[._]+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      const handleMatch = q.match(/\bsite:\s*(?:https?:\/\/)?(?:www\.)?instagram\.com(?:\/|\s+)([A-Za-z0-9._]+)/i);
-      const looseHandle = handleMatch?.[1] ? handleMatch[1].replace(/[._]+/g, " ").trim() : "";
-      const retryCandidates = [strippedOps, looseTokens, handleMatch?.[1] || "", looseHandle].filter(
-        (cand, idx, arr) =>
-          cand.length >= 2 &&
-          cand.toLowerCase() !== q.toLowerCase() &&
-          arr.findIndex((x) => x.toLowerCase() === cand.toLowerCase()) === idx,
-      );
-      for (const cand of retryCandidates) {
-        const sxRetry = await runRouterQuery("searxng", cand);
-        if (sxRetry.length > 0) {
-          return { ok: true, results: sxRetry, source: "searxng" };
+      const singleRetryQuery = igSitePath?.[1]
+        ? `site:instagram.com "${igSitePath[1]}"`
+        : strippedOps.length >= 2 && strippedOps.toLowerCase() !== q.toLowerCase()
+          ? strippedOps
+          : "";
+
+      // 1a) SearXNG (skip when empty-result circuit-breaker is cooling down)
+      if (Date.now() >= searxngCooldownUntil) {
+        const sxFirst = await runRouterQuery("searxng", q);
+        if (sxFirst.length > 0) {
+          return cacheAndReturn({ ok: true, results: sxFirst, source: "searxng" });
         }
-        const retryResults = await runRouterQuery("ag", cand);
+        if (singleRetryQuery && singleRetryQuery.toLowerCase() !== q.toLowerCase()) {
+          const sxRetry = await runRouterQuery("searxng", singleRetryQuery);
+          if (sxRetry.length > 0) {
+            return cacheAndReturn({ ok: true, results: sxRetry, source: "searxng" });
+          }
+        }
+        searxngCooldownUntil = Date.now() + SEARXNG_EMPTY_COOLDOWN_MS;
+      }
+
+      // 1b) Camoucat local browser search fallback (clean real URLs from Brave/Bing without /sorry CAPTCHA)
+      const browserSearch = await safeBrowserWebSearch(singleRetryQuery || q, cap);
+      if (browserSearch.ok && browserSearch.results.length > 0) {
+        return cacheAndReturn(browserSearch);
+      }
+
+      // 1c) Google Grounding (ag) via 9router (max 1 retry query)
+      const firstResults = await runRouterQuery("ag", q);
+      if (firstResults.length > 0) {
+        return cacheAndReturn({ ok: true, results: firstResults, source: "google-grounding" });
+      }
+      if (strippedOps.length >= 2 && strippedOps.toLowerCase() !== q.toLowerCase()) {
+        const retryResults = await runRouterQuery("ag", strippedOps);
         if (retryResults.length > 0) {
-          return { ok: true, results: retryResults, source: "google-grounding" };
+          return cacheAndReturn({ ok: true, results: retryResults, source: "google-grounding" });
         }
       }
     }
   } catch {
-    // Fall through to DuckDuckGo HTML fallback
+    // Fall through to browser/DuckDuckGo fallback
   }
+  } else {
+    const browserSearch = await safeBrowserWebSearch(q, cap);
+    if (browserSearch.ok && browserSearch.results.length > 0) {
+      return cacheAndReturn(browserSearch);
+    }
   }
 
   // 2) Fallback: DuckDuckGo HTML (SSRF-safe)
   const ddg = await safeWebSearchDdg(q, cap);
-  if (ddg.ok) return { ...ddg, source: "duckduckgo" };
+  if (ddg.ok) return cacheAndReturn({ ...ddg, source: "duckduckgo" });
   if (routerKey && ddg.error && /privat\/lokal|diblokir/i.test(ddg.error)) {
     return {
       ok: false,
@@ -1167,6 +1369,43 @@ export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> 
   let usedJinaFallback = false;
   const finalParsed = new URL(pageRes.url);
   const isPinterest = isPinterestHostname(finalParsed.hostname);
+  // Local Camoucat browser fallback for JS-heavy/empty SPA pages (Vercel/React/Pinterest) before third-party Jina Reader
+  if (textExcerpt.length < 220 && (!description || (isPinterest && !imageUrl))) {
+    let targetSafe = false;
+    try {
+      await resolveSafeTarget(pageRes.url);
+      targetSafe = true;
+    } catch {
+      targetSafe = false;
+    }
+    if (targetSafe) {
+      const rendered = await callLocalBrowserSidecar<{
+        ok: boolean;
+        finalUrl?: string;
+        title?: string;
+        description?: string;
+        imageUrl?: string;
+        textExcerpt?: string;
+      }>("/browse", { url: pageRes.url }, 30_000);
+      if (rendered?.ok) {
+        if (rendered.title && !title) title = rendered.title;
+        if (rendered.description && !description) description = rendered.description;
+        if (rendered.imageUrl && !imageUrl) {
+          try {
+            const imgU = new URL(rendered.imageUrl);
+            if ((imgU.protocol === "http:" || imgU.protocol === "https:") && !imgU.username && !imgU.password) {
+              imageUrl = imgU.toString();
+            }
+          } catch {
+            // ignore invalid rendered image url
+          }
+        }
+        if (rendered.textExcerpt && rendered.textExcerpt.length > textExcerpt.length) {
+          textExcerpt = rendered.textExcerpt.slice(0, 3500);
+        }
+      }
+    }
+  }
   // Strip query/hash before third-party Jina fallback to avoid leaking tokens/params
   const cleanUrlForJina = `${finalParsed.origin}${finalParsed.pathname}`;
   if (!isPinterest && textExcerpt.length < 220 && !description) {

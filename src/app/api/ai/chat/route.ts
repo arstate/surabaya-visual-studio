@@ -15,6 +15,7 @@ import {
 import {
   AI_TOOL_DEFINITIONS,
   allowIgEmbedLookup,
+  allowWebFetchLookup,
   executeAiTool,
   extractAllIgShortcodes,
   extractAllUrls,
@@ -694,7 +695,22 @@ export async function POST(req: Request) {
 
     if (effectiveMode !== "offline" && (pinterestUrls.length > 0 || otherWebUrls.length > 0)) {
       const targetUrls = [...pinterestUrls.slice(0, 2), ...otherWebUrls.slice(0, 1)].slice(0, 2);
-      const fetchedPages = await Promise.all(targetUrls.map((u) => safeFetchWebPage(u)));
+      const allowedTargetUrls: string[] = [];
+      for (const u of targetUrls) {
+        if (allowWebFetchLookup(activeProfile.id)) {
+          allowedTargetUrls.push(u);
+        } else {
+          trace.push({
+            id: `auto-url-rl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            type: "tool",
+            label: "Batas baca tautan web",
+            detail: "Maks 15/menit per profil",
+            lines: [u],
+            status: "error",
+          });
+        }
+      }
+      const fetchedPages = await Promise.all(allowedTargetUrls.map((u) => safeFetchWebPage(u)));
       for (const page of fetchedPages) {
         if (!page.ok) {
           trace.push({
@@ -937,7 +953,8 @@ export async function POST(req: Request) {
       canSyncMeta
         ? "- Gunakan `fetch_ig_post` / `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks."
         : "- Gunakan `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks (otomatis cek SQLite lokal lalu embed publik IG).",
-      `- Gunakan \`fetch_url\` untuk membaca link Pinterest/web tambahan yang disebut user (untuk profil IG \`instagram.com/<handle>/\`, akan diringkas dari pencarian web publik karena login wall).`,
+      `- Gunakan \`fetch_url\` untuk membaca link Pinterest/web tambahan atau profil IG \`instagram.com/<handle>/\` (dibaca lewat browser lokal terisolasi bila aktif, cadangan pencarian web publik).`,
+      "- Batasi pemanggilan `web_search` maksimal 2–3 kali per giliran; jangan mengulang query yang hampir sama bila hasil kosong.",
       "- Gunakan `get_project_detail` / `list_reviews` untuk status & brief proyek, `get_gsm_rules` untuk aturan GSM v1.0, `search_chat_memory` untuk mengingat sesi sebelumnya, dan `load_skill` untuk panduan spesialis (humanizer/brainstorming/uji-netralitas/bedah-draf/brief-carousel/performa-feed).",
       "- Gunakan `create_project` HANYA bila user secara eksplisit meminta membuat/menyimpan proyek baru ke Ruang Proyek (sertakan `seedText` lengkap, `moodboard`, & `storyboard` bila relevan).",
       "- Gunakan `save_reference` HANYA bila user secara eksplisit meminta menyimpan referensi (IG/Pinterest/web/ide) ke Koleksi Tersimpan.",
@@ -1291,15 +1308,33 @@ export async function POST(req: Request) {
 
       if (wantStream) {
         const encoder = new TextEncoder();
+        let closed = false;
         const streamBody = new ReadableStream<Uint8Array>({
           start(controller) {
             const emit = (ev: string, data: unknown) => {
-              controller.enqueue(encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
+              if (closed || req.signal.aborted) return;
+              try {
+                controller.enqueue(encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
+              } catch {
+                closed = true;
+              }
+            };
+            const closeSafe = () => {
+              if (closed) return;
+              closed = true;
+              try {
+                controller.close();
+              } catch {
+                // already closed
+              }
             };
             emit("trace", { trace, referencedPosts: referencedPostsForSave });
             emit("delta", { text: offlineReply });
             emit("done", payload);
-            controller.close();
+            closeSafe();
+          },
+          cancel() {
+            closed = true;
           },
         });
         return new Response(streamBody, {
@@ -1349,11 +1384,22 @@ export async function POST(req: Request) {
     // Real SSE streaming path (OpenCode V2 style — live deltas + live tool progress + honest error event)
     if (wantStream) {
       const encoder = new TextEncoder();
+      let closed = false;
+      const streamCancelCtrl = new AbortController();
+      const onReqAbort = () => streamCancelCtrl.abort();
+      if (req.signal.aborted) {
+        streamCancelCtrl.abort();
+      } else {
+        req.signal.addEventListener("abort", onReqAbort, { once: true });
+      }
       const streamBody = new ReadableStream<Uint8Array>({
+        cancel() {
+          closed = true;
+          streamCancelCtrl.abort();
+        },
         async start(controller) {
-          let closed = false;
           const emit = (ev: string, data: unknown) => {
-            if (closed) return;
+            if (closed || streamCancelCtrl.signal.aborted) return;
             try {
               controller.enqueue(encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
             } catch {
@@ -1388,8 +1434,9 @@ export async function POST(req: Request) {
               maxRounds: AI_DEFAULT_MAX_ROUNDS,
               maxTokens: AI_MAX_OUTPUT_TOKENS,
               stream: true,
-              signal: req.signal,
+              signal: streamCancelCtrl.signal,
               onEvent: (ev) => {
+                if (closed || streamCancelCtrl.signal.aborted) return;
                 if (ev.type === "delta" && ev.text) {
                   streamedChars += ev.text.length;
                   emit("delta", { text: ev.text });
@@ -1429,7 +1476,7 @@ export async function POST(req: Request) {
               },
             });
 
-            if (req.signal.aborted) {
+            if (streamCancelCtrl.signal.aborted || closed) {
               closeSafe();
               return;
             }
@@ -1495,13 +1542,17 @@ export async function POST(req: Request) {
             emit("done", payload);
             closeSafe();
           } catch (err) {
-            emit("error", {
-              ok: false,
-              sessionId,
-              userMessageId: userMsgId,
-              error: err instanceof Error ? err.message : "Gagal terhubung ke model AI.",
-            });
+            if (!streamCancelCtrl.signal.aborted && !closed) {
+              emit("error", {
+                ok: false,
+                sessionId,
+                userMessageId: userMsgId,
+                error: err instanceof Error ? err.message : "Gagal terhubung ke model AI.",
+              });
+            }
             closeSafe();
+          } finally {
+            req.signal.removeEventListener("abort", onReqAbort);
           }
         },
       });

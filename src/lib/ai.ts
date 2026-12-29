@@ -595,6 +595,7 @@ interface CompletionRoundResult {
 async function consumeChatCompletionSse(
   res: Response,
   onEvent?: (ev: AiStreamEvent) => void,
+  signal?: AbortSignal,
 ): Promise<CompletionRoundResult> {
   const reader = res.body?.getReader();
   if (!reader) {
@@ -610,6 +611,7 @@ async function consumeChatCompletionSse(
   let nextSyntheticIdx = 0;
 
   const processLine = (rawLine: string) => {
+    if (signal?.aborted) return;
     const line = rawLine.trim();
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
@@ -715,23 +717,28 @@ async function consumeChatCompletionSse(
   let completed = false;
   try {
     while (true) {
+      if (signal?.aborted) break;
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done || signal?.aborted) break;
       buffer += decoder.decode(value, { stream: true });
       let nlIdx: number;
       while ((nlIdx = buffer.indexOf("\n")) !== -1) {
+        if (signal?.aborted) break;
         const line = buffer.slice(0, nlIdx);
         buffer = buffer.slice(nlIdx + 1);
         processLine(line);
       }
     }
-    buffer += decoder.decode();
-    if (buffer.trim()) {
-      for (const line of buffer.split(/\r?\n/)) {
-        processLine(line);
+    if (!signal?.aborted) {
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const line of buffer.split(/\r?\n/)) {
+          if (signal?.aborted) break;
+          processLine(line);
+        }
       }
+      completed = true;
     }
-    completed = true;
   } finally {
     if (!completed) {
       await reader.cancel().catch(() => undefined);
@@ -926,12 +933,17 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
 
             const ct = res.headers.get("content-type") || "";
             if (useStream && ct.includes("text/event-stream")) {
-              roundResult = await consumeChatCompletionSse(res, (ev) => {
-                if (ev.type === "delta" && ev.text && ev.text.trim().length > 0) {
-                  emittedTextInAttempt = true;
-                }
-                options.onEvent?.(ev);
-              });
+              roundResult = await consumeChatCompletionSse(
+                res,
+                (ev) => {
+                  if (ctrl.signal.aborted || options.signal?.aborted) return;
+                  if (ev.type === "delta" && ev.text && ev.text.trim().length > 0) {
+                    emittedTextInAttempt = true;
+                  }
+                  options.onEvent?.(ev);
+                },
+                ctrl.signal,
+              );
             } else {
               const payload = (await res.json()) as {
                 choices?: Array<{
@@ -949,10 +961,10 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                 reasoning: msg.reasoning_content ?? "",
                 toolCalls: normalizeToolCalls(msg.tool_calls),
               };
-              if (roundResult.reasoning.trim()) {
+              if (!options.signal?.aborted && roundResult.reasoning.trim()) {
                 options.onEvent?.({ type: "reasoning", text: roundResult.reasoning.trim() });
               }
-              if (roundResult.toolCalls.length === 0 && roundResult.content.trim()) {
+              if (!options.signal?.aborted && roundResult.toolCalls.length === 0 && roundResult.content.trim()) {
                 emittedTextInAttempt = true;
                 options.onEvent?.({ type: "delta", text: roundResult.content });
               }
@@ -997,7 +1009,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                   executedCalls.map(async (call) => {
                     const parsedArgs = safeParseToolArgs(call.function.arguments || "{}");
                     const t0 = Date.now();
-                    if (!toolBatchSettled) {
+                    if (!toolBatchSettled && !toolAbort.signal.aborted && !options.signal?.aborted) {
                       options.onEvent?.({
                         type: "tool_start",
                         toolName: call.function.name,
@@ -1014,7 +1026,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                       );
                       const toolOk =
                         !(result && typeof result === "object" && (result as { ok?: unknown }).ok === false);
-                      if (!toolBatchSettled) {
+                      if (!toolBatchSettled && !toolAbort.signal.aborted && !options.signal?.aborted) {
                         options.onEvent?.({
                           type: "tool_done",
                           toolName: call.function.name,
@@ -1031,7 +1043,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                       };
                     } catch (err) {
                       const errMsg = err instanceof Error ? err.message : "Tool execution failed";
-                      if (!toolBatchSettled) {
+                      if (!toolBatchSettled && !toolAbort.signal.aborted && !options.signal?.aborted) {
                         options.onEvent?.({
                           type: "tool_done",
                           toolName: call.function.name,

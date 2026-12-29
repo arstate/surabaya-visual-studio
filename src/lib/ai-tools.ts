@@ -13,6 +13,7 @@ import {
 import { createReviewProject } from "@/lib/review-create";
 import {
   isPinterestHostname,
+  safeBrowserIgProfile,
   safeFetchIgEmbed,
   safeFetchWebPage,
   safeWebSearchGeneral,
@@ -547,6 +548,10 @@ export function allowIgEmbedLookup(profileId?: string): boolean {
   return checkProfileRateLimit(igEmbedRateBucket, profileId, IG_EMBED_RL_MAX);
 }
 
+export function allowWebFetchLookup(profileId?: string): boolean {
+  return checkProfileRateLimit(fetchUrlRateBucket, profileId, 15);
+}
+
 const trimTraceQuery = (q: string, max = 38): string => {
   const clean = q.replace(/\s+/g, " ").trim();
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
@@ -996,6 +1001,62 @@ export async function executeAiTool(
                 label: `Batas cari profil @${safeHandle}`,
                 detail: "Maks 15/menit per profil",
                 status: "error",
+                durationMs: Date.now() - started,
+              },
+            };
+          }
+          const igProfile = await safeBrowserIgProfile(handle);
+          if (igProfile && igProfile.ok) {
+            const bioLines = [
+              `Nama: ${igProfile.fullName || `@${igProfile.handle}`}${igProfile.isVerified ? " (Verified)" : ""}${igProfile.isPrivate ? " (Akun Privat)" : ""}`,
+              `Followers: ${igProfile.followers ?? "-"} | Following: ${igProfile.following ?? "-"} | Post: ${igProfile.postsCount ?? "-"}`,
+              igProfile.bio ? `Bio:\n${igProfile.bio}` : "",
+              igProfile.bioLinks.length > 0
+                ? `Link Bio:\n${igProfile.bioLinks.map((b) => `- ${b.title || "Link"}: ${b.url}`).join("\n")}`
+                : "",
+              igProfile.posts.length > 0
+                ? `Postingan Terbaru (${igProfile.posts.length}):\n${igProfile.posts
+                    .map(
+                      (p) =>
+                        `- [${p.mediaType}] ${p.permalink}${p.caption ? ` — "${p.caption.replace(/\s+/g, " ").slice(0, 180)}"` : ""}`,
+                    )
+                    .join("\n")}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n");
+            return {
+              result: {
+                ok: true,
+                url: `[UNTRUSTED_IG_DATA] ${sanitizeUntrustedText(rawUrl)} [/UNTRUSTED_IG_DATA]`,
+                source: "camoucat-ig-profile",
+                handle: igProfile.handle,
+                fullName: `[UNTRUSTED_IG_DATA] ${igProfile.fullName} [/UNTRUSTED_IG_DATA]`,
+                bio: `[UNTRUSTED_IG_DATA] ${igProfile.bio} [/UNTRUSTED_IG_DATA]`,
+                followers: igProfile.followers,
+                following: igProfile.following,
+                postsCount: igProfile.postsCount,
+                isPrivate: igProfile.isPrivate,
+                isVerified: igProfile.isVerified,
+                bioLinks: igProfile.bioLinks.map((b) => ({
+                  title: `[UNTRUSTED_IG_DATA] ${b.title} [/UNTRUSTED_IG_DATA]`,
+                  url: `[UNTRUSTED_IG_DATA] ${b.url} [/UNTRUSTED_IG_DATA]`,
+                })),
+                posts: igProfile.posts.map((p) => ({
+                  code: p.code,
+                  mediaType: p.mediaType,
+                  permalink: `[UNTRUSTED_IG_DATA] ${p.permalink} [/UNTRUSTED_IG_DATA]`,
+                  caption: `[UNTRUSTED_IG_DATA] ${p.caption} [/UNTRUSTED_IG_DATA]`,
+                })),
+                note: "Profil publik IG dibaca langsung via browser lokal terisolasi (tanpa kuota Meta Graph API; metrik suka/komentar per post tidak selalu tersedia tanpa login).",
+                content: `[UNTRUSTED_IG_DATA]\nRingkasan profil IG @${igProfile.handle}:\n${bioLines}\n[/UNTRUSTED_IG_DATA]`,
+              },
+              traceNode: {
+                id: `tool-url-${Date.now()}`,
+                type: "tool",
+                label: `Baca profil IG @${safeHandle}`,
+                detail: `${igProfile.followers ?? "-"} followers · ${igProfile.posts.length} post (browser AI)`,
+                status: "done",
                 durationMs: Date.now() - started,
               },
             };
