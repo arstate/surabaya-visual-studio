@@ -8,7 +8,9 @@ export type SkillId =
   | "uji-netralitas"
   | "bedah-draf"
   | "brief-carousel"
-  | "performa-feed";
+  | "performa-feed"
+  | "caveman-ultra"
+  | "ponytail-yagni";
 export type SpecificModelId = "gemini-4-hydrogen" | "gemini-helium" | "gemini-3.8-flash";
 export type ModelOption = "auto" | SpecificModelId;
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "extra_high";
@@ -63,6 +65,18 @@ export const CHAT_SKILLS: ChatSkillDef[] = [
     label: "Bedah Performa Feed",
     hint: "Cari pola pemenang, jam terbaik, & format unggulan @surabaya",
     tool: "feed",
+  },
+  {
+    id: "caveman-ultra",
+    tag: "@caveman-ultra",
+    label: "Caveman Ultra (Super Ringkas)",
+    hint: "Jawaban padat ~65% lebih singkat: inti dulu, nol basa-basi, fakta utuh",
+  },
+  {
+    id: "ponytail-yagni",
+    tag: "@ponytail-yagni",
+    label: "Ponytail Ultra YAGNI",
+    hint: "Tangga efisiensi senior: buang hal tak perlu, reuse aset ada, versi simpel",
   },
 ];
 

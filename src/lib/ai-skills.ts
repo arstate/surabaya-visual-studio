@@ -6,7 +6,9 @@ export type StudioSkillId =
   | "uji-netralitas"
   | "bedah-draf"
   | "brief-carousel"
-  | "performa-feed";
+  | "performa-feed"
+  | "caveman-ultra"
+  | "ponytail-yagni";
 
 export interface StudioSkillMeta {
   id: StudioSkillId;
@@ -58,6 +60,18 @@ export const STUDIO_SKILLS: StudioSkillMeta[] = [
     label: "Bedah Performa Feed",
     hint: "Cari pola pemenang, jam terbaik, & format unggulan @surabaya",
     linkedAppModule: "performa",
+  },
+  {
+    id: "caveman-ultra",
+    tag: "@caveman-ultra",
+    label: "Caveman Ultra (Super Ringkas)",
+    hint: "Kompres jawaban ~65% lebih pendek: inti dulu, nol basa-basi, fakta utuh",
+  },
+  {
+    id: "ponytail-yagni",
+    tag: "@ponytail-yagni",
+    label: "Ponytail Ultra YAGNI",
+    hint: "Tangga efisiensi senior: buang hal tak perlu, reuse aset ada, versi paling simpel",
   },
 ];
 
@@ -126,6 +140,26 @@ const EMBEDDED_SKILL_GUIDES: Record<StudioSkillId, { mandate: string; checklist:
       "2. Bandingkan rata-rata interaksi antar format (reel vs carousel vs photo) dan sebutkan 3 postingan teratas.",
       "3. Identifikasi kesamaan topik, struktur judul, atau durasi dari pemenang.",
       "4. Tutup dengan 2–3 rekomendasi eksperimen terukur untuk jadwal minggu depan.",
+    ].join("\n"),
+  },
+  "caveman-ultra": {
+    mandate:
+      "Kompresi prose maksimum ala Caveman Ultra: jawab langsung inti di kalimat pertama, potong semua basa-basi pembuka/penutup, kata sambung bertele-tele, dan pengulangan pertanyaan. Target 60–70% lebih ringkas, namun seluruh angka, tanggal, shortcode IG, URL, negasi (jangan/bukan/tidak/hanya), dan perintah wajib utuh 100%.",
+    checklist: [
+      "1. Answer-first: [Status/Hasil]. [Inti/Angka/Akar Masalah]. [Langkah/Opsi].",
+      "2. Maksimal 3–5 bullet padat (<= 14 kata per bullet) atau 1 tabel ringkas — dilarang paragraf panjang.",
+      "3. Pertahankan utuh: angka metrik, kode postingan, URL markdown, negasi, dan peringatan risiko.",
+      "4. Guardrail klien: jika diminta membuat caption IG / copy publik, tulis captionnya dalam bahasa manusia natural, hanya pengantar/penjelasannya yang super ringkas.",
+    ].join("\n"),
+  },
+  "ponytail-yagni": {
+    mandate:
+      "Prinsip lazy senior developer (Ponytail Ultra YAGNI): jangan menambah slide, fitur, konsep, atau kode jika versi lebih sederhana sudah menyelesaikan tujuan. Selalu jalankan tangga YAGNI sebelum mengusulkan rencana atau draf.",
+    checklist: [
+      "1. Rung 1 (Perlu ada?): Tantang dan pangkas bagian/slide/fitur yang tidak berdampak langsung ke tujuan.",
+      "2. Rung 2 (Reuse): Pakai dulu arsip @surabaya, template GSM, atau fitur studio yang sudah tersedia sebelum bikin baru.",
+      "3. Rung 3 (Minimal viable): Pilih format paling ringan yang efektif (misal 1 foto/3 slide padat alih-alih 8 slide bertele-tele, atau diff kode terpendek).",
+      "4. Akhiri dengan ringkasan maksimal 3 baris: apa yang dipilih, apa yang dipangkas, dan kapan baru perlu ditambah.",
     ].join("\n"),
   },
 };

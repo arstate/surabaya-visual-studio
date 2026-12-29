@@ -68,7 +68,7 @@ const StreamingAssistantBody = memo(function StreamingAssistantBody({
   }
 
   return (
-    <div className="rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414] [overflow-wrap:anywhere]">
+    <div className="py-0.5 text-[14px] leading-[1.72] text-[#1E1C1A] [overflow-wrap:anywhere]">
       <AiMessageMarkdown content={text} streaming />
     </div>
   );
@@ -342,8 +342,8 @@ const ChatMessageRow = memo(function ChatMessageRow({
               m.role === "user"
                 ? "rounded-[16px_16px_4px_16px] bg-[#BE2930] px-4 py-2.5 text-[13.5px] leading-relaxed text-white [overflow-wrap:anywhere]"
                 : m.model === "error"
-                  ? "rounded-[4px_16px_16px_16px] border border-[#BE2930]/35 bg-[#FCECEC]/75 px-4 py-3 text-[13.5px] leading-relaxed text-[#7A1B20] [overflow-wrap:anywhere]"
-                  : "rounded-[4px_16px_16px_16px] border border-[#EAE6E0] bg-white px-4 py-3 text-[13.5px] leading-relaxed text-[#141414] [overflow-wrap:anywhere]"
+                  ? "rounded-xl border border-[#BE2930]/35 bg-[#FCECEC]/75 px-4 py-3 text-[13.5px] leading-relaxed text-[#7A1B20] [overflow-wrap:anywhere]"
+                  : "py-0.5 text-[14px] leading-[1.72] text-[#1E1C1A] [overflow-wrap:anywhere]"
             }
           >
             {m.role === "user" && m.referencedPosts && m.referencedPosts.length > 0 ? (
@@ -392,7 +392,9 @@ const ChatMessageRow = memo(function ChatMessageRow({
             ) : null}
 
             {m.role === "assistant" && hasSources ? (
-              <InlineSourceCarousel sources={usedSources} />
+              <div className="mb-3">
+                <InlineSourceCarousel sources={usedSources} />
+              </div>
             ) : null}
 
             {m.role === "assistant" ? (
@@ -442,7 +444,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
             ) : null}
 
             {m.actions && m.actions.length > 0 && !isStreamingThis ? (
-              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EAE6E0] pt-2.5">
+              <div className="mt-3.5 flex flex-wrap gap-1.5 border-t border-[#EAE6E0] pt-3">
                 {m.actions.map((act, idx) => (
                   <button
                     key={`${act.type}-${act.target ?? ""}-${idx}`}

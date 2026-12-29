@@ -287,13 +287,22 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "load_skill",
       description:
-        "Muat panduan spesialis SVS secara progresif (humanizer, brainstorming, uji-netralitas, bedah-draf, brief-carousel, performa-feed) sesuai kebutuhan tugas.",
+        "Muat panduan spesialis SVS secara progresif (humanizer, brainstorming, uji-netralitas, bedah-draf, brief-carousel, performa-feed, caveman-ultra, ponytail-yagni) sesuai kebutuhan tugas.",
       parameters: {
         type: "object",
         properties: {
           skillId: {
             type: "string",
-            enum: ["humanizer", "brainstorming", "uji-netralitas", "bedah-draf", "brief-carousel", "performa-feed"],
+            enum: [
+              "humanizer",
+              "brainstorming",
+              "uji-netralitas",
+              "bedah-draf",
+              "brief-carousel",
+              "performa-feed",
+              "caveman-ultra",
+              "ponytail-yagni",
+            ],
           },
         },
         required: ["skillId"],

@@ -127,7 +127,9 @@ function renderInline(text: string, depth = 0, animateTail = false): ReactNode[]
 }
 
 function isTableDivider(line: string): boolean {
-  return /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(line.trim());
+  return /^\|?\s*(?::?-{2,}:?|:-+:?|:-|-:)\s*(\|\s*(?::?-{2,}:?|:-+:?|:-|-:)\s*)+\|?$/.test(
+    line.trim(),
+  );
 }
 
 function splitTableRow(line: string): string[] {
@@ -230,7 +232,7 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
       blocks.push(
         <div
           key={`${keyPrefix}-tbl${key++}`}
-          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#EAE6E0] bg-white"
+          className="ai-dark-scroll overflow-x-auto rounded-xl border border-[#EAE6E0] bg-white shadow-[0_1px_2px_rgba(20,20,20,0.03)]"
         >
           <table className="w-full border-collapse text-left text-[12.5px]">
             <thead>
@@ -271,10 +273,10 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
           key={`${keyPrefix}-h${key++}`}
           className={`flex items-center gap-2 font-semibold tracking-tight text-[#141414] ${
             lvl === 1
-              ? "pt-1.5 text-[15.5px]"
+              ? "pt-2 text-[16px]"
               : lvl === 2
-                ? "pt-1 text-[14.5px]"
-                : "border-l-2 border-[#BE2930]/70 pl-2.5 pt-0.5 text-[13.5px]"
+                ? "pt-1.5 text-[15px]"
+                : "border-l-2 border-[#BE2930]/75 pl-2.5 pt-0.5 text-[14px]"
           }`}
         >
           <span>{renderInline(hMatch[2])}</span>
@@ -313,7 +315,10 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
       const isKvList =
         !isSlideList &&
         items.length >= 2 &&
-        items.every((it) => /^\*\*[^*]+?(?::)?\*\*(?::)?\s+/.test(it));
+        items.every((it) => {
+          const m = /^\*\*([^*]+?)(:)?\*\*(:)?\s+/.exec(it);
+          return Boolean(m && (m[2] || m[3]) && !m[1].includes("]("));
+        });
 
       if (isSlideList) {
         blocks.push(
@@ -386,7 +391,7 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
             {items.map((it, idx) => (
               <li
                 key={idx}
-                className="flex items-start gap-2.5 text-[13.5px] leading-[1.6] text-[#141414]"
+                className="flex items-start gap-2.5 text-[14px] leading-[1.68] text-[#1E1C1A]"
               >
                 <span
                   aria-hidden="true"
@@ -414,7 +419,7 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
           {items.map((it, idx) => (
             <li
               key={idx}
-              className="flex items-start gap-2.5 text-[13.5px] leading-[1.6] text-[#141414]"
+              className="flex items-start gap-2.5 text-[14px] leading-[1.68] text-[#1E1C1A]"
             >
               <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border border-[#EAE6E0] bg-[#F7F5F2] px-1 font-mono text-[10.5px] font-semibold tabular-nums text-[#8E1E24]">
                 {it.num}
@@ -448,7 +453,7 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
       i += 1;
     }
     blocks.push(
-      <p key={`${keyPrefix}-p${key++}`} className="text-[13.5px] leading-[1.68] text-[#141414]">
+      <p key={`${keyPrefix}-p${key++}`} className="text-[14px] leading-[1.72] text-[#1E1C1A]">
         {renderInline(pLines.join(" "), 0, animateTail && i >= lines.length)}
       </p>,
     );
