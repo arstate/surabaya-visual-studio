@@ -118,7 +118,8 @@ export function AiChatView({
   const streamTimerRef = useRef<number | null>(null);
   const followRafRef = useRef<number | null>(null);
   const isStreamingRef = useRef(false);
-  const programmaticScrollRef = useRef(false);
+    const programmaticScrollRef = useRef(false);
+  const streamPendingWordWaitRef = useRef(0);
 
   const streamStore = useMemo<StreamTextStore>(
     () => ({
@@ -315,24 +316,41 @@ export function AiChatView({
     };
   }, [loading]);
 
+  // Scroll follower uses continuous exponential smoothing (time-scaled lerp) with sub-pixel
+  // accumulation so auto-scroll glides smoothly instead of jumping per ResizeObserver tick.
+  const scrollPosRef = useRef<number | null>(null);
+  const lastScrollTsRef = useRef<number>(0);
+
   const scheduleScrollToBottom = useCallback(() => {
     if (!autoFollowRef.current || followRafRef.current !== null) return;
-    const tick = () => {
+    lastScrollTsRef.current = performance.now();
+    const tick = (now: number) => {
       followRafRef.current = null;
       const el = scrollRef.current;
-      if (!el || !autoFollowRef.current) return;
+      if (!el || !autoFollowRef.current) {
+        scrollPosRef.current = null;
+        return;
+      }
       const target = Math.max(0, el.scrollHeight - el.clientHeight);
-      const diff = target - el.scrollTop;
-      if (diff <= 1) {
-        if (diff > 0) {
+      const current = scrollPosRef.current !== null ? scrollPosRef.current : el.scrollTop;
+      const diff = target - current;
+      if (diff <= 0.5) {
+        if (Math.abs(target - el.scrollTop) > 0.25) {
           programmaticScrollRef.current = true;
           el.scrollTop = target;
         }
-        return; // Settled — stop rAF completely until next content resize/chunk!
+        scrollPosRef.current = null;
+        return;
       }
-      const step = diff > 240 ? diff * 0.42 : diff > 60 ? diff * 0.3 : diff * 0.24;
+      const dt = Math.min(48, Math.max(8, now - lastScrollTsRef.current));
+      lastScrollTsRef.current = now;
+      // Exponential ease toward bottom: smooth on 60Hz/120Hz, fast catch-up on large jumps.
+      const k = diff > 320 ? 0.018 : diff > 120 ? 0.011 : 0.0075;
+      const alpha = 1 - Math.exp(-k * dt);
+      const next = Math.min(target, current + diff * alpha);
+      scrollPosRef.current = next;
       programmaticScrollRef.current = true;
-      el.scrollTop = Math.min(target, el.scrollTop + Math.max(1, step));
+      el.scrollTop = next;
       followRafRef.current = window.requestAnimationFrame(tick);
     };
     followRafRef.current = window.requestAnimationFrame(tick);
@@ -345,6 +363,8 @@ export function AiChatView({
     }
     streamPendingTextRef.current = "";
     streamVisibleTextRef.current = "";
+    streamPendingWordWaitRef.current = 0;
+    scrollPosRef.current = null;
     notifyStreamListeners();
   }, [notifyStreamListeners]);
 
@@ -373,29 +393,53 @@ export function AiChatView({
     }
   }, [notifyStreamListeners, scheduleScrollToBottom]);
 
-  // Word-boundary batched streaming commit (~55ms cadence) — zero full-list React re-renders,
-  // zero mid-word wrap jumping on low-end devices.
+  // Word-by-word batched streaming commit — emits complete words (never splits mid-word)
+  // so text glides cleanly with zero word-wrap jumping or container stutter.
   const pumpStreamBuffer = useCallback(() => {
     streamTimerRef.current = null;
     const pending = streamPendingTextRef.current;
     if (!pending) return;
 
     const len = pending.length;
-    let takeLen: number;
+    let takeLen = 0;
+
     if (len > 260) {
-      takeLen = Math.ceil(len * 0.35);
-      const nextSpace = pending.indexOf(" ", takeLen);
-      if (nextSpace !== -1 && nextSpace - takeLen < 16) takeLen = nextSpace + 1;
-    } else if (len > 80) {
-      takeLen = 28;
-      const nextSpace = pending.indexOf(" ", takeLen);
-      if (nextSpace !== -1 && nextSpace - takeLen < 14) takeLen = nextSpace + 1;
-    } else if (len > 24) {
-      const nextSpace = pending.indexOf(" ", 10);
-      takeLen = nextSpace !== -1 && nextSpace < 28 ? nextSpace + 1 : 16;
+      // Catch up fast on large bursts while still snapping to a word boundary.
+      const ws = pending.indexOf(" ", Math.ceil(len * 0.22));
+      takeLen = ws !== -1 ? ws + 1 : len;
+    } else if (len > 110) {
+      // Emit 2-3 whole words when buffer grows.
+      const re = /\S+\s+/g;
+      let count = 0;
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(pending)) !== null && count < 3) {
+        takeLen = match.index + match[0].length;
+        count += 1;
+      }
     } else {
-      takeLen = len;
+      // Emit exactly 1 complete word + trailing whitespace when available.
+      const wordMatch = /^(\s*\S+\s+)/.exec(pending);
+      if (wordMatch) {
+        takeLen = wordMatch[1].length;
+        streamPendingWordWaitRef.current = 0;
+      } else {
+        // Hold partial word briefly if more SSE bytes are still arriving; otherwise flush on newline/idle.
+        const nl = pending.indexOf("\n");
+        if (nl !== -1) {
+          takeLen = nl + 1;
+          streamPendingWordWaitRef.current = 0;
+        } else if (streamPendingWordWaitRef.current < 2) {
+          streamPendingWordWaitRef.current += 1;
+          streamTimerRef.current = window.setTimeout(pumpStreamBuffer, 55);
+          return;
+        } else {
+          takeLen = len;
+          streamPendingWordWaitRef.current = 0;
+        }
+      }
     }
+
+    if (takeLen <= 0) takeLen = len;
 
     const take = pending.slice(0, takeLen);
     streamPendingTextRef.current = pending.slice(takeLen);
@@ -404,7 +448,8 @@ export function AiChatView({
     scheduleScrollToBottom();
 
     if (streamPendingTextRef.current.length > 0) {
-      streamTimerRef.current = window.setTimeout(pumpStreamBuffer, 55);
+      const nextDelay = len > 180 ? 34 : len > 80 ? 48 : 68;
+      streamTimerRef.current = window.setTimeout(pumpStreamBuffer, nextDelay);
     }
   }, [notifyStreamListeners, scheduleScrollToBottom]);
 
@@ -416,6 +461,7 @@ export function AiChatView({
       programmaticScrollRef.current = false;
       return;
     }
+    scrollPosRef.current = null;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distance < (isStreamingRef.current ? 160 : 72);
     autoFollowRef.current = nearBottom;
@@ -424,9 +470,10 @@ export function AiChatView({
 
   const jumpToBottom = useCallback(() => {
     autoFollowRef.current = true;
+    scrollPosRef.current = null;
     setShowJumpBottom(false);
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, []);
+    scheduleScrollToBottom();
+  }, [scheduleScrollToBottom]);
 
   // Pause auto-follow immediately when the user wheels/touches upward during streaming.
   useEffect(() => {
@@ -435,11 +482,13 @@ export function AiChatView({
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY < -2) {
         autoFollowRef.current = false;
+        scrollPosRef.current = null;
         setShowJumpBottom(true);
       } else if (e.deltaY > 2) {
         const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
         if (dist < 140) {
           autoFollowRef.current = true;
+          scrollPosRef.current = null;
           setShowJumpBottom(false);
         }
       }
@@ -452,6 +501,7 @@ export function AiChatView({
       const y = e.touches[0]?.clientY;
       if (lastTouchY !== null && y !== undefined && y - lastTouchY > 6) {
         autoFollowRef.current = false;
+        scrollPosRef.current = null;
         setShowJumpBottom(true);
       }
       if (y !== undefined) lastTouchY = y;
@@ -489,6 +539,7 @@ export function AiChatView({
   useEffect(() => {
     if (loading) {
       autoFollowRef.current = true;
+      scrollPosRef.current = null;
       setShowJumpBottom(false);
     }
   }, [loading]);

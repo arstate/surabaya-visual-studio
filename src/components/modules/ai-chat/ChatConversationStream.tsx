@@ -50,7 +50,7 @@ const StreamingAssistantBody = memo(function StreamingAssistantBody({
 
   if (text.trim().length === 0) {
     return (
-      <div className="flex items-center gap-2 py-0.5 text-xs text-[#5C5752]">
+      <div className="flex min-h-[28px] items-center gap-2 py-0.5 text-xs text-[#5C5752]">
         <span className="flex items-center gap-1" aria-hidden="true">
           <span className="ai-dot-pulse inline-block h-1.5 w-1.5 rounded-full bg-[#BE2930]" />
           <span
@@ -204,6 +204,7 @@ const ReferencedPostsStrip = memo(function ReferencedPostsStrip({
 interface MessageRowProps {
   message: ChatMessage;
   isStreamingThis: boolean;
+  alignLeft: boolean;
   streamStore?: StreamTextStore;
   isLastAssistant: boolean;
   isLongOffscreen: boolean;
@@ -237,6 +238,7 @@ interface MessageRowProps {
 const ChatMessageRow = memo(function ChatMessageRow({
   message: m,
   isStreamingThis,
+  alignLeft,
   streamStore,
   isLastAssistant,
   isLongOffscreen,
@@ -304,24 +306,27 @@ const ChatMessageRow = memo(function ChatMessageRow({
   const rowClasses = `group/msg mx-auto flex w-full ${
     !isStreamingThis ? "ai-msg-settled" : ""
   } ${isLongOffscreen ? "ai-msg-offscreen" : ""} ${
-    m.role === "user"
-      ? "ai-user-msg-in max-w-[740px] justify-end"
-      : showRightCard
-        ? "max-w-[740px] flex-col gap-3 xl:max-w-[1096px] xl:flex-row xl:items-start xl:gap-6"
+    alignLeft
+      ? m.role === "user"
+        ? "ai-user-msg-in max-w-[740px] xl:max-w-[1096px]"
+        : showRightCard
+          ? "max-w-[740px] flex-col gap-3 xl:max-w-[1096px] xl:flex-row xl:items-start xl:gap-6"
+          : "max-w-[740px] flex-col xl:max-w-[1096px]"
+      : m.role === "user"
+        ? "ai-user-msg-in max-w-[740px] justify-end"
         : "max-w-[740px] flex-col"
   }`;
 
-  return (
-    <div className={rowClasses}>
-      <div
-        className={
-          m.role === "user"
-            ? "max-w-[85%] sm:max-w-[72%]"
-            : showRightCard
-              ? "min-w-0 w-full flex-1 space-y-2 xl:max-w-[740px]"
-              : "min-w-0 w-full space-y-2"
-        }
-      >
+  const bodyBlock = (
+    <div
+      className={
+        m.role === "user"
+          ? "max-w-[85%] sm:max-w-[72%]"
+          : showRightCard || alignLeft
+            ? "min-w-0 w-full flex-1 space-y-2 xl:max-w-[740px]"
+            : "min-w-0 w-full space-y-2"
+      }
+    >
         {m.role === "assistant" && (isStreamingThis || (m.trace && m.trace.length > 0)) ? (
           <AiThinkingTrace
             nodes={m.trace && m.trace.length > 0 ? m.trace : liveNodes}
@@ -536,7 +541,18 @@ const ChatMessageRow = memo(function ChatMessageRow({
             ))}
           </div>
         ) : null}
-      </div>
+    </div>
+  );
+
+  return (
+    <div className={rowClasses}>
+      {m.role === "user" ? (
+        <div className={alignLeft ? "flex w-full justify-end xl:max-w-[740px]" : "flex w-full justify-end"}>
+          {bodyBlock}
+        </div>
+      ) : (
+        bodyBlock
+      )}
 
       {showRightCard ? (
         <div className="w-full min-w-0 xl:sticky xl:top-3 xl:w-[332px] xl:shrink-0">
@@ -673,12 +689,18 @@ export function ChatConversationStream({
           className="mx-auto flex w-full max-w-[1096px] flex-col gap-6"
         >
           {compactSummary ? (
-            <div className="ai-msg-in ai-msg-settled mx-auto w-full max-w-[740px] rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#5C5752]">
-              <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold text-[#8E1E24]">
-                <Minimize2 className="h-3 w-3" />
-                <span>Ringkasan percakapan sebelumnya</span>
-              </p>
-              <p className="whitespace-pre-line">{compactSummary}</p>
+            <div
+              className={`ai-msg-in ai-msg-settled mx-auto w-full ${
+                anyRightCardVisible ? "max-w-[740px] xl:max-w-[1096px]" : "max-w-[740px]"
+              }`}
+            >
+              <div className="w-full max-w-[740px] rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#5C5752]">
+                <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold text-[#8E1E24]">
+                  <Minimize2 className="h-3 w-3" />
+                  <span>Ringkasan percakapan sebelumnya</span>
+                </p>
+                <p className="whitespace-pre-line">{compactSummary}</p>
+              </div>
             </div>
           ) : null}
 
@@ -699,6 +721,7 @@ export function ChatConversationStream({
                 key={m.id}
                 message={m}
                 isStreamingThis={isStreamingThis}
+                alignLeft={anyRightCardVisible}
                 streamStore={isStreamingThis ? streamStore : undefined}
                 isLastAssistant={isLastAssistant}
                 isLongOffscreen={msgIdx < offscreenCutoff}
@@ -728,8 +751,12 @@ export function ChatConversationStream({
           })}
 
           {loading && !streamingMsgId ? (
-            <div className="ai-bot-msg-in mx-auto flex w-full max-w-[740px] flex-col">
-              <div className="min-w-0 w-full space-y-2">
+            <div
+              className={`ai-bot-msg-in mx-auto flex w-full flex-col ${
+                anyRightCardVisible ? "max-w-[740px] xl:max-w-[1096px]" : "max-w-[740px]"
+              }`}
+            >
+              <div className="min-w-0 w-full max-w-[740px] space-y-2">
                 <AiThinkingTrace nodes={liveNodes} isWorking />
                 <div className="flex items-center gap-2 py-0.5 text-xs text-[#5C5752]">
                   <span className="flex items-center gap-1" aria-hidden="true">

@@ -39,7 +39,30 @@ function CodeBlockWithCopy({ lang, code }: { lang: string; code: string }) {
 
 const INLINE_RE = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[\s\S]+?\*\*|`[^`\n]+`|\*[^*\n]+\*)/g;
 
-function renderInline(text: string, depth = 0): ReactNode[] {
+const WORD_ANIM_TAIL_RE = /(\S+\s*)$/;
+
+function renderStreamingInlineText(str: string, keyBase: string): ReactNode {
+  const m = WORD_ANIM_TAIL_RE.exec(str);
+  if (!m) return str;
+  const start = m.index;
+  if (start === 0) {
+    return (
+      <span key={`${keyBase}-w`} className="ai-stream-word">
+        {str}
+      </span>
+    );
+  }
+  return (
+    <>
+      {str.slice(0, start)}
+      <span key={`${keyBase}-w`} className="ai-stream-word">
+        {str.slice(start)}
+      </span>
+    </>
+  );
+}
+
+function renderInline(text: string, depth = 0, animateTail = false): ReactNode[] {
   if (depth > 3) return [text];
   const tokens: ReactNode[] = [];
   const re = new RegExp(INLINE_RE.source, "g");
@@ -52,6 +75,7 @@ function renderInline(text: string, depth = 0): ReactNode[] {
       tokens.push(text.slice(last, m.index));
     }
     const raw = m[0];
+    const isAtEnd = animateTail && m.index + raw.length >= text.length;
     if (raw.startsWith("[") && raw.includes("](") && raw.endsWith(")")) {
       const lm = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(raw);
       if (lm) {
@@ -63,7 +87,7 @@ function renderInline(text: string, depth = 0): ReactNode[] {
             rel="noopener noreferrer"
             className="font-medium text-[#8E1E24] underline decoration-[#BE2930]/45 underline-offset-2 transition-colors hover:text-[#BE2930] hover:decoration-[#BE2930]"
           >
-            {lm[1]}
+            {isAtEnd ? renderStreamingInlineText(lm[1], `a${idx}`) : lm[1]}
           </a>,
         );
       } else {
@@ -72,7 +96,7 @@ function renderInline(text: string, depth = 0): ReactNode[] {
     } else if (raw.startsWith("**") && raw.endsWith("**") && raw.length > 4) {
       tokens.push(
         <strong key={`b${idx++}`} className="font-semibold text-[#141414]">
-          {renderInline(raw.slice(2, -2), depth + 1)}
+          {renderInline(raw.slice(2, -2), depth + 1, isAtEnd)}
         </strong>,
       );
     } else if (raw.startsWith("`") && raw.endsWith("`") && raw.length > 2) {
@@ -87,7 +111,7 @@ function renderInline(text: string, depth = 0): ReactNode[] {
     } else if (raw.startsWith("*") && raw.endsWith("*") && raw.length > 2) {
       tokens.push(
         <em key={`i${idx++}`} className="italic text-[#5C5752]">
-          {renderInline(raw.slice(1, -1), depth + 1)}
+          {renderInline(raw.slice(1, -1), depth + 1, isAtEnd)}
         </em>,
       );
     } else {
@@ -96,7 +120,8 @@ function renderInline(text: string, depth = 0): ReactNode[] {
     last = m.index + raw.length;
   }
   if (last < text.length) {
-    tokens.push(text.slice(last));
+    const rest = text.slice(last);
+    tokens.push(animateTail ? renderStreamingInlineText(rest, `t${idx}`) : rest);
   }
   return tokens;
 }
@@ -146,7 +171,7 @@ function splitCompletedMarkdownPrefix(content: string): { prefix: string; tail: 
   return { prefix, tail };
 }
 
-function parseMarkdownBlocks(text: string, keyPrefix: string): ReactNode[] {
+function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = false): ReactNode[] {
   if (!text) return [];
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
@@ -424,7 +449,7 @@ function parseMarkdownBlocks(text: string, keyPrefix: string): ReactNode[] {
     }
     blocks.push(
       <p key={`${keyPrefix}-p${key++}`} className="text-[13.5px] leading-[1.68] text-[#141414]">
-        {renderInline(pLines.join(" "))}
+        {renderInline(pLines.join(" "), 0, animateTail && i >= lines.length)}
       </p>,
     );
   }
@@ -454,7 +479,10 @@ export const AiMessageMarkdown = memo(function AiMessageMarkdown({
     return splitCompletedMarkdownPrefix(content);
   }, [content, streaming]);
 
-  const tailBlocks = useMemo(() => parseMarkdownBlocks(tail, "tail"), [tail]);
+  const tailBlocks = useMemo(
+    () => parseMarkdownBlocks(tail, "tail", streaming),
+    [tail, streaming],
+  );
 
   return (
     <div className="space-y-3 break-words">
