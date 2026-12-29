@@ -864,7 +864,10 @@ export async function safeWebSearchGeneral(
       !parsedRouter.password &&
       (parsedRouter.protocol === "http:" || parsedRouter.protocol === "https:")
     ) {
-      const runRouterQuery = async (queryText: string): Promise<SafeWebSearchResult[]> => {
+      const runRouterQuery = async (
+        model: "searxng" | "ag",
+        queryText: string,
+      ): Promise<SafeWebSearchResult[]> => {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 12_000);
         try {
@@ -877,7 +880,7 @@ export async function safeWebSearchGeneral(
               Authorization: `Bearer ${routerKey}`,
             },
             body: JSON.stringify({
-              model: "ag",
+              model,
               query: queryText,
               search_type: "web",
               max_results: cap,
@@ -922,7 +925,23 @@ export async function safeWebSearchGeneral(
         }
       };
 
-      const firstResults = await runRouterQuery(q);
+      // 1a) Primary: SearXNG via 9router (exact operator support: site:, quotes, direct real URLs)
+      const sxFirst = await runRouterQuery("searxng", q);
+      if (sxFirst.length > 0) {
+        return { ok: true, results: sxFirst, source: "searxng" };
+      }
+
+      // Normalize site:instagram.com/<handle> -> site:instagram.com "<handle>" for SearXNG
+      const igSitePath = q.match(/\bsite:\s*(?:https?:\/\/)?(?:www\.)?instagram\.com\/([A-Za-z0-9._]{1,30})/i);
+      if (igSitePath?.[1]) {
+        const sxIg = await runRouterQuery("searxng", `site:instagram.com "${igSitePath[1]}"`);
+        if (sxIg.length > 0) {
+          return { ok: true, results: sxIg, source: "searxng" };
+        }
+      }
+
+      // 1b) Fallback: Google Grounding (ag) via 9router
+      const firstResults = await runRouterQuery("ag", q);
       if (firstResults.length > 0) {
         return { ok: true, results: firstResults, source: "google-grounding" };
       }
@@ -949,7 +968,11 @@ export async function safeWebSearchGeneral(
           arr.findIndex((x) => x.toLowerCase() === cand.toLowerCase()) === idx,
       );
       for (const cand of retryCandidates) {
-        const retryResults = await runRouterQuery(cand);
+        const sxRetry = await runRouterQuery("searxng", cand);
+        if (sxRetry.length > 0) {
+          return { ok: true, results: sxRetry, source: "searxng" };
+        }
+        const retryResults = await runRouterQuery("ag", cand);
         if (retryResults.length > 0) {
           return { ok: true, results: retryResults, source: "google-grounding" };
         }

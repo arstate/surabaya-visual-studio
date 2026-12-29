@@ -547,6 +547,11 @@ export function allowIgEmbedLookup(profileId?: string): boolean {
   return checkProfileRateLimit(igEmbedRateBucket, profileId, IG_EMBED_RL_MAX);
 }
 
+const trimTraceQuery = (q: string, max = 38): string => {
+  const clean = q.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+};
+
 export async function executeAiTool(
   name: string,
   args: Record<string, unknown>,
@@ -611,7 +616,7 @@ export async function executeAiTool(
               traceNode: {
                 id: `tool-web-${Date.now()}`,
                 type: "tool",
-                label: `Cari web: "${query.slice(0, 32)}"`,
+                label: `Cari web: ${trimTraceQuery(query)}`,
                 detail: `${web.results.length} hasil (${web.source || "web"})`,
                 lines: web.results.slice(0, 4).map((it) => `[${it.source}] ${it.title}`),
                 status: "done",
@@ -643,7 +648,7 @@ export async function executeAiTool(
             traceNode: {
               id: `tool-web-${Date.now()}`,
               type: "tool",
-              label: `Cari web: "${query.slice(0, 32)}"`,
+              label: `Cari web: ${trimTraceQuery(query)}`,
               detail:
                 items.length > 0
                   ? `${items.length} hasil berita (web umum dibatasi)`
@@ -995,7 +1000,7 @@ export async function executeAiTool(
               },
             };
           }
-          const searchRes = await safeWebSearchGeneral(`instagram ${handle}`, 5);
+          const searchRes = await safeWebSearchGeneral(`site:instagram.com "${handle}"`, 6);
           if (searchRes.ok && searchRes.results.length > 0) {
             const lines = searchRes.results.map(
               (r) =>
