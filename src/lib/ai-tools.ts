@@ -100,8 +100,8 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
           month: { type: "string", description: "Opsional format YYYY-MM, misalnya 2026-12." },
           sortBy: {
             type: "string",
-            enum: ["newest", "likes", "comments", "interaction"],
-            description: "Urutan hasil.",
+            enum: ["newest", "oldest", "likes", "likes_asc", "comments", "interaction", "interaction_asc"],
+            description: "Urutan hasil. Gunakan interaction_asc atau likes_asc untuk mencari postingan performa terendah/paling gagal.",
           },
           limit: { type: "number", minimum: 1, maximum: 20, description: "Jumlah maksimal hasil (default 8)." },
         },
@@ -863,8 +863,11 @@ export async function executeAiTool(
         }
 
         if (sortBy === "likes") items.sort((a, b) => b.likes - a.likes);
+        else if (sortBy === "likes_asc") items.sort((a, b) => a.likes - b.likes);
         else if (sortBy === "comments") items.sort((a, b) => b.comments - a.comments);
         else if (sortBy === "interaction") items.sort((a, b) => b.likes + b.comments - (a.likes + a.comments));
+        else if (sortBy === "interaction_asc") items.sort((a, b) => a.likes + a.comments - (b.likes + b.comments));
+        else if (sortBy === "oldest") items.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
         else items.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 
         const picked = items.slice(0, limit).map((p) => {
@@ -1449,11 +1452,24 @@ export async function executeAiTool(
         const month = String(args.month || "").trim();
         const feed = await fetchSurabayaAllFeeds({ limit: 200 });
         let analytics = feed.analytics;
+        const pool = /^\d{4}-\d{2}$/.test(month)
+          ? feed.posts.filter((p) => (p.date || "").startsWith(month))
+          : feed.posts;
         if (/^\d{4}-\d{2}$/.test(month)) {
           const { computeFeedAnalytics } = await import("@/lib/meta-ig");
-          const filtered = feed.posts.filter((p) => (p.date || "").startsWith(month));
-          analytics = computeFeedAnalytics(filtered, feed.followers);
+          analytics = computeFeedAnalytics(pool, feed.followers);
         }
+        const bottomPosts = [...pool]
+          .sort((a, b) => a.likes + a.comments - (b.likes + b.comments))
+          .slice(0, topLimit)
+          .map((p) => {
+            const b = formatPostBrief(p);
+            return {
+              ...b,
+              title: `[UNTRUSTED_IG_DATA] ${sanitizeUntrustedText(b.title)} [/UNTRUSTED_IG_DATA]`,
+              caption: `[UNTRUSTED_IG_DATA] ${sanitizeUntrustedText(b.caption)} [/UNTRUSTED_IG_DATA]`,
+            };
+          });
         return {
           result: {
             ok: true,
@@ -1475,6 +1491,7 @@ export async function executeAiTool(
                 caption: `[UNTRUSTED_IG_DATA] ${sanitizeUntrustedText(b.caption)} [/UNTRUSTED_IG_DATA]`,
               };
             }),
+            bottomPosts,
           },
           traceNode: {
             id: `tool-analytics-${Date.now()}`,

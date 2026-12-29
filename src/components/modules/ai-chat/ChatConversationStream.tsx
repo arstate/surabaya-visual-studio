@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -178,6 +178,7 @@ export function ChatConversationStream({
   onSendMessage,
   onRegenerateLast,
   onEditAndResend,
+  onVisibleSourcesChange,
 }: {
   messages: ChatMessage[];
   compactSummary: string;
@@ -200,11 +201,25 @@ export function ChatConversationStream({
   onSendMessage: (text: string, tool?: ToolId | null) => void;
   onRegenerateLast: () => void;
   onEditAndResend: (messageId: string, newContent: string) => void;
+  onVisibleSourcesChange?: (visible: boolean) => void;
 }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [dismissedSourcesIds, setDismissedSourcesIds] = useState<Record<string, boolean>>({});
+
+  // Inform parent whether any assistant reply currently shows a right-side Sources card
+  // so the bottom composer aligns left smoothly with the stream column.
+  const anyRightCardVisible = messages.some((m) => {
+    if (m.role !== "assistant" || streamingMsgId === m.id) return false;
+    if (dismissedSourcesIds[m.id]) return false;
+    const nodes = m.trace && m.trace.length > 0 ? m.trace : [];
+    return collectUsedSources(m.content, nodes, m.referencedPosts).length > 0;
+  });
+
+  useEffect(() => {
+    onVisibleSourcesChange?.(anyRightCardVisible);
+  }, [anyRightCardVisible, onVisibleSourcesChange]);
 
   const copyMessage = async (id: string, text: string) => {
     try {

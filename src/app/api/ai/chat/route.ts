@@ -1443,29 +1443,36 @@ export async function POST(req: Request) {
       } else {
         req.signal.addEventListener("abort", onReqAbort, { once: true });
       }
-      const streamBody = new ReadableStream<Uint8Array>({
-        cancel() {
+        const cancelStream = () => {
           closed = true;
           streamCancelCtrl.abort();
-        },
-        async start(controller) {
-          const emit = (ev: string, data: unknown) => {
-            if (closed || streamCancelCtrl.signal.aborted) return;
-            try {
-              controller.enqueue(encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
-            } catch {
+        };
+        const streamBody = new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelStream();
+          },
+          async start(controller) {
+            const emit = (ev: string, data: unknown) => {
+              if (closed || streamCancelCtrl.signal.aborted) return;
+              try {
+                if (controller.desiredSize === null) {
+                  closed = true;
+                  return;
+                }
+                controller.enqueue(encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
+              } catch {
+                closed = true;
+              }
+            };
+            const closeSafe = () => {
+              if (closed) return;
               closed = true;
-            }
-          };
-          const closeSafe = () => {
-            if (closed) return;
-            closed = true;
-            try {
-              controller.close();
-            } catch {
-              // already closed
-            }
-          };
+              try {
+                if (controller.desiredSize !== null) controller.close();
+              } catch {
+                // already closed
+              }
+            };
 
           emit("trace", { trace, referencedPosts: referencedPostsForSave });
 

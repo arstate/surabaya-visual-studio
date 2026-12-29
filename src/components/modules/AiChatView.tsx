@@ -99,6 +99,7 @@ export function AiChatView({
   const [selectedPosts, setSelectedPosts] = useState<ArchivePost[]>([]);
   const [followUpPool, setFollowUpPool] = useState<Array<{ text: string; tool?: ToolId }>>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [alignComposerLeft, setAlignComposerLeft] = useState(false);
 
   const skillMenuRef = useRef<HTMLDivElement>(null);
   const toolMenuRef = useRef<HTMLDivElement>(null);
@@ -517,6 +518,7 @@ export function AiChatView({
     streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
+    setAlignComposerLeft(false);
     setActiveSessionId(null);
     setMessages([]);
     autoFollowRef.current = true;
@@ -1370,11 +1372,24 @@ export function AiChatView({
               onSendMessage={(text, tool) => void sendMessage(text, tool)}
               onRegenerateLast={handleRegenerateLast}
               onEditAndResend={handleEditAndResend}
+              onVisibleSourcesChange={setAlignComposerLeft}
             />
 
-            {/* Bottom Composer */}
+            {/* Bottom Composer — shifts left smoothly to match the stream column whenever a right Sources card is visible */}
             <div className="ai-dock-in shrink-0 px-4 pb-24 pt-2 sm:px-10 lg:pb-6">
-              {composer}
+              <div
+                className={`mx-auto w-full transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  alignComposerLeft ? "xl:max-w-[1096px]" : "max-w-[740px]"
+                }`}
+              >
+                <div
+                  className={`w-full max-w-[740px] transition-[margin] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    alignComposerLeft ? "xl:mx-0" : "mx-auto"
+                  }`}
+                >
+                  {composer}
+                </div>
+              </div>
             </div>
           </>
         )}
