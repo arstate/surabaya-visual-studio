@@ -20,7 +20,7 @@ import {
 import { AvatarStack, StatusPill } from "@/components/ui/CopyButton";
 import { ProjectFolderCard } from "@/components/ui/ProjectFolderCard";
 import { ReviewGlowCard } from "@/components/ui/ReviewGlowCard";
-import { PROJECT_KIND_META, inferProjectKind } from "@/lib/brief-doc";
+import { extractSeedMeta, PROJECT_KIND_META, inferProjectKind } from "@/lib/brief-doc";
 import { formatShortDateId } from "@/lib/format";
 import type { ProjectKind, PublicUserProfile, ReviewProject } from "@/types/studio";
 
@@ -85,9 +85,10 @@ export function ReviewListView({
     if (initialCreateOpen) setModalOpen(true);
     if (initialSeedText) {
       setSeedText(initialSeedText);
-      if (!title) {
-        const clean = initialSeedText.replace(/\s+/g, " ").trim().slice(0, 60);
-        if (clean.length >= 3) setTitle(clean);
+      const meta = extractSeedMeta(initialSeedText, projectKind, "A");
+      setProjectKind(meta.kind);
+      if (!title && meta.title.length >= 3) {
+        setTitle(meta.title);
       }
     }
   }, [initialCreateOpen, initialSeedText]); // eslint-disable-line react-hooks/exhaustive-deps

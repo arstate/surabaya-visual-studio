@@ -28,7 +28,7 @@ export function buildLocalBrief(
 ): BriefGenerationResult {
   const lower = rawText.toLowerCase();
   const hitForbidden = forbiddenWords.filter((w) => w && lower.includes(w.toLowerCase()));
-  const hasPolitical = /\b(coblos|paslon|pilkada|kampanye|partai|caleg|dukung calon)\b/i.test(rawText);
+  const hasPolitical = /\b(coblos|paslon|pilkada|partai politik|kampanye\s+(?:politik|pilkada|pemilu|calon|paslon|partai)|caleg|dukung calon)\b/i.test(rawText);
   const hasPrivacyRisk = /\b(\d{16}|nik\s*:?\s*\d{6,}|08\d{9,11}|password|rahasia)\b/i.test(rawText);
   const hasSourceOpd = /\b(dishub|dinas perhubungan|diskominfo|bpbd|dinkes|dinas kesehatan|pemkot|dispendukcapil|disbudporapar|bmkg|satpol|dlh|112|gobis)\b/i.test(
     rawText,

@@ -3,7 +3,14 @@ import { getInitials } from "@/lib/auth";
 import { slugifyId } from "@/lib/format";
 import { readStore, withStoreLock, writeStore } from "@/lib/store";
 import { insertMoodboardItem, insertStoryboardScene } from "@/lib/sqlite";
-import { escapeHtml, PROJECT_KIND_META, createDefaultBriefDoc, sanitizeBriefHtml, stripHtmlToText } from "@/lib/brief-doc";
+import {
+  escapeHtml,
+  PROJECT_KIND_META,
+  createDefaultBriefDoc,
+  parseSeedBriefText,
+  sanitizeBriefHtml,
+  stripHtmlToText,
+} from "@/lib/brief-doc";
 import type {
   CarouselSlide,
   ContentCategory,
@@ -97,29 +104,48 @@ export async function createReviewProject(
     const picName = activeProfile.name;
     const opdName = input.opd?.trim() || activeProfile.opd || store.settings.defaultOpd || "Bidang IKP Diskominfo Surabaya";
     const initials = getInitials(picName);
+    const parsedSeed = input.seedText
+      ? parseSeedBriefText(
+          input.seedText.slice(0, 4000),
+          input.projectKind ?? (requestedFormat === "9:16" ? "reels" : "carousel"),
+          cleanTitle,
+          input.category ?? "A",
+        )
+      : null;
+
+    const resolvedKind: ProjectKind =
+      input.projectKind ?? (parsedSeed?.parsedSlides ? parsedSeed.kind : requestedFormat === "9:16" ? "reels" : "carousel");
+    const resolvedCategory: ContentCategory = input.category ?? parsedSeed?.category ?? "A";
+    const resolvedTitle = parsedSeed?.title && /^\[Brief\b/i.test(cleanTitle) ? parsedSeed.title : cleanTitle;
+    const kindMeta = PROJECT_KIND_META[resolvedKind];
+    const resolvedFormat = input.projectKind || parsedSeed?.parsedSlides ? kindMeta.format : requestedFormat;
+
     const defaultSlides: CarouselSlide[] =
-      input.slides ?? [
-        {
-          index: 1,
-          eyebrow: requestedFormat === "9:16" ? "Reels 9:16" : "Info Warga",
-          headline: cleanTitle,
-          subheadline: "Draf awal siap ditinjau tim Bidang IKP.",
-          body: "Periksa area aman, kontras warna identitas, dan kejelasan sumber OPD.",
-          footer: "@surabaya · #BanggaSurabaya",
-          tone: "red",
-          wordCount: 16,
-        },
-        {
-          index: 2,
-          eyebrow: "Detail Info",
-          headline: "Poin Utama untuk Warga",
-          subheadline: "Lengkapi jadwal, lokasi, dan nomor layanan resmi.",
-          body: "Pastikan kalimat singkat agar mudah dibaca di ponsel.",
-          footer: "@surabaya",
-          tone: "cream",
-          wordCount: 16,
-        },
-      ];
+      input.slides ??
+      (parsedSeed?.parsedSlides && parsedSeed.slides.length >= 2
+        ? parsedSeed.slides
+        : [
+            {
+              index: 1,
+              eyebrow: resolvedFormat === "9:16" ? "Reels 9:16" : "Info Warga",
+              headline: resolvedTitle,
+              subheadline: "Draf awal siap ditinjau tim Bidang IKP.",
+              body: "Periksa area aman, kontras warna identitas, dan kejelasan sumber OPD.",
+              footer: "@surabaya · #BanggaSurabaya",
+              tone: "red",
+              wordCount: 16,
+            },
+            {
+              index: 2,
+              eyebrow: "Detail Info",
+              headline: "Poin Utama untuk Warga",
+              subheadline: "Lengkapi jadwal, lokasi, dan nomor layanan resmi.",
+              body: "Pastikan kalimat singkat agar mudah dibaca di ponsel.",
+              footer: "@surabaya",
+              tone: "cream",
+              wordCount: 16,
+            },
+          ]);
 
     // Server-derived baseline score from slide word-count hygiene instead of trusting client blindly
     const avgWords =
@@ -127,30 +153,31 @@ export async function createReviewProject(
       Math.max(1, defaultSlides.length);
     const serverScore = Math.max(40, Math.min(96, Math.round(avgWords <= 25 ? 84 : 84 - (avgWords - 25) * 1.5)));
 
-    let id = slugifyId(cleanTitle);
+    let id = slugifyId(resolvedTitle);
     if (store.projects.some((p) => p.id === id)) {
       id = `${id}-${Math.random().toString(36).slice(2, 6)}`;
     }
 
-    const resolvedKind: ProjectKind =
-      input.projectKind ?? (requestedFormat === "9:16" ? "reels" : "carousel");
-    const kindMeta = PROJECT_KIND_META[resolvedKind];
-    const resolvedFormat = input.projectKind ? kindMeta.format : requestedFormat;
     const defaultBriefDoc = createDefaultBriefDoc(
       resolvedKind,
-      cleanTitle,
-      input.category ?? "A",
+      resolvedTitle,
+      resolvedCategory,
     );
-    if (input.seedText && defaultBriefDoc.sections[0]) {
+    if (parsedSeed?.parsedSlides && parsedSeed.sections.length >= 2) {
+      defaultBriefDoc.sections = parsedSeed.sections;
+      defaultBriefDoc.category = resolvedCategory;
+      if (parsedSeed.hashtags.length > 0) defaultBriefDoc.hashtags = parsedSeed.hashtags;
+    } else if (input.seedText && defaultBriefDoc.sections[0]) {
       defaultBriefDoc.sections[0].html = sanitizeBriefHtml(
         escapeHtml(input.seedText.slice(0, 4000)).replace(/\n/g, "<br>"),
       );
+      if (parsedSeed?.hashtags.length) defaultBriefDoc.hashtags = parsedSeed.hashtags;
     }
 
     const created: ReviewProject = {
       id,
       code: kindMeta.code,
-      title: cleanTitle,
+      title: resolvedTitle,
       format: resolvedFormat,
       formatLabel: kindMeta.formatLabel,
       projectKind: resolvedKind,
@@ -169,7 +196,10 @@ export async function createReviewProject(
       designLink: input.designLink ? isSafeHttpUrl(input.designLink) : undefined,
       designNotes: input.designNotes || undefined,
       previewImage: input.previewImage || undefined,
-      caption: input.caption?.trim() || `${cleanTitle}. #BanggaSurabaya #Surabaya`,
+      caption:
+        input.caption?.trim() ||
+        parsedSeed?.caption?.trim() ||
+        `${resolvedTitle}. #BanggaSurabaya #Surabaya`,
       briefDoc: defaultBriefDoc,
       versions: [
         {

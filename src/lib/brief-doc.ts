@@ -425,3 +425,245 @@ export function briefDocToWaText(title: string, doc: BriefDocument, opd?: string
   }
   return lines.join("\n").trim();
 }
+
+export interface ParsedSeedBrief {
+  title: string;
+  kind: ProjectKind;
+  category: ContentCategory;
+  caption?: string;
+  hashtags: string[];
+  sections: BriefSection[];
+  slides: Array<{
+    index: number;
+    eyebrow: string;
+    headline: string;
+    subheadline: string;
+    body: string;
+    footer: string;
+    tone: "red" | "cream" | "mint" | "yellow" | "dark";
+    wordCount: number;
+  }>;
+  parsedSlides: boolean;
+}
+
+const SLIDE_TONE_ORDER: Array<"red" | "cream" | "mint" | "yellow" | "dark"> = [
+  "red",
+  "cream",
+  "mint",
+  "yellow",
+  "dark",
+];
+
+function trimAtWord(text: string, maxLen: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return (lastSpace > Math.floor(maxLen * 0.55) ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
+export function extractSeedMeta(
+  rawText: string,
+  fallbackKind: ProjectKind = "carousel",
+  fallbackCategory: ContentCategory = "A",
+): { title: string; kind: ProjectKind; category: ContentCategory } {
+  const text = (rawText || "").replace(/\r\n/g, "\n").trim();
+  const headerMatch = /^\s*\[Brief\s+([^\]]+)\]/i.exec(text);
+  const headerText = headerMatch?.[1] || "";
+
+  let kind: ProjectKind = fallbackKind;
+  if (/reels|video|9:16/i.test(headerText)) kind = "reels";
+  else if (/poster|single/i.test(headerText)) kind = "poster";
+  else if (/carousel|4:5/i.test(headerText)) kind = "carousel";
+
+  let category: ContentCategory = fallbackCategory;
+  const catMatch = /\bKategori\s+([A-G])\b/i.exec(headerText || text.slice(0, 260));
+  if (catMatch) category = catMatch[1].toUpperCase() as ContentCategory;
+
+  const judulLine = text
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => /^(?:judul|topik|title)\s*:/i.test(l));
+  let title = "";
+  if (judulLine) {
+    title = judulLine.replace(/^(?:judul|topik|title)\s*:\s*/i, "").replace(/^\*\*|\*\*$/g, "").trim();
+  } else {
+    const firstUseful = text
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l.length >= 3 && !/^\[Brief\b/i.test(l) && !/^(?:slide|scene)\s*\d+/i.test(l));
+    if (firstUseful) {
+      title = firstUseful.replace(/^#+\s*/, "").replace(/^\*\*|\*\*$/g, "").trim();
+    }
+  }
+  return {
+    title: trimAtWord(title, 90),
+    kind,
+    category,
+  };
+}
+
+function linesToBriefHtml(lines: string[]): string {
+  const out: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const kvMatch = /^(Judul|Sub-hook|Subjudul|Hook|Teks|Isi|Copy|Visual|Arahan Visual|Audio|VO|Voiceover|Catatan|CTA)\s*:\s*(.+)$/i.exec(line);
+    if (kvMatch) {
+      const k = kvMatch[1];
+      const v = kvMatch[2].trim();
+      out.push(`<p><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</p>`);
+    } else {
+      out.push(`<p>${escapeHtml(line)}</p>`);
+    }
+  }
+  return sanitizeBriefHtml(out.join(""));
+}
+
+export function parseSeedBriefText(
+  rawText: string,
+  fallbackKind: ProjectKind = "carousel",
+  fallbackTitle = "",
+  fallbackCategory: ContentCategory = "A",
+): ParsedSeedBrief {
+  const text = (rawText || "").replace(/\r\n/g, "\n").trim();
+  const meta = extractSeedMeta(text, fallbackKind, fallbackCategory);
+  const resolvedTitle = fallbackTitle && !/^\[Brief\b/i.test(fallbackTitle.trim())
+    ? trimAtWord(fallbackTitle, 90)
+    : meta.title || trimAtWord(fallbackTitle, 90) || "Draf Brief Baru";
+
+  const accentOrder: BriefAccent[] = ["red", "yellow", "mint", "orange", "green"];
+  const lines = text.split("\n");
+
+  const hashtags = Array.from(
+    new Set(
+      (text.match(/#[A-Za-z0-9_]+/g) || [])
+        .filter((h) => !/^#[0-9A-Fa-f]{3,8}$/.test(h))
+        .slice(0, 12),
+    ),
+  );
+
+  // Extract caption block (everything from `Caption:` until end or hashtag-only tail)
+  let captionStartIdx = lines.findIndex((l) => /^\s*(?:\*\*)?caption(?:\*\*)?\s*:/i.test(l.trim()));
+  let caption: string | undefined;
+  const contentLines = captionStartIdx >= 0 ? lines.slice(0, captionStartIdx) : lines;
+  if (captionStartIdx >= 0) {
+    const capFirst = lines[captionStartIdx].replace(/^\s*(?:\*\*)?caption(?:\*\*)?\s*:\s*/i, "").trim();
+    const capBody = [capFirst, ...lines.slice(captionStartIdx + 1)].join("\n").trim();
+    if (capBody) caption = capBody;
+  }
+
+  // Split blocks by `Slide N ...:` or `Scene N ...:`
+  const slideHeaderRe = /^\s*(?:\*\*)?(slide|scene)\s*(\d+)\s*(?:\(([^)]+)\)|[-–·:]\s*([^:]+))?\s*:?\s*(?:\*\*)?\s*$/i;
+  const chunks: Array<{ kindWord: string; num: number; tag: string; lines: string[] }> = [];
+  const preamble: string[] = [];
+  let current: { kindWord: string; num: number; tag: string; lines: string[] } | null = null;
+
+  for (const rawLine of contentLines) {
+    const trimmed = rawLine.trim();
+    const m = slideHeaderRe.exec(trimmed);
+    if (m) {
+      if (current) chunks.push(current);
+      const rawTag = (m[3] || m[4] || "").replace(/[:*]+$/g, "").trim();
+      current = {
+        kindWord: m[1].toUpperCase() === "SCENE" ? "SCENE" : "SLIDE",
+        num: Number(m[2]) || chunks.length + 1,
+        tag: rawTag,
+        lines: [],
+      };
+      continue;
+    }
+    if (current) {
+      current.lines.push(rawLine);
+    } else if (trimmed) {
+      preamble.push(trimmed);
+    }
+  }
+  if (current) chunks.push(current);
+
+  if (chunks.length >= 2) {
+    const sections: BriefSection[] = chunks.map((ch, i) => {
+      const numLabel = String(ch.num).padStart(2, "0");
+      const defaultTag =
+        i === 0 ? "HOOK" : i === chunks.length - 1 ? "PENUTUP & CTA" : "ISI SLIDE";
+      const tag = (ch.tag || defaultTag).toUpperCase().slice(0, 28);
+      const titleLine = ch.lines
+        .map((l) => l.trim())
+        .find((l) => /^(judul|headline|title)\s*:/i.test(l));
+      const secTitle = titleLine
+        ? titleLine.replace(/^(judul|headline|title)\s*:\s*/i, "").trim()
+        : ch.lines.map((l) => l.trim()).find(Boolean) || `${ch.kindWord} ${ch.num}`;
+
+      // Omit `Judul:`/`Headline:`/`Title:` from body HTML since it is already shown as the section heading
+      const bodyLines = ch.lines.filter(
+        (l) => l.trim().length > 0 && !/^(?:judul|headline|title)\s*:/i.test(l.trim()),
+      );
+      const html = linesToBriefHtml(bodyLines);
+      return {
+        id: makeId(),
+        label: `${ch.kindWord} ${numLabel} · ${tag}`,
+        title: trimAtWord(secTitle, 90),
+        accent: accentOrder[i % accentOrder.length],
+        html: html || `<p>${escapeHtml(secTitle)}</p>`,
+      };
+    });
+
+    const slides = chunks.map((ch, i) => {
+      const findField = (re: RegExp) => {
+        const hit = ch.lines.map((l) => l.trim()).find((l) => re.test(l));
+        return hit ? hit.replace(re, "").trim() : "";
+      };
+      const headline = findField(/^(?:judul|headline|title)\s*:\s*/i) || sections[i].title;
+      const subheadline = findField(/^(?:sub-hook|subjudul|hook|subheadline)\s*:\s*/i);
+      const body =
+        findField(/^(?:teks|isi|copy|vo|voiceover|body)\s*:\s*/i) ||
+        findField(/^(?:visual|arahan visual)\s*:\s*/i) ||
+        ch.lines.map((l) => l.trim()).find(Boolean) ||
+        "";
+      const wordCount = `${headline} ${subheadline}`.trim().split(/\s+/).filter(Boolean).length;
+      return {
+        index: i + 1,
+        eyebrow: (ch.tag || (i === 0 ? "Hook" : i === chunks.length - 1 ? "Penutup" : "Info Warga")).slice(0, 40),
+        headline: trimAtWord(headline, 120),
+        subheadline: trimAtWord(subheadline, 200),
+        body: trimAtWord(body, 320),
+        footer: i === chunks.length - 1 ? "@surabaya · #BanggaSurabaya" : "@surabaya",
+        tone: SLIDE_TONE_ORDER[i % SLIDE_TONE_ORDER.length],
+        wordCount,
+      };
+    });
+
+    // Preserve concise preamble metadata (e.g. Rekomendasi Tayang / Palet) without dumping all slides
+    const usefulMeta = preamble.filter(
+      (l) => !/^\[Brief\b/i.test(l) && !/^judul\s*:/i.test(l),
+    );
+    if (usefulMeta.length > 0 && sections[0]) {
+      const metaHtml = sanitizeBriefHtml(
+        `<p><strong>Catatan:</strong> ${escapeHtml(usefulMeta.join(" · "))}</p>`,
+      );
+      sections[0].html = `${sections[0].html}${metaHtml}`;
+    }
+
+    return {
+      title: resolvedTitle,
+      kind: meta.kind,
+      category: meta.category,
+      caption,
+      hashtags,
+      sections,
+      slides,
+      parsedSlides: true,
+    };
+  }
+
+  return {
+    title: resolvedTitle,
+    kind: meta.kind,
+    category: meta.category,
+    caption,
+    hashtags,
+    sections: [],
+    slides: [],
+    parsedSlides: false,
+  };
+}

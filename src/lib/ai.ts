@@ -883,8 +883,26 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
         options.userPrompt,
       );
       let lastReasoning = "";
+      let accumulatedContent = "";
       let toolCallCount = 0;
       let emittedTextInAttempt = false;
+      let needsRoundSeparator = false;
+
+      const appendRoundContent = (chunk: string) => {
+        const trimmed = chunk.trim();
+        if (!trimmed) return;
+        if (!accumulatedContent) {
+          accumulatedContent = trimmed;
+          return;
+        }
+        // Avoid duplicating if the model echoed the entire previous round text verbatim
+        if (trimmed === accumulatedContent || trimmed.startsWith(accumulatedContent)) {
+          accumulatedContent = trimmed;
+          return;
+        }
+        if (accumulatedContent.includes(trimmed)) return;
+        accumulatedContent = `${accumulatedContent}\n\n${trimmed}`;
+      };
 
       try {
         for (let round = 0; round <= maxRounds; round++) {
@@ -939,6 +957,10 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                   if (ctrl.signal.aborted || options.signal?.aborted) return;
                   if (ev.type === "delta" && ev.text && ev.text.trim().length > 0) {
                     emittedTextInAttempt = true;
+                    if (needsRoundSeparator) {
+                      needsRoundSeparator = false;
+                      options.onEvent?.({ type: "delta", text: "\n\n" });
+                    }
                   }
                   options.onEvent?.(ev);
                 },
@@ -966,6 +988,10 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
               }
               if (!options.signal?.aborted && roundResult.toolCalls.length === 0 && roundResult.content.trim()) {
                 emittedTextInAttempt = true;
+                if (needsRoundSeparator) {
+                  needsRoundSeparator = false;
+                  options.onEvent?.({ type: "delta", text: "\n\n" });
+                }
                 options.onEvent?.({ type: "delta", text: roundResult.content });
               }
             }
@@ -981,6 +1007,10 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
           }
 
           if (roundResult.toolCalls.length > 0 && round < maxRounds) {
+            if (roundResult.content.trim()) {
+              appendRoundContent(roundResult.content);
+              needsRoundSeparator = true;
+            }
             if (roundResult.toolCalls.length > AI_MAX_PARALLEL_TOOL_CALLS) {
               console.warn(
                 `[ai:tools] ${roundResult.toolCalls.length} calls received; running first ${AI_MAX_PARALLEL_TOOL_CALLS}`,
@@ -1079,7 +1109,8 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
           if (roundResult.content.trim()) {
             emittedTextInAttempt = true;
           }
-          const rawContent = roundResult.content.trim();
+          appendRoundContent(roundResult.content);
+          const rawContent = accumulatedContent.trim();
           if (!rawContent) throw new Error("Empty final reply");
 
           // Only parse raw JSON objects when NOT fenced as a Markdown code block
