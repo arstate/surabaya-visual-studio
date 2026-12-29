@@ -20,7 +20,11 @@ import {
 import { AiThinkingTrace } from "@/components/ui/AiThinkingTrace";
 import { AiMessageMarkdown } from "@/components/ui/AiMessageMarkdown";
 import { fileExtLabel, formatBytes, getFollowUpSuggestions, type ToolId } from "./chat-config";
-import { hasResponseInspector, ResponseInspectorCards } from "./ResponseInspectorCards";
+import {
+  collectUsedSources,
+  InlineSourceCarousel,
+  ResponseSourcesPanel,
+} from "./ResponseInspectorCards";
 import type {
   ChatMessage,
   ChatReferencedPost,
@@ -217,9 +221,9 @@ export function ChatConversationStream({
         onScroll={onScroll}
         className="ai-dark-scroll relative flex-1 overflow-y-auto px-4 pb-16 pt-6 sm:px-10 sm:pb-12"
       >
-      <div className="mx-auto flex w-full max-w-[740px] flex-col gap-6 xl:max-w-[1060px]">
+      <div className="mx-auto flex w-full max-w-[1096px] flex-col gap-6">
         {compactSummary ? (
-          <div className="ai-msg-in rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#5C5752] xl:mr-[292px]">
+          <div className="ai-msg-in mx-auto w-full max-w-[740px] rounded-xl border border-[#EAE6E0] bg-white px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[#5C5752]">
             <p className="mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold text-[#8E1E24]">
               <Minimize2 className="h-3 w-3" />
               <span>Ringkasan percakapan sebelumnya</span>
@@ -274,23 +278,30 @@ export function ChatConversationStream({
 
           const messageTraceNodes =
             m.trace && m.trace.length > 0 ? m.trace : isStreamingThis ? liveNodes : [];
-          const showInspector =
-            m.role === "assistant" && hasResponseInspector(m);
+          const usedSources =
+            m.role === "assistant" && !isStreamingThis
+              ? collectUsedSources(m.content, messageTraceNodes, m.referencedPosts)
+              : [];
+          const hasSources = usedSources.length > 0;
 
           return (
             <div
               key={m.id}
-              className={`group/msg flex ${
+              className={`group/msg mx-auto flex w-full transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 m.role === "user"
-                  ? "ai-user-msg-in justify-end xl:pr-[292px]"
-                  : "ai-bot-msg-in flex-col gap-3 xl:flex-row xl:items-start xl:gap-4"
+                  ? "ai-user-msg-in max-w-[740px] justify-end"
+                  : hasSources
+                    ? "max-w-[740px] flex-col gap-3 xl:max-w-[1096px] xl:flex-row xl:items-start xl:gap-6"
+                    : "max-w-[740px] flex-col"
               }`}
             >
               <div
                 className={
                   m.role === "user"
                     ? "max-w-[85%] sm:max-w-[72%]"
-                    : "min-w-0 w-full flex-1 space-y-2 xl:max-w-[740px]"
+                    : hasSources
+                      ? "min-w-0 w-full flex-1 space-y-2 xl:max-w-[740px]"
+                      : "min-w-0 w-full space-y-2"
                 }
               >
                 {m.role === "assistant" && (isStreamingThis || (m.trace && m.trace.length > 0)) ? (
@@ -367,6 +378,10 @@ export function ChatConversationStream({
                         ),
                       )}
                     </div>
+                  ) : null}
+
+                  {m.role === "assistant" && hasSources ? (
+                    <InlineSourceCarousel sources={usedSources} />
                   ) : null}
 
                   {m.role === "assistant" ? (
@@ -518,24 +533,18 @@ export function ChatConversationStream({
                 ) : null}
               </div>
 
-              {showInspector ? (
-                <ResponseInspectorCards
-                  content={m.content}
-                  nodes={messageTraceNodes}
-                  referencedPosts={m.referencedPosts}
-                  actions={m.actions}
-                  onExecuteAction={onExecuteAction}
-                />
-              ) : m.role === "assistant" ? (
-                <div className="hidden xl:block xl:w-[276px] xl:shrink-0" aria-hidden="true" />
+              {hasSources ? (
+                <div className="w-full min-w-0 xl:sticky xl:top-3 xl:w-[332px] xl:shrink-0">
+                  <ResponseSourcesPanel sources={usedSources} />
+                </div>
               ) : null}
             </div>
           );
         })}
 
         {loading && !streamingMsgId ? (
-          <div className="ai-bot-msg-in flex flex-col gap-3 xl:flex-row xl:items-start xl:gap-4">
-            <div className="min-w-0 w-full flex-1 space-y-2 xl:max-w-[740px]">
+          <div className="ai-bot-msg-in mx-auto flex w-full max-w-[740px] flex-col">
+            <div className="min-w-0 w-full space-y-2">
               <AiThinkingTrace nodes={liveNodes} isWorking />
               <div className="flex items-center gap-2 py-0.5 text-xs text-[#5C5752]">
                 <span className="flex items-center gap-1" aria-hidden="true">
@@ -560,7 +569,6 @@ export function ChatConversationStream({
                 </span>
               </div>
             </div>
-            <div className="hidden xl:block xl:w-[276px] xl:shrink-0" aria-hidden="true" />
           </div>
         ) : null}
 

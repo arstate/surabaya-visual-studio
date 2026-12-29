@@ -110,6 +110,11 @@ export function AiChatView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
   const endRef = useRef<HTMLDivElement>(null);
+  const streamPendingTextRef = useRef("");
+  const streamTargetMsgIdRef = useRef<string | null>(null);
+  const streamRafRef = useRef<number | null>(null);
+  const followRafRef = useRef<number | null>(null);
+  const isStreamingRef = useRef(false);
 
   const activeTool = CHAT_TOOLS.find((t) => t.id === selectedToolId);
   const activeModelMeta =
@@ -186,6 +191,8 @@ export function AiChatView({
       abortRef.current.abort();
       abortRef.current = null;
     }
+    flushStreamBuffer();
+    streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
     try {
@@ -288,6 +295,42 @@ export function AiChatView({
     };
   }, [loading]);
 
+  const flushStreamBuffer = useCallback(() => {
+    if (streamRafRef.current !== null) {
+      window.cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
+    }
+    const targetId = streamTargetMsgIdRef.current;
+    const rem = streamPendingTextRef.current;
+    streamPendingTextRef.current = "";
+    if (targetId && rem) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === targetId ? { ...m, content: m.content + rem } : m)),
+      );
+    }
+  }, []);
+
+  const pumpStreamBuffer = useCallback(() => {
+    streamRafRef.current = null;
+    const targetId = streamTargetMsgIdRef.current;
+    const pending = streamPendingTextRef.current;
+    if (!targetId || !pending) return;
+
+    // Adaptive chars-per-frame: ultra-smooth at 60fps for short chunks, catches up fast for big bursts.
+    const len = pending.length;
+    const step = len > 220 ? Math.ceil(len * 0.22) : len > 60 ? 14 : len > 18 ? 6 : 3;
+    const take = pending.slice(0, step);
+    streamPendingTextRef.current = pending.slice(step);
+
+    setMessages((prev) =>
+      prev.map((m) => (m.id === targetId ? { ...m, content: m.content + take } : m)),
+    );
+
+    if (streamPendingTextRef.current.length > 0) {
+      streamRafRef.current = window.requestAnimationFrame(pumpStreamBuffer);
+    }
+  }, []);
+
   const handleStreamScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -303,14 +346,97 @@ export function AiChatView({
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, []);
 
+  // Pause auto-follow immediately when the user wheels/touches upward during streaming.
   useEffect(() => {
-    if (!isEmpty && autoFollowRef.current) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY < -2) {
+        autoFollowRef.current = false;
+      }
+    };
+    let lastTouchY: number | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      lastTouchY = e.touches[0]?.clientY ?? null;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const y = e.touches[0]?.clientY;
+      if (lastTouchY !== null && y !== undefined && y - lastTouchY > 6) {
+        autoFollowRef.current = false;
+      }
+      if (y !== undefined) lastTouchY = y;
+    };
+    el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+    };
+  }, [isEmpty]);
+
+  // Continuous 60fps rAF lerp scroll while AI is streaming (zero scrollIntoView jitter).
+  useEffect(() => {
+    isStreamingRef.current = Boolean(streamingMsgId);
+    if (!streamingMsgId || isEmpty) {
+      if (followRafRef.current !== null) {
+        window.cancelAnimationFrame(followRafRef.current);
+        followRafRef.current = null;
+      }
+      return;
+    }
+
+    const tick = () => {
+      const el = scrollRef.current;
+      if (el && autoFollowRef.current) {
+        const target = Math.max(0, el.scrollHeight - el.clientHeight);
+        const diff = target - el.scrollTop;
+        if (Math.abs(diff) > 0.75) {
+          // Higher lerp factor prevents lagging behind very fast streaming output while staying silky.
+          const factor = diff > 240 ? 0.34 : 0.2;
+          el.scrollTop += diff * factor;
+        } else if (diff !== 0) {
+          el.scrollTop = target;
+        }
+      }
+      if (isStreamingRef.current) {
+        followRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        followRafRef.current = null;
+      }
+    };
+
+    followRafRef.current = window.requestAnimationFrame(tick);
+    return () => {
+      if (followRafRef.current !== null) {
+        window.cancelAnimationFrame(followRafRef.current);
+        followRafRef.current = null;
+      }
+    };
+  }, [streamingMsgId, isEmpty]);
+
+  // Smooth one-shot scroll when a new user turn starts or finishes (non-streaming changes).
+  useEffect(() => {
+    if (!isEmpty && !streamingMsgId && autoFollowRef.current) {
       const id = window.requestAnimationFrame(() => {
-        endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+        const el = scrollRef.current;
+        if (!el) return;
+        const target = Math.max(0, el.scrollHeight - el.clientHeight);
+        if (target - el.scrollTop > 4) {
+          el.scrollTo({ top: target, behavior: "smooth" });
+        }
       });
       return () => window.cancelAnimationFrame(id);
     }
-  }, [messages, loading, isEmpty]);
+  }, [messages.length, loading, isEmpty, streamingMsgId]);
+
+  useEffect(() => {
+    return () => {
+      if (streamRafRef.current !== null) window.cancelAnimationFrame(streamRafRef.current);
+      if (followRafRef.current !== null) window.cancelAnimationFrame(followRafRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -363,6 +489,8 @@ export function AiChatView({
   const handleNewSession = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    flushStreamBuffer();
+    streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
     setActiveSessionId(null);
@@ -481,6 +609,8 @@ export function AiChatView({
     }
     abortRef.current?.abort();
     abortRef.current = null;
+    flushStreamBuffer();
+    streamTargetMsgIdRef.current = null;
     setLoading(false);
     setStreamingMsgId(null);
     setMessages((prev) => [
@@ -648,6 +778,10 @@ export function AiChatView({
       const streamBotId = `a_${Date.now()}`;
 
       if (contentType.includes("text/event-stream") && res.body) {
+        streamTargetMsgIdRef.current = streamBotId;
+        streamPendingTextRef.current = "";
+        autoFollowRef.current = true;
+        setShowJumpBottom(false);
         setStreamingMsgId(streamBotId);
         setMessages((prev) => [
           ...prev,
@@ -679,11 +813,11 @@ export function AiChatView({
             );
           },
           onDelta: (deltaText) => {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === streamBotId ? { ...m, content: m.content + deltaText } : m,
-              ),
-            );
+            if (!deltaText) return;
+            streamPendingTextRef.current += deltaText;
+            if (streamRafRef.current === null) {
+              streamRafRef.current = window.requestAnimationFrame(pumpStreamBuffer);
+            }
           },
           onToolProgress: (ev) => {
             const friendlyToolLabels: Record<string, string> = {
@@ -744,6 +878,8 @@ export function AiChatView({
             );
           },
         });
+        flushStreamBuffer();
+        streamTargetMsgIdRef.current = null;
         finalData = streamResult.finalData as ChatJsonResp | null;
         streamErrorData = streamResult.errorData as ChatJsonResp | null;
         setStreamingMsgId(null);
@@ -876,6 +1012,8 @@ export function AiChatView({
         void refreshSessions(false);
       }
     } catch (err) {
+      flushStreamBuffer();
+      streamTargetMsgIdRef.current = null;
       setStreamingMsgId(null);
       if ((err as { name?: string })?.name === "AbortError") {
         setMessages((prev) =>
@@ -1189,7 +1327,7 @@ export function AiChatView({
           </div>
         ) : (
           <>
-            {/* Conversation Stream */}
+            {/* Conversation Stream — centered while working/streaming/no-sources; expands per-response on finish */}
             <ChatConversationStream
               messages={messages}
               compactSummary={compactSummary}
