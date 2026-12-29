@@ -705,6 +705,8 @@ export function AiChatView({
               generate_brief_preview: "Menyusun pratinjau brief",
               evaluate_content_idea: "Menguji kelayakan ide",
               navigate_view: "Menyiapkan navigasi",
+              create_project: "Membuat proyek baru",
+              save_reference: "Menyimpan ke koleksi",
               emit_ui_action: "Menyiapkan aksi UI",
             };
             const niceLabel = (ev.toolName && friendlyToolLabels[ev.toolName]) || ev.toolName || "Memproses alat";

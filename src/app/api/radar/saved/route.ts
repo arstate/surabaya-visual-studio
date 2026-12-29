@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getActiveProfile } from "@/lib/auth";
+import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
 import {
   createSavedCollection,
   deleteSavedCollection,
@@ -18,7 +18,7 @@ const safeSavedMediaUrlSchema = z
   .refine(
     (v) => {
       if (!v) return true;
-      if (v.startsWith("/") && !v.startsWith("//")) return true;
+      if (v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\")) return true;
       try {
         const u = new URL(v);
         return u.protocol === "https:" && !u.username && !u.password;
@@ -55,6 +55,7 @@ const postSchema = z.discriminatedUnion("action", [
           thumbUrl: safeSavedMediaUrlSchema,
         }),
       )
+      .max(20)
       .optional(),
     permalink: z
       .string()
@@ -140,9 +141,30 @@ export async function DELETE(req: Request) {
   const { searchParams } = new URL(req.url);
   const itemId = searchParams.get("itemId");
   const collectionId = searchParams.get("collectionId");
+  const privileged = isPrivilegedRole(activeProfile.roles ?? activeProfile.role);
   if (itemId) {
+    const target = listSavedReferences().find((it) => it.id === itemId);
+    if (!target) {
+      return NextResponse.json({ ok: false, error: "Referensi tidak ditemukan." }, { status: 404 });
+    }
+    if (!privileged && target.savedById !== activeProfile.id) {
+      return NextResponse.json(
+        { ok: false, error: "Anda hanya bisa menghapus referensi yang Anda simpan." },
+        { status: 403 },
+      );
+    }
     deleteSavedReference(itemId);
   } else if (collectionId) {
+    const col = listSavedCollections().find((c) => c.id === collectionId);
+    if (!col) {
+      return NextResponse.json({ ok: false, error: "Koleksi tidak ditemukan." }, { status: 404 });
+    }
+    if (!privileged && col.createdById !== activeProfile.id) {
+      return NextResponse.json(
+        { ok: false, error: "Anda hanya bisa menghapus koleksi yang Anda buat." },
+        { status: 403 },
+      );
+    }
     deleteSavedCollection(collectionId);
   } else {
     return NextResponse.json({ ok: false, error: "Parameter hapus wajib diisi." }, { status: 400 });

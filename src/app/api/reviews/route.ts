@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { readStore, withStoreLock, writeStore } from "@/lib/store";
-import { getActiveProfile, getInitials } from "@/lib/auth";
+import { getActiveProfile } from "@/lib/auth";
+import { readStore } from "@/lib/store";
+import { listAllProjectBoards } from "@/lib/sqlite";
+import { isValidIsoDate } from "@/lib/format";
 import { sniffImageExt } from "@/lib/file-magic";
-import { isValidIsoDate, slugifyId } from "@/lib/format";
-import { insertMoodboardItem, insertStoryboardScene, listAllProjectBoards } from "@/lib/sqlite";
-import {
-  PROJECT_KIND_META,
-  createDefaultBriefDoc,
-  sanitizeBriefHtml,
-  stripHtmlToText,
-} from "@/lib/brief-doc";
-import type { CarouselSlide, ProjectKind, ReviewProject } from "@/types/studio";
+import { createReviewProject } from "@/lib/review-create";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +69,7 @@ const createSchema = z.object({
       if (!val) return true;
       try {
         const u = new URL(val);
-        return u.protocol === "https:" || u.protocol === "http:";
+        return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password;
       } catch {
         return false;
       }
@@ -150,201 +144,12 @@ export async function POST(req: Request) {
         );
       }
     }
-    // Validate optional initial moodboard & storyboard items before persisting
-    const isHttpUrl = (val?: string) => {
-      if (!val) return undefined;
-      try {
-        const u = new URL(val);
-        return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    const validMoodboard: Array<{
-      kind: "image" | "link" | "palette" | "note";
-      title: string;
-      url?: string;
-      hex?: string;
-      note?: string;
-    }> = [];
-    for (const mb of parsed.data.moodboard ?? []) {
-      const safeUrl = mb.kind === "image" || mb.kind === "link" ? isHttpUrl(mb.url) : undefined;
-      if ((mb.kind === "image" || mb.kind === "link") && !safeUrl) {
-        return NextResponse.json(
-          { ok: false, error: `URL moodboard "${mb.title}" harus diawali https:// atau http://.` },
-          { status: 400 },
-        );
-      }
-      const safeHex =
-        mb.kind === "palette" && mb.hex && /^#[0-9A-Fa-f]{6}$/.test(mb.hex.trim())
-          ? mb.hex.trim().toUpperCase()
-          : undefined;
-      if (mb.kind === "palette" && !safeHex) {
-        return NextResponse.json(
-          { ok: false, error: `Kode hex moodboard "${mb.title}" harus format #RRGGBB.` },
-          { status: 400 },
-        );
-      }
-      validMoodboard.push({ kind: mb.kind, title: mb.title, url: safeUrl, hex: safeHex, note: mb.note });
-    }
-    const project = await withStoreLock(async () => {
-      const store = await readStore();
-      const now = new Date().toISOString();
-      // Always derive PIC & OPD from authenticated session profile to prevent spoofing
-      const picName = activeProfile.name;
-      const opdName = parsed.data.opd?.trim() || activeProfile.opd || store.settings.defaultOpd || "Bidang IKP Diskominfo Surabaya";
-      const initials = getInitials(picName);
-      const defaultSlides: CarouselSlide[] =
-        parsed.data.slides ?? [
-          {
-            index: 1,
-            eyebrow: parsed.data.format === "9:16" ? "Reels 9:16" : "Info Warga",
-            headline: parsed.data.title,
-            subheadline: "Draf awal siap ditinjau tim Bidang IKP.",
-            body: "Periksa area aman, kontras warna identitas, dan kejelasan sumber OPD.",
-            footer: "@surabaya · #BanggaSurabaya",
-            tone: "red",
-            wordCount: 16,
-          },
-          {
-            index: 2,
-            eyebrow: "Detail Info",
-            headline: "Poin Utama untuk Warga",
-            subheadline: "Lengkapi jadwal, lokasi, dan nomor layanan resmi.",
-            body: "Pastikan kalimat singkat agar mudah dibaca di ponsel.",
-            footer: "@surabaya",
-            tone: "cream",
-            wordCount: 16,
-          },
-        ];
-
-      // Server-derived baseline score from slide word-count hygiene instead of trusting client blindly
-      const avgWords =
-        defaultSlides.reduce((acc, s) => acc + Math.max(0, s.wordCount || 0), 0) /
-        Math.max(1, defaultSlides.length);
-      const serverScore = Math.max(40, Math.min(96, Math.round(avgWords <= 25 ? 84 : 84 - (avgWords - 25) * 1.5)));
-
-      let id = slugifyId(parsed.data.title);
-      if (store.projects.some((p) => p.id === id)) {
-        id = `${id}-${Math.random().toString(36).slice(2, 6)}`;
-      }
-
-      const resolvedKind: ProjectKind =
-        parsed.data.projectKind ?? (parsed.data.format === "9:16" ? "reels" : "carousel");
-      const kindMeta = PROJECT_KIND_META[resolvedKind];
-      const resolvedFormat = parsed.data.projectKind ? kindMeta.format : parsed.data.format;
-      const defaultBriefDoc = createDefaultBriefDoc(
-        resolvedKind,
-        parsed.data.title,
-        parsed.data.category ?? "A",
-      );
-      if (parsed.data.seedText && defaultBriefDoc.sections[0]) {
-        defaultBriefDoc.sections[0].html = sanitizeBriefHtml(
-          parsed.data.seedText.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>"),
-        );
-      }
-
-      const created: ReviewProject = {
-        id,
-        code: kindMeta.code,
-        title: parsed.data.title,
-        format: resolvedFormat,
-        formatLabel: kindMeta.formatLabel,
-        projectKind: resolvedKind,
-        pic: picName,
-        picId: activeProfile.id,
-        collaborators: [initials],
-        opd: opdName,
-        score: serverScore,
-        status: "menunggu",
-        currentVersion: 1,
-        updatedAt: now,
-        dueDate:
-          parsed.data.dueDate ||
-          new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10),
-        designApp: parsed.data.designApp || undefined,
-        designLink: parsed.data.designLink || undefined,
-        designNotes: parsed.data.designNotes || undefined,
-        previewImage: parsed.data.previewImage || undefined,
-        caption: parsed.data.caption || `${parsed.data.title}. #BanggaSurabaya #Surabaya`,
-        briefDoc: defaultBriefDoc,
-        versions: [
-          {
-            version: 1,
-            label: "Draf Awal",
-            createdAt: now,
-            note: "Dibuat dari ruang kerja Surabaya Visual Studio.",
-            slides: defaultSlides,
-          },
-        ],
-        comments: [],
-      };
-
-      store.projects.unshift(created);
-      await writeStore(store);
-      return created;
-    });
-
-    const savedMoodboard = [];
-    const savedStoryboard = [];
-    let boardWarning = "";
-    try {
-      for (const mb of validMoodboard) {
-        savedMoodboard.push(
-          insertMoodboardItem(project.id, {
-            kind: mb.kind,
-            title: mb.title,
-            url: mb.url,
-            hex: mb.hex,
-            note: mb.note,
-            createdById: activeProfile.id,
-            createdBy: activeProfile.name,
-            createdByAvatar: activeProfile.avatarPath || undefined,
-          }),
-        );
-      }
-      // Auto-seed storyboard rows from brief sections for Reels/Video when none provided
-      const sbList =
-        parsed.data.storyboard ??
-        (project.projectKind === "reels" && project.briefDoc
-          ? project.briefDoc.sections.map((s) => ({
-              title: s.title || s.label,
-              durationSec: s.durationSec ?? 4,
-              visual: stripHtmlToText(s.html).slice(0, 500) || "Arahan visual scene.",
-              onScreenText: undefined,
-              voiceover: undefined,
-              frameUrl: undefined,
-            }))
-          : []);
-      for (const sb of sbList) {
-        savedStoryboard.push(
-          insertStoryboardScene(project.id, {
-            title: sb.title,
-            durationSec: sb.durationSec,
-            visual: sb.visual,
-            onScreenText: sb.onScreenText,
-            voiceover: sb.voiceover,
-            frameUrl: isHttpUrl(sb.frameUrl),
-            status: "draft",
-            createdById: activeProfile.id,
-            createdBy: activeProfile.name,
-            createdByAvatar: activeProfile.avatarPath || undefined,
-          }),
-        );
-      }
-    } catch {
-      boardWarning = "Proyek tersimpan, tetapi sebagian item board awal gagal disimpan.";
+    const result = await createReviewProject(activeProfile, parsed.data);
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
     }
     return NextResponse.json(
-      {
-        ok: true,
-        warning: boardWarning || undefined,
-        project: {
-          ...project,
-          moodboard: savedMoodboard,
-          storyboard: savedStoryboard,
-        },
-      },
+      { ok: true, warning: result.warning, project: result.project },
       { status: 201 },
     );
   } catch {

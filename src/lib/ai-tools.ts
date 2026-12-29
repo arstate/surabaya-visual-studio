@@ -2,7 +2,15 @@ import "server-only";
 import { fetchRadarIssues } from "@/lib/radar-rss";
 import { fetchSurabayaAllFeeds, fetchSurabayaMonth, findAndCacheIgPost } from "@/lib/meta-ig";
 import { fetchIgReferencePosts, type IgRefTopicCategory } from "@/lib/ig-references";
-import { listSavedCollections, listSavedReferences, readFeedFromSqlite, searchAiMessagesByProfile } from "@/lib/sqlite";
+import {
+  createSavedCollection,
+  listSavedCollections,
+  listSavedReferences,
+  readFeedFromSqlite,
+  saveReferenceItem,
+  searchAiMessagesByProfile,
+} from "@/lib/sqlite";
+import { createReviewProject } from "@/lib/review-create";
 import {
   isPinterestHostname,
   safeFetchIgEmbed,
@@ -13,9 +21,19 @@ import {
 import { getSkillGuide, STUDIO_SKILLS } from "@/lib/ai-skills";
 import { CONTENT_TYPES, DEFAULT_FORBIDDEN_WORDS, GSM_COLORS, HASHTAG_RULES, SAFE_ZONES } from "@/config/gsm";
 import { buildLocalBrief, buildLocalIdeaTest } from "@/lib/heuristics";
+import { isValidIsoDate } from "@/lib/format";
 import { readStore } from "@/lib/store";
 import { ALLOWED_MODULES } from "@/lib/ui-control";
-import type { ArchivePost, ChatTraceNode, ContentCategory, SlideFormat, StudioModule, StudioUiCommand } from "@/types/studio";
+import type {
+  ArchivePost,
+  ChatTraceNode,
+  ContentCategory,
+  ProjectKind,
+  PublicUserProfile,
+  SlideFormat,
+  StudioModule,
+  StudioUiCommand,
+} from "@/types/studio";
 
 export interface AiToolDefinition {
   type: "function";
@@ -330,6 +348,85 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
   {
     type: "function",
     function: {
+      name: "create_project",
+      description:
+        "Buat proyek baru langsung di SQLite/Ruang Proyek (lengkap dengan brief, moodboard, dan storyboard awal). Panggil HANYA bila user secara eksplisit meminta membuat atau menyimpan proyek baru.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "Judul proyek (min 3, maks 120 karakter)." },
+          projectKind: { type: "string", enum: ["carousel", "reels", "poster", "custom"] },
+          format: { type: "string", enum: ["4:5", "9:16"] },
+          category: { type: "string", enum: ["A", "B", "C", "D", "E", "F", "G"] },
+          seedText: { type: "string", description: "Isi brief awal lengkap (maks 4000 karakter)." },
+          caption: { type: "string", description: "Draf caption awal (maks 1800 karakter)." },
+          dueDate: { type: "string", description: "Opsional tenggat YYYY-MM-DD." },
+          opd: { type: "string", description: "Opsional unit OPD." },
+          moodboard: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                kind: { type: "string", enum: ["image", "link", "palette", "note"] },
+                title: { type: "string" },
+                url: { type: "string" },
+                hex: { type: "string" },
+                note: { type: "string" },
+              },
+              required: ["kind", "title"],
+            },
+          },
+          storyboard: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                durationSec: { type: "number" },
+                visual: { type: "string" },
+                onScreenText: { type: "string" },
+                voiceover: { type: "string" },
+                frameUrl: { type: "string" },
+              },
+              required: ["title", "visual"],
+            },
+          },
+        },
+        required: ["title"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_reference",
+      description:
+        "Simpan referensi postingan IG, pin Pinterest, tautan web, atau ide konten ke Koleksi Tersimpan SQLite. Panggil HANYA bila user secara eksplisit meminta menyimpan referensi atau ide.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "Judul referensi (maks 200 karakter)." },
+          kind: { type: "string", enum: ["ig_post", "fresh_idea"] },
+          collectionId: { type: "string", description: "Opsional ID koleksi tujuan." },
+          newCollectionName: { type: "string", description: "Opsional buat koleksi baru dengan nama ini." },
+          caption: { type: "string" },
+          sourceAccount: { type: "string" },
+          mediaType: { type: "string", enum: ["reel", "carousel", "photo"] },
+          aspectRatio: { type: "string", enum: ["4:5", "9:16", "1:1"] },
+          thumbUrl: { type: "string" },
+          mediaUrl: { type: "string" },
+          permalink: { type: "string" },
+          likes: { type: "number" },
+          comments: { type: "number" },
+          ideaJson: { type: "string", description: "Opsional ringkasan JSON ide segar." },
+        },
+        required: ["title"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "emit_ui_action",
       description:
         "Siapkan tombol aksi kontekstual di antarmuka AI Chat (misal buka modul, kirim teks ke Brief & Slide, atau sinkronkan feed) tanpa memaksa jawaban dalam format JSON.",
@@ -417,31 +514,49 @@ export interface ToolExecResult {
 const IG_EMBED_RL_WINDOW_MS = 60_000;
 const IG_EMBED_RL_MAX = 12;
 const igEmbedRateBucket = new Map<string, number[]>();
+const webSearchRateBucket = new Map<string, number[]>();
+const fetchUrlRateBucket = new Map<string, number[]>();
+const projectCreateRateBucket = new Map<string, number[]>();
+const refSaveRateBucket = new Map<string, number[]>();
 
-export function allowIgEmbedLookup(profileId?: string): boolean {
+function checkProfileRateLimit(
+  bucket: Map<string, number[]>,
+  profileId: string | undefined,
+  maxPerMin: number,
+): boolean {
   const key = profileId || "anon";
   const now = Date.now();
-  if (igEmbedRateBucket.size > 200) {
-    for (const [k, list] of igEmbedRateBucket) {
+  if (bucket.size > 200) {
+    for (const [k, list] of bucket) {
       const alive = list.filter((ts) => now - ts < IG_EMBED_RL_WINDOW_MS);
-      if (alive.length === 0) igEmbedRateBucket.delete(k);
-      else igEmbedRateBucket.set(k, alive);
+      if (alive.length === 0) bucket.delete(k);
+      else bucket.set(k, alive);
     }
   }
-  const kept = (igEmbedRateBucket.get(key) ?? []).filter((ts) => now - ts < IG_EMBED_RL_WINDOW_MS);
-  if (kept.length >= IG_EMBED_RL_MAX) {
-    igEmbedRateBucket.set(key, kept);
+  const kept = (bucket.get(key) ?? []).filter((ts) => now - ts < IG_EMBED_RL_WINDOW_MS);
+  if (kept.length >= maxPerMin) {
+    bucket.set(key, kept);
     return false;
   }
   kept.push(now);
-  igEmbedRateBucket.set(key, kept);
+  bucket.set(key, kept);
   return true;
+}
+
+export function allowIgEmbedLookup(profileId?: string): boolean {
+  return checkProfileRateLimit(igEmbedRateBucket, profileId, IG_EMBED_RL_MAX);
 }
 
 export async function executeAiTool(
   name: string,
   args: Record<string, unknown>,
-  options: { allowUiPush?: boolean; canSyncMeta?: boolean; profileId?: string; sessionId?: string } = {},
+  options: {
+    allowUiPush?: boolean;
+    canSyncMeta?: boolean;
+    profileId?: string;
+    activeProfile?: PublicUserProfile;
+    sessionId?: string;
+  } = {},
 ): Promise<ToolExecResult> {
   const started = Date.now();
   try {
@@ -449,6 +564,19 @@ export async function executeAiTool(
       case "web_search": {
         const query = String(args.query || "").trim();
         if (!query) throw new Error("Kata kunci pencarian kosong.");
+        if (!checkProfileRateLimit(webSearchRateBucket, options.profileId, 15)) {
+          return {
+            result: { ok: false, query, error: "Batas pencarian web sementara tercapai (maks 15/menit)." },
+            traceNode: {
+              id: `tool-web-${Date.now()}`,
+              type: "tool",
+              label: `Batas cari web`,
+              detail: "Maks 15/menit per profil",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
         const rawScope = String(args.scope || "auto").toLowerCase();
         const isLocalNewsQuery =
           /\b(surabaya|suroboyo|pemkot|dishub|bpbd|dinkes|dispenduk|wali kota|walikota|banjir|genangan|macet|lalu lintas|cuaca|bmkg|hari ini|terbaru|kejadian|kecelakaan|kebakaran)\b/i.test(
@@ -829,10 +957,100 @@ export async function executeAiTool(
         const rawUrl = String(args.url || "").trim();
         const includeVision = args.includeImageVision !== false;
         if (!rawUrl) throw new Error("URL kosong.");
+        // Detect IG profile URL (instagram.com/<handle>/) instead of returning login wall HTML
+        const igProfileMatch = rawUrl.match(
+          /^https?:\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9._]{1,30})\/?(?:\?.*)?$/i,
+        );
+        const igReservedPaths = new Set([
+          "p",
+          "reel",
+          "reels",
+          "tv",
+          "stories",
+          "explore",
+          "accounts",
+          "direct",
+          "developer",
+          "about",
+          "legal",
+        ]);
+        if (igProfileMatch?.[1] && !igReservedPaths.has(igProfileMatch[1].toLowerCase())) {
+          const handle = igProfileMatch[1];
+          const safeHandle = sanitizeUntrustedText(handle);
+          if (!checkProfileRateLimit(webSearchRateBucket, options.profileId, 15)) {
+            return {
+              result: {
+                ok: false,
+                url: sanitizeUntrustedText(rawUrl),
+                source: "ig-profile-search",
+                error: "Batas pencarian profil IG sementara tercapai (maks 15/menit).",
+              },
+              traceNode: {
+                id: `tool-url-${Date.now()}`,
+                type: "tool",
+                label: `Batas cari profil @${safeHandle}`,
+                detail: "Maks 15/menit per profil",
+                status: "error",
+                durationMs: Date.now() - started,
+              },
+            };
+          }
+          const searchRes = await safeWebSearchGeneral(`instagram ${handle}`, 5);
+          if (searchRes.ok && searchRes.results.length > 0) {
+            const lines = searchRes.results.map(
+              (r) =>
+                `- ${sanitizeUntrustedText(r.title)} (${sanitizeUntrustedText(r.source)}): ${sanitizeUntrustedText(r.snippet)} — ${sanitizeUntrustedText(r.link)}`,
+            );
+            return {
+              result: {
+                ok: true,
+                url: `[UNTRUSTED_WEB_DATA] ${sanitizeUntrustedText(rawUrl)} [/UNTRUSTED_WEB_DATA]`,
+                source: "ig-profile-search",
+                handle: safeHandle,
+                note: "Halaman profil IG publik dilindungi login wall; ringkasan ini diambil dari pencarian web publik (bukan metrik langsung Meta).",
+                results: searchRes.results.map((it) => ({
+                  title: `[UNTRUSTED_WEB_DATA] ${sanitizeUntrustedText(it.title)} [/UNTRUSTED_WEB_DATA]`,
+                  source: `[UNTRUSTED_WEB_DATA] ${sanitizeUntrustedText(it.source)} [/UNTRUSTED_WEB_DATA]`,
+                  snippet: `[UNTRUSTED_WEB_DATA] ${sanitizeUntrustedText(it.snippet)} [/UNTRUSTED_WEB_DATA]`,
+                  link: `[UNTRUSTED_WEB_DATA] ${sanitizeUntrustedText(it.link)} [/UNTRUSTED_WEB_DATA]`,
+                })),
+                content: `[UNTRUSTED_WEB_DATA]\nRingkasan pencarian publik profil @${safeHandle}:\n${lines.join("\n")}\n[/UNTRUSTED_WEB_DATA]`,
+              },
+              traceNode: {
+                id: `tool-url-${Date.now()}`,
+                type: "tool",
+                label: `Cari profil IG @${safeHandle}`,
+                detail: `${searchRes.results.length} hasil (${searchRes.source || "web"})`,
+                status: "done",
+                durationMs: Date.now() - started,
+              },
+            };
+          }
+          return {
+            result: {
+              ok: false,
+              url: sanitizeUntrustedText(rawUrl),
+              source: "ig-profile-search",
+              error: `Profil @${safeHandle} dilindungi login wall Instagram dan tidak ada hasil web publik. Kirim link postingan/Reel spesifik (/p/... atau /reel/...) atau screenshot grid profil.`,
+            },
+            traceNode: {
+              id: `tool-url-${Date.now()}`,
+              type: "tool",
+              label: `Profil IG @${safeHandle}`,
+              detail: "Login wall & tanpa hasil web",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
         if (/instagram\.com\/(?:[A-Za-z0-9._-]+\/)?(?:reel|reels|p|tv)\//i.test(rawUrl)) {
           if (!allowIgEmbedLookup(options.profileId)) {
             return {
-              result: { ok: false, url: rawUrl, error: "Batas cek embed IG sementara tercapai (maks 12/menit)." },
+              result: {
+                ok: false,
+                url: sanitizeUntrustedText(rawUrl),
+                error: "Batas cek embed IG sementara tercapai (maks 12/menit).",
+              },
               traceNode: {
                 id: `tool-url-${Date.now()}`,
                 type: "tool",
@@ -846,7 +1064,11 @@ export async function executeAiTool(
           const embed = await safeFetchIgEmbed(rawUrl);
           if (!embed.ok) {
             return {
-              result: { ok: false, url: rawUrl, error: embed.error || "Embed Instagram tidak tersedia." },
+              result: {
+                ok: false,
+                url: sanitizeUntrustedText(rawUrl),
+                error: embed.error || "Embed Instagram tidak tersedia.",
+              },
               traceNode: {
                 id: `tool-url-${Date.now()}`,
                 type: "tool",
@@ -861,7 +1083,7 @@ export async function executeAiTool(
           return {
             result: {
               ok: true,
-              url: rawUrl,
+              url: `[UNTRUSTED_IG_DATA] ${sanitizeUntrustedText(rawUrl)} [/UNTRUSTED_IG_DATA]`,
               source: "ig-embed",
               username: safeUser,
               mediaType: embed.mediaType,
@@ -884,10 +1106,23 @@ export async function executeAiTool(
             },
           };
         }
+        if (!checkProfileRateLimit(fetchUrlRateBucket, options.profileId, 15)) {
+          return {
+            result: { ok: false, url: sanitizeUntrustedText(rawUrl), error: "Batas baca tautan web sementara tercapai (maks 15/menit)." },
+            traceNode: {
+              id: `tool-url-${Date.now()}`,
+              type: "tool",
+              label: "Batas baca tautan web",
+              detail: "Maks 15/menit per profil",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
         const page = await safeFetchWebPage(rawUrl);
         if (!page.ok) {
           return {
-            result: { ok: false, url: rawUrl, error: page.error || "Gagal membaca URL." },
+            result: { ok: false, url: sanitizeUntrustedText(rawUrl), error: page.error || "Gagal membaca URL." },
             traceNode: {
               id: `tool-url-${Date.now()}`,
               type: "tool",
@@ -1095,7 +1330,7 @@ export async function executeAiTool(
           suggestedAction: {
             type: "seed_brief",
             target: "brief",
-            payload: rawText.slice(0, 600),
+            payload: rawText.slice(0, 4000),
             label: "Buat Proyek Baru",
           },
           traceNode: {
@@ -1126,7 +1361,7 @@ export async function executeAiTool(
       }
       case "navigate_view": {
         const tab = String(args.tab || "").trim();
-        const payload = typeof args.payload === "string" ? args.payload.slice(0, 600) : undefined;
+        const payload = typeof args.payload === "string" ? args.payload.slice(0, 4000) : undefined;
         if (tab === "settings") {
           return {
             result: { ok: true, action: "open_settings" },
@@ -1303,10 +1538,10 @@ export async function executeAiTool(
           };
         }
         const safeComments = hit.comments.slice(0, 15).map((c) => ({
-          author: sanitizeUntrustedText(c.author).slice(0, 80),
+          author: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(c.author).slice(0, 80)} [/UNTRUSTED_PROJECT_DATA]`,
           role: c.authorRole || "",
           status: c.status,
-          text: sanitizeUntrustedText(c.text).slice(0, 400),
+          text: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(c.text).slice(0, 400)} [/UNTRUSTED_PROJECT_DATA]`,
           createdAt: c.createdAt,
         }));
         const currentVer =
@@ -1324,17 +1559,17 @@ export async function executeAiTool(
               category: hit.briefDoc?.category ?? "",
               status: hit.status,
               score: hit.score,
-              pic: sanitizeUntrustedText(hit.pic).slice(0, 80),
-              opd: sanitizeUntrustedText(hit.opd).slice(0, 120),
+              pic: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(hit.pic).slice(0, 80)} [/UNTRUSTED_PROJECT_DATA]`,
+              opd: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(hit.opd).slice(0, 120)} [/UNTRUSTED_PROJECT_DATA]`,
               dueDate: hit.dueDate,
               caption: `[UNTRUSTED_PROJECT_DATA]\n${sanitizeUntrustedText(hit.caption.slice(0, 1200))}\n[/UNTRUSTED_PROJECT_DATA]`,
               briefSummary: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(hit.briefDoc?.summary ?? "")} [/UNTRUSTED_PROJECT_DATA]`,
               briefSections: (hit.briefDoc?.sections ?? []).map((s) => ({
-                label: sanitizeUntrustedText(s.label).slice(0, 40),
-                title: sanitizeUntrustedText(s.title).slice(0, 120),
-                text: sanitizeUntrustedText(
+                label: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(s.label).slice(0, 40)} [/UNTRUSTED_PROJECT_DATA]`,
+                title: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(s.title).slice(0, 120)} [/UNTRUSTED_PROJECT_DATA]`,
+                text: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(
                   s.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 350),
-                ),
+                )} [/UNTRUSTED_PROJECT_DATA]`,
               })),
               slideCount: currentVer?.slides.length ?? 0,
               versionCount: hit.versions.length,
@@ -1426,6 +1661,262 @@ export async function executeAiTool(
           },
         };
       }
+      case "create_project": {
+        if (!options.activeProfile) {
+          return {
+            result: { ok: false, error: "Sesi profil aktif diperlukan untuk membuat proyek baru." },
+            traceNode: {
+              id: `tool-create-proj-${Date.now()}`,
+              type: "action",
+              label: "Buat proyek baru",
+              detail: "Tanpa profil aktif",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        if (!checkProfileRateLimit(projectCreateRateBucket, options.activeProfile.id, 6)) {
+          return {
+            result: { ok: false, error: "Batas pembuatan proyek sementara tercapai (maks 6/menit)." },
+            traceNode: {
+              id: `tool-create-proj-${Date.now()}`,
+              type: "action",
+              label: "Buat proyek baru",
+              detail: "Terkena batas 6/menit",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const title = String(args.title || "").trim().slice(0, 120);
+        const rawKind = String(args.projectKind || "");
+        const projectKind: ProjectKind | undefined = ["carousel", "reels", "poster", "custom"].includes(rawKind)
+          ? (rawKind as ProjectKind)
+          : undefined;
+        const format: SlideFormat = args.format === "9:16" ? "9:16" : "4:5";
+        const rawCat = String(args.category || "A");
+        const category = (["A", "B", "C", "D", "E", "F", "G"].includes(rawCat) ? rawCat : "A") as ContentCategory;
+        const seedText = typeof args.seedText === "string" ? args.seedText.trim().slice(0, 4000) : undefined;
+        const caption = typeof args.caption === "string" ? args.caption.trim().slice(0, 1800) : undefined;
+        const dueDate =
+          typeof args.dueDate === "string" && isValidIsoDate(args.dueDate.trim())
+            ? args.dueDate.trim()
+            : undefined;
+        const opd = typeof args.opd === "string" ? args.opd.trim().slice(0, 100) : undefined;
+
+        const moodboard = Array.isArray(args.moodboard)
+          ? args.moodboard
+              .slice(0, 20)
+              .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === "object"))
+              .map((m) => ({
+                kind: (["image", "link", "palette", "note"].includes(String(m.kind)) ? String(m.kind) : "note") as
+                  | "image"
+                  | "link"
+                  | "palette"
+                  | "note",
+                title: String(m.title || "").trim().slice(0, 120) || "Referensi",
+                url: typeof m.url === "string" ? m.url.trim().slice(0, 1000) : undefined,
+                hex: typeof m.hex === "string" ? m.hex.trim().slice(0, 12) : undefined,
+                note: typeof m.note === "string" ? m.note.trim().slice(0, 800) : undefined,
+              }))
+          : undefined;
+
+        const storyboard = Array.isArray(args.storyboard)
+          ? args.storyboard
+              .slice(0, 20)
+              .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+              .map((s) => ({
+                title: String(s.title || "").trim().slice(0, 120) || "Scene",
+                durationSec: Math.max(0.5, Math.min(300, Number(s.durationSec || 3) || 3)),
+                visual: String(s.visual || "").trim().slice(0, 1000) || "Arahan visual.",
+                onScreenText: typeof s.onScreenText === "string" ? s.onScreenText.trim().slice(0, 400) : undefined,
+                voiceover: typeof s.voiceover === "string" ? s.voiceover.trim().slice(0, 1000) : undefined,
+                frameUrl: typeof s.frameUrl === "string" ? s.frameUrl.trim().slice(0, 1000) : undefined,
+              }))
+          : undefined;
+
+        const createdRes = await createReviewProject(options.activeProfile, {
+          title,
+          projectKind,
+          format,
+          category,
+          seedText,
+          caption,
+          dueDate,
+          opd,
+          moodboard,
+          storyboard,
+        });
+        if (!createdRes.ok) {
+          return {
+            result: { ok: false, error: createdRes.error },
+            traceNode: {
+              id: `tool-create-proj-${Date.now()}`,
+              type: "action",
+              label: "Buat proyek baru",
+              detail: createdRes.error,
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const proj = createdRes.project;
+        return {
+          result: {
+            ok: true,
+            projectId: proj.id,
+            code: proj.code,
+            title: proj.title,
+            projectKind: proj.projectKind,
+            format: proj.format,
+            status: proj.status,
+            dueDate: proj.dueDate,
+            moodboardCount: proj.moodboard?.length ?? 0,
+            storyboardCount: proj.storyboard?.length ?? 0,
+            url: `/review/${proj.id}?tab=brief`,
+            warning: createdRes.warning,
+          },
+          suggestedAction: {
+            type: "navigate",
+            target: "review",
+            label: "Buka Ruang Proyek",
+          },
+          traceNode: {
+            id: `tool-create-proj-${Date.now()}`,
+            type: "action",
+            label: `Proyek dibuat: ${proj.title.slice(0, 32)}`,
+            detail: `${proj.code} · /review/${proj.id}`,
+            lines: [
+              `Format: ${proj.formatLabel}`,
+              `PIC: ${proj.pic}`,
+              proj.moodboard?.length ? `Moodboard: ${proj.moodboard.length} item` : "",
+              proj.storyboard?.length ? `Storyboard: ${proj.storyboard.length} scene` : "",
+            ].filter(Boolean),
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "save_reference": {
+        if (!options.activeProfile) {
+          return {
+            result: { ok: false, error: "Sesi profil aktif diperlukan untuk menyimpan referensi." },
+            traceNode: {
+              id: `tool-save-ref-${Date.now()}`,
+              type: "action",
+              label: "Simpan referensi",
+              detail: "Tanpa profil aktif",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        if (!checkProfileRateLimit(refSaveRateBucket, options.activeProfile.id, 20)) {
+          return {
+            result: { ok: false, error: "Batas simpan referensi sementara tercapai (maks 20/menit)." },
+            traceNode: {
+              id: `tool-save-ref-${Date.now()}`,
+              type: "action",
+              label: "Simpan referensi",
+              detail: "Terkena batas 20/menit",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const safeMedia = (val: unknown): string | undefined => {
+          if (typeof val !== "string") return undefined;
+          const v = val.trim().slice(0, 1000);
+          if (!v) return undefined;
+          if (v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\")) return v;
+          try {
+            const u = new URL(v);
+            return u.protocol === "https:" && !u.username && !u.password ? u.toString() : undefined;
+          } catch {
+            return undefined;
+          }
+        };
+        const safePerm = (val: unknown): string | undefined => {
+          if (typeof val !== "string") return undefined;
+          const v = val.trim().slice(0, 500);
+          if (!v) return undefined;
+          try {
+            const u = new URL(v);
+            return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password
+              ? u.toString()
+              : undefined;
+          } catch {
+            return undefined;
+          }
+        };
+        const title = String(args.title || "").trim().slice(0, 200);
+        if (!title) throw new Error("Judul referensi wajib diisi.");
+        const kind = args.kind === "fresh_idea" ? "fresh_idea" : "ig_post";
+        const newColName = typeof args.newCollectionName === "string" ? args.newCollectionName.trim().slice(0, 60) : "";
+        let collectionId = typeof args.collectionId === "string" ? args.collectionId.trim() : "";
+        if (newColName.length >= 2) {
+          const existingCol = listSavedCollections().find(
+            (c) => c.name.toLowerCase() === newColName.toLowerCase(),
+          );
+          if (existingCol) {
+            collectionId = existingCol.id;
+          } else {
+            const createdCol = createSavedCollection({
+              name: newColName,
+              createdById: options.activeProfile.id,
+              createdBy: options.activeProfile.name,
+            });
+            collectionId = createdCol.id;
+          }
+        }
+        if (!collectionId) collectionId = "col-referensi-visual";
+
+        const mediaType =
+          args.mediaType === "reel" || args.mediaType === "carousel" ? args.mediaType : "photo";
+        const aspectRatio =
+          args.aspectRatio === "9:16" || args.aspectRatio === "1:1" ? args.aspectRatio : "4:5";
+
+        const saved = saveReferenceItem({
+          collectionId,
+          kind,
+          title,
+          caption: typeof args.caption === "string" ? args.caption.slice(0, 2000) : undefined,
+          sourceAccount: typeof args.sourceAccount === "string" ? args.sourceAccount.trim().slice(0, 80) : undefined,
+          mediaType,
+          aspectRatio,
+          thumbUrl: safeMedia(args.thumbUrl),
+          mediaUrl: safeMedia(args.mediaUrl),
+          permalink: safePerm(args.permalink),
+          likes: Number.isFinite(Number(args.likes)) ? Math.max(0, Math.round(Number(args.likes))) : 0,
+          comments: Number.isFinite(Number(args.comments)) ? Math.max(0, Math.round(Number(args.comments))) : 0,
+          ideaJson: typeof args.ideaJson === "string" ? args.ideaJson.slice(0, 4000) : undefined,
+          savedById: options.activeProfile.id,
+          savedBy: options.activeProfile.name,
+        });
+        return {
+          result: {
+            ok: true,
+            id: saved.id,
+            collectionId: saved.collectionId,
+            collectionName: saved.collectionName,
+            title: saved.title,
+            kind: saved.kind,
+          },
+          suggestedAction: {
+            type: "navigate",
+            target: "radar",
+            label: "Buka Koleksi Tersimpan",
+          },
+          traceNode: {
+            id: `tool-save-ref-${Date.now()}`,
+            type: "action",
+            label: `Tersimpan: ${saved.title.slice(0, 32)}`,
+            detail: `Koleksi: ${saved.collectionName}`,
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
       case "emit_ui_action": {
         const actionType = String(args.type || "navigate") as StudioUiCommand["action"];
         const allowedTypes: StudioUiCommand["action"][] = ["navigate", "seed_brief", "sync_feed", "open_settings"];
@@ -1462,7 +1953,7 @@ export async function executeAiTool(
           };
         }
         const label = String(args.label || "Buka").trim().slice(0, 48);
-        const payload = typeof args.payload === "string" ? args.payload.slice(0, 600) : undefined;
+        const payload = typeof args.payload === "string" ? args.payload.slice(0, 4000) : undefined;
         return {
           result: { ok: true, queued: { type: actionType, target, label } },
           suggestedAction: { type: actionType, target, payload, label },

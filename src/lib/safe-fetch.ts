@@ -864,25 +864,26 @@ export async function safeWebSearchGeneral(
       !parsedRouter.password &&
       (parsedRouter.protocol === "http:" || parsedRouter.protocol === "https:")
     ) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 12_000);
-      try {
-        const res = await fetch(routerSearchUrl, {
-          method: "POST",
-          redirect: "error",
-          signal: ctrl.signal,
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${routerKey}`,
-          },
-          body: JSON.stringify({
-            model: "ag",
-            query: q,
-            search_type: "web",
-            max_results: cap,
-          }),
-        });
-        if (res.ok) {
+      const runRouterQuery = async (queryText: string): Promise<SafeWebSearchResult[]> => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 12_000);
+        try {
+          const res = await fetch(routerSearchUrl, {
+            method: "POST",
+            redirect: "error",
+            signal: ctrl.signal,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${routerKey}`,
+            },
+            body: JSON.stringify({
+              model: "ag",
+              query: queryText,
+              search_type: "web",
+              max_results: cap,
+            }),
+          });
+          if (!res.ok) return [];
           const data = (await res.json()) as {
             results?: Array<{ title?: string; url?: string; snippet?: string; content?: string }>;
           };
@@ -902,7 +903,7 @@ export async function safeWebSearchGeneral(
             } catch {
               continue;
             }
-            const cleanLink = u.toString();
+            const cleanLink = sanitizeUntrustedText(u.toString());
             if (seen.has(cleanLink)) continue;
             seen.add(cleanLink);
             const title = sanitizeUntrustedText(String(it.title || u.hostname)).slice(0, 180);
@@ -915,12 +916,43 @@ export async function safeWebSearchGeneral(
               source: sanitizeUntrustedText(u.hostname.replace(/^www\./i, "")).slice(0, 80),
             });
           }
-          if (out.length > 0) {
-            return { ok: true, results: out, source: "google-grounding" };
-          }
+          return out;
+        } finally {
+          clearTimeout(timer);
         }
-      } finally {
-        clearTimeout(timer);
+      };
+
+      const firstResults = await runRouterQuery(q);
+      if (firstResults.length > 0) {
+        return { ok: true, results: firstResults, source: "google-grounding" };
+      }
+
+      // Retry without search operators (site:, quotes, boolean OR) because grounding returns 0 on strict syntax
+      const strippedOps = q
+        .replace(/\bsite:\s*([^\s]+)/gi, (_, target: string) =>
+          target.replace(/^https?:\/\/(www\.)?/i, "").replace(/[/._-]+/g, " "),
+        )
+        .replace(/["'“”‘’]/g, " ")
+        .replace(/\b(?:OR|AND)\b/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const looseTokens = strippedOps
+        .replace(/[._]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const handleMatch = q.match(/\bsite:\s*(?:https?:\/\/)?(?:www\.)?instagram\.com(?:\/|\s+)([A-Za-z0-9._]+)/i);
+      const looseHandle = handleMatch?.[1] ? handleMatch[1].replace(/[._]+/g, " ").trim() : "";
+      const retryCandidates = [strippedOps, looseTokens, handleMatch?.[1] || "", looseHandle].filter(
+        (cand, idx, arr) =>
+          cand.length >= 2 &&
+          cand.toLowerCase() !== q.toLowerCase() &&
+          arr.findIndex((x) => x.toLowerCase() === cand.toLowerCase()) === idx,
+      );
+      for (const cand of retryCandidates) {
+        const retryResults = await runRouterQuery(cand);
+        if (retryResults.length > 0) {
+          return { ok: true, results: retryResults, source: "google-grounding" };
+        }
       }
     }
   } catch {
@@ -931,6 +963,13 @@ export async function safeWebSearchGeneral(
   // 2) Fallback: DuckDuckGo HTML (SSRF-safe)
   const ddg = await safeWebSearchDdg(q, cap);
   if (ddg.ok) return { ...ddg, source: "duckduckgo" };
+  if (routerKey && ddg.error && /privat\/lokal|diblokir/i.test(ddg.error)) {
+    return {
+      ok: false,
+      results: [],
+      error: "Tidak ada hasil pencarian web umum untuk kata kunci ini (cadangan DuckDuckGo dibatasi jaringan ISP).",
+    };
+  }
   return ddg;
 }
 
@@ -1008,7 +1047,7 @@ export async function safeWebSearchDdg(
       continue;
     }
 
-    const cleanLink = finalUrl.toString();
+    const cleanLink = sanitizeUntrustedText(finalUrl.toString());
     if (seenLinks.has(cleanLink)) continue;
     seenLinks.add(cleanLink);
 
@@ -1081,7 +1120,11 @@ export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> 
     if (rawImg) {
       try {
         const resolvedImg = new URL(rawImg, pageRes.url);
-        if (resolvedImg.protocol === "https:" || resolvedImg.protocol === "http:") {
+        if (
+          (resolvedImg.protocol === "https:" || resolvedImg.protocol === "http:") &&
+          !resolvedImg.username &&
+          !resolvedImg.password
+        ) {
           imageUrl = resolvedImg.toString();
         }
       } catch {

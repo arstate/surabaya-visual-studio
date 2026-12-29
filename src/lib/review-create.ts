@@ -1,0 +1,250 @@
+import "server-only";
+import { getInitials } from "@/lib/auth";
+import { slugifyId } from "@/lib/format";
+import { readStore, withStoreLock, writeStore } from "@/lib/store";
+import { insertMoodboardItem, insertStoryboardScene } from "@/lib/sqlite";
+import { escapeHtml, PROJECT_KIND_META, createDefaultBriefDoc, sanitizeBriefHtml, stripHtmlToText } from "@/lib/brief-doc";
+import type {
+  CarouselSlide,
+  ContentCategory,
+  MoodboardItem,
+  ProjectKind,
+  PublicUserProfile,
+  ReviewProject,
+  SlideFormat,
+  StoryboardScene,
+} from "@/types/studio";
+
+export interface CreateReviewProjectInput {
+  title: string;
+  format?: SlideFormat;
+  projectKind?: ProjectKind;
+  category?: ContentCategory;
+  seedText?: string;
+  opd?: string;
+  caption?: string;
+  dueDate?: string;
+  designApp?: string;
+  designLink?: string;
+  designNotes?: string;
+  previewImage?: string;
+  slides?: CarouselSlide[];
+  moodboard?: Array<{
+    kind: "image" | "link" | "palette" | "note";
+    title: string;
+    url?: string;
+    hex?: string;
+    note?: string;
+  }>;
+  storyboard?: Array<{
+    title: string;
+    durationSec: number;
+    visual: string;
+    onScreenText?: string;
+    voiceover?: string;
+    frameUrl?: string;
+  }>;
+}
+
+function isSafeHttpUrl(val?: string): string | undefined {
+  if (!val) return undefined;
+  try {
+    const u = new URL(val);
+    if (u.username || u.password) return undefined;
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function createReviewProject(
+  activeProfile: PublicUserProfile,
+  input: CreateReviewProjectInput,
+): Promise<{ ok: true; project: ReviewProject; warning?: string } | { ok: false; error: string }> {
+  const cleanTitle = input.title.trim();
+  if (cleanTitle.length < 3) {
+    return { ok: false, error: "Judul proyek minimal 3 karakter." };
+  }
+
+  const validMoodboard: Array<{
+    kind: "image" | "link" | "palette" | "note";
+    title: string;
+    url?: string;
+    hex?: string;
+    note?: string;
+  }> = [];
+
+  for (const mb of (input.moodboard ?? []).slice(0, 20)) {
+    const safeUrl = mb.kind === "image" || mb.kind === "link" ? isSafeHttpUrl(mb.url) : undefined;
+    if ((mb.kind === "image" || mb.kind === "link") && !safeUrl) {
+      return { ok: false, error: `URL moodboard "${mb.title}" harus diawali https:// atau http://.` };
+    }
+    const safeHex =
+      mb.kind === "palette" && mb.hex && /^#[0-9A-Fa-f]{6}$/.test(mb.hex.trim())
+        ? mb.hex.trim().toUpperCase()
+        : undefined;
+    if (mb.kind === "palette" && !safeHex) {
+      return { ok: false, error: `Kode hex moodboard "${mb.title}" harus format #RRGGBB.` };
+    }
+    validMoodboard.push({ kind: mb.kind, title: mb.title, url: safeUrl, hex: safeHex, note: mb.note });
+  }
+
+  const requestedFormat: SlideFormat = input.format ?? "4:5";
+  const project = await withStoreLock(async () => {
+    const store = await readStore();
+    const now = new Date().toISOString();
+    // Always derive PIC & OPD from authenticated session profile to prevent spoofing
+    const picName = activeProfile.name;
+    const opdName = input.opd?.trim() || activeProfile.opd || store.settings.defaultOpd || "Bidang IKP Diskominfo Surabaya";
+    const initials = getInitials(picName);
+    const defaultSlides: CarouselSlide[] =
+      input.slides ?? [
+        {
+          index: 1,
+          eyebrow: requestedFormat === "9:16" ? "Reels 9:16" : "Info Warga",
+          headline: cleanTitle,
+          subheadline: "Draf awal siap ditinjau tim Bidang IKP.",
+          body: "Periksa area aman, kontras warna identitas, dan kejelasan sumber OPD.",
+          footer: "@surabaya · #BanggaSurabaya",
+          tone: "red",
+          wordCount: 16,
+        },
+        {
+          index: 2,
+          eyebrow: "Detail Info",
+          headline: "Poin Utama untuk Warga",
+          subheadline: "Lengkapi jadwal, lokasi, dan nomor layanan resmi.",
+          body: "Pastikan kalimat singkat agar mudah dibaca di ponsel.",
+          footer: "@surabaya",
+          tone: "cream",
+          wordCount: 16,
+        },
+      ];
+
+    // Server-derived baseline score from slide word-count hygiene instead of trusting client blindly
+    const avgWords =
+      defaultSlides.reduce((acc, s) => acc + Math.max(0, s.wordCount || 0), 0) /
+      Math.max(1, defaultSlides.length);
+    const serverScore = Math.max(40, Math.min(96, Math.round(avgWords <= 25 ? 84 : 84 - (avgWords - 25) * 1.5)));
+
+    let id = slugifyId(cleanTitle);
+    if (store.projects.some((p) => p.id === id)) {
+      id = `${id}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    const resolvedKind: ProjectKind =
+      input.projectKind ?? (requestedFormat === "9:16" ? "reels" : "carousel");
+    const kindMeta = PROJECT_KIND_META[resolvedKind];
+    const resolvedFormat = input.projectKind ? kindMeta.format : requestedFormat;
+    const defaultBriefDoc = createDefaultBriefDoc(
+      resolvedKind,
+      cleanTitle,
+      input.category ?? "A",
+    );
+    if (input.seedText && defaultBriefDoc.sections[0]) {
+      defaultBriefDoc.sections[0].html = sanitizeBriefHtml(
+        escapeHtml(input.seedText.slice(0, 4000)).replace(/\n/g, "<br>"),
+      );
+    }
+
+    const created: ReviewProject = {
+      id,
+      code: kindMeta.code,
+      title: cleanTitle,
+      format: resolvedFormat,
+      formatLabel: kindMeta.formatLabel,
+      projectKind: resolvedKind,
+      pic: picName,
+      picId: activeProfile.id,
+      collaborators: [initials],
+      opd: opdName,
+      score: serverScore,
+      status: "menunggu",
+      currentVersion: 1,
+      updatedAt: now,
+      dueDate:
+        input.dueDate ||
+        new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10),
+      designApp: input.designApp || undefined,
+      designLink: input.designLink ? isSafeHttpUrl(input.designLink) : undefined,
+      designNotes: input.designNotes || undefined,
+      previewImage: input.previewImage || undefined,
+      caption: input.caption?.trim() || `${cleanTitle}. #BanggaSurabaya #Surabaya`,
+      briefDoc: defaultBriefDoc,
+      versions: [
+        {
+          version: 1,
+          label: "Draf Awal",
+          createdAt: now,
+          note: "Dibuat dari ruang kerja Surabaya Visual Studio.",
+          slides: defaultSlides,
+        },
+      ],
+      comments: [],
+    };
+
+    store.projects.unshift(created);
+    await writeStore(store);
+    return created;
+  });
+
+  const savedMoodboard: MoodboardItem[] = [];
+  const savedStoryboard: StoryboardScene[] = [];
+  let boardWarning = "";
+  try {
+    for (const mb of validMoodboard) {
+      savedMoodboard.push(
+        insertMoodboardItem(project.id, {
+          kind: mb.kind,
+          title: mb.title,
+          url: mb.url,
+          hex: mb.hex,
+          note: mb.note,
+          createdById: activeProfile.id,
+          createdBy: activeProfile.name,
+          createdByAvatar: activeProfile.avatarPath || undefined,
+        }),
+      );
+    }
+    const sbList =
+      input.storyboard ??
+      (project.projectKind === "reels" && project.briefDoc
+        ? project.briefDoc.sections.map((s) => ({
+            title: s.title || s.label,
+            durationSec: s.durationSec ?? 4,
+            visual: stripHtmlToText(s.html).slice(0, 500) || "Arahan visual scene.",
+            onScreenText: undefined,
+            voiceover: undefined,
+            frameUrl: undefined,
+          }))
+        : []);
+    for (const sb of sbList.slice(0, 20)) {
+      savedStoryboard.push(
+        insertStoryboardScene(project.id, {
+          title: sb.title,
+          durationSec: Math.max(0.5, Math.min(300, Number(sb.durationSec || 3))),
+          visual: sb.visual,
+          onScreenText: sb.onScreenText,
+          voiceover: sb.voiceover,
+          frameUrl: isSafeHttpUrl(sb.frameUrl),
+          status: "draft",
+          createdById: activeProfile.id,
+          createdBy: activeProfile.name,
+          createdByAvatar: activeProfile.avatarPath || undefined,
+        }),
+      );
+    }
+  } catch {
+    boardWarning = "Proyek tersimpan, tetapi sebagian item board awal gagal disimpan.";
+  }
+
+  return {
+    ok: true,
+    warning: boardWarning || undefined,
+    project: {
+      ...project,
+      moodboard: savedMoodboard,
+      storyboard: savedStoryboard,
+    },
+  };
+}
