@@ -586,13 +586,15 @@ export function AiChatView({
     };
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (skillMenuOpen && skillMenuRef.current && !skillMenuRef.current.contains(target)) {
+      const inPortalMenu =
+        target instanceof Element && Boolean(target.closest("[data-composer-portal]"));
+      if (skillMenuOpen && skillMenuRef.current && !skillMenuRef.current.contains(target) && !inPortalMenu) {
         setSkillMenuOpen(false);
       }
-      if (toolMenuOpen && toolMenuRef.current && !toolMenuRef.current.contains(target)) {
+      if (toolMenuOpen && toolMenuRef.current && !toolMenuRef.current.contains(target) && !inPortalMenu) {
         setToolMenuOpen(false);
       }
-      if (modelMenuOpen && modelMenuRef.current && !modelMenuRef.current.contains(target)) {
+      if (modelMenuOpen && modelMenuRef.current && !modelMenuRef.current.contains(target) && !inPortalMenu) {
         setModelMenuOpen(false);
       }
     };

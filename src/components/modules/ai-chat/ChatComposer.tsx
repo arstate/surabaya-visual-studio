@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUp,
   Check,
@@ -117,9 +119,55 @@ export function ChatComposer({
   onSendMessage: (text?: string, tool?: ToolId | null) => void;
   onStopRequest: () => void;
 }) {
+  const composerCardRef = useRef<HTMLDivElement>(null);
+  const [menuPortalPos, setMenuPortalPos] = useState<{
+    kind: "skill" | "tool" | "model";
+    left: number;
+    right: number;
+    bottom: number;
+    maxHeight: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const activeKind = skillMenuOpen ? "skill" : toolMenuOpen ? "tool" : modelMenuOpen ? "model" : null;
+    if (!activeKind) {
+      setMenuPortalPos(null);
+      return;
+    }
+
+    const updatePos = () => {
+      const anchor =
+        activeKind === "skill"
+          ? skillMenuRef.current
+          : activeKind === "tool"
+            ? toolMenuRef.current
+            : modelMenuRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const cardRect = composerCardRef.current?.getBoundingClientRect() ?? rect;
+      const menuW = activeKind === "skill" ? 290 : activeKind === "tool" ? 268 : 212;
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+      const right = Math.max(8, window.innerWidth - rect.right);
+      const bottom = Math.max(8, window.innerHeight - cardRect.top + 8);
+      const maxHeight = Math.max(140, cardRect.top - 16);
+      setMenuPortalPos({ kind: activeKind, left, right, bottom, maxHeight });
+    };
+
+    updatePos();
+    window.addEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    return () => {
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+    };
+  }, [skillMenuOpen, toolMenuOpen, modelMenuOpen, skillMenuRef, toolMenuRef, modelMenuRef]);
+
   return (
     <div className="mx-auto w-full max-w-[740px]">
-      <div className="ai-composer-card rounded-[22px] border border-[#EAE6E0] bg-white shadow-[0_12px_32px_-20px_rgba(20,20,20,0.18)] hover:border-[#D6CFC5] focus-within:border-[#BE2930]/60">
+      <div
+        ref={composerCardRef}
+        className="ai-composer-card rounded-[22px] border border-[#EAE6E0] bg-white shadow-[0_12px_32px_-20px_rgba(20,20,20,0.18)] hover:border-[#D6CFC5] focus-within:border-[#BE2930]/60"
+      >
         <div
           className="flex h-8 items-center justify-between gap-2 px-4 pt-1.5 text-[11px] transition-colors duration-250 [@media(max-height:520px)]:hidden"
           style={{ color: activeTool ? "#141414" : "#5C5752" }}
@@ -443,54 +491,63 @@ export function ChatComposer({
                 ) : null}
               </button>
 
-              {skillMenuOpen ? (
-                <div
-                  role="menu"
-                  aria-label="Pilih skill studio"
-                  className="ai-popover-up absolute bottom-10 left-0 z-40 w-[290px] rounded-2xl border border-[#EAE6E0] bg-white p-1.5 text-[#141414] shadow-xl"
-                >
-                  <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#5C5752]">
-                    <span>Panggil Skill (@)</span>
-                    <span>Maks 3 aktif</span>
-                  </div>
-                  {CHAT_SKILLS.map((sk) => {
-                    const active = selectedSkillIds.includes(sk.id);
-                    return (
-                      <button
-                        key={sk.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          onToggleSkill(sk.id);
-                          if (input.endsWith("@")) {
-                            onInputChange(input.slice(0, -1));
-                          }
-                          onSetSkillMenuOpen(false);
-                          textareaRef.current?.focus();
-                        }}
-                        className={`ai-btn-press flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left ${
-                          active ? "bg-[#FCECEC]" : "hover:bg-[#F7F5F2]"
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] font-bold text-[#8E1E24]">
-                              {sk.tag}
-                            </span>
-                            <span className="truncate text-[11px] font-medium text-[#141414]">
-                              {sk.label}
-                            </span>
-                          </div>
-                          <p className="truncate text-[10px] text-[#5C5752]">{sk.hint}</p>
-                        </div>
-                        {active ? (
-                          <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
+              {skillMenuOpen && menuPortalPos?.kind === "skill"
+                ? createPortal(
+                    <div
+                      role="menu"
+                      aria-label="Pilih skill studio"
+                      data-composer-portal="skill"
+                      style={{
+                        left: menuPortalPos.left,
+                        bottom: menuPortalPos.bottom,
+                        maxHeight: menuPortalPos.maxHeight,
+                      }}
+                      className="ai-popover-up ai-dark-scroll fixed z-[80] w-[290px] overflow-y-auto rounded-2xl border border-[#EAE6E0] bg-white p-1.5 text-[#141414] shadow-xl"
+                    >
+                      <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#5C5752]">
+                        <span>Panggil Skill (@)</span>
+                        <span>Maks 3 aktif</span>
+                      </div>
+                      {CHAT_SKILLS.map((sk) => {
+                        const active = selectedSkillIds.includes(sk.id);
+                        return (
+                          <button
+                            key={sk.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              onToggleSkill(sk.id);
+                              if (input.endsWith("@")) {
+                                onInputChange(input.slice(0, -1));
+                              }
+                              onSetSkillMenuOpen(false);
+                              textareaRef.current?.focus();
+                            }}
+                            className={`ai-btn-press flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left ${
+                              active ? "bg-[#FCECEC]" : "hover:bg-[#F7F5F2]"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-bold text-[#8E1E24]">
+                                  {sk.tag}
+                                </span>
+                                <span className="truncate text-[11px] font-medium text-[#141414]">
+                                  {sk.label}
+                                </span>
+                              </div>
+                              <p className="truncate text-[10px] text-[#5C5752]">{sk.hint}</p>
+                            </div>
+                            {active ? (
+                              <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
 
             <div ref={toolMenuRef} className="relative">
@@ -540,55 +597,64 @@ export function ChatComposer({
                 ) : null}
               </div>
 
-              {toolMenuOpen ? (
-                <div
-                  role="menu"
-                  aria-label="Pilih mode asisten"
-                  className="ai-popover-up absolute bottom-10 left-0 z-40 w-[268px] rounded-2xl border border-[#EAE6E0] bg-white p-1.5 text-[#141414] shadow-xl"
-                >
-                  <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#5C5752]">
-                    <span>Mode Asisten</span>
-                    <span>ESC tutup</span>
-                  </div>
-                  {CHAT_TOOLS.map((item) => {
-                    const Icon = item.icon;
-                    const isSelected = item.id === selectedToolId;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          onSelectTool(isSelected ? null : item.id);
-                          onSetToolMenuOpen(false);
-                          textareaRef.current?.focus();
-                        }}
-                        className={`ai-btn-press flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-left ${
-                          isSelected ? "bg-[#FCECEC]" : "hover:bg-[#F7F5F2]"
-                        }`}
-                      >
-                        <span
-                          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F5F2] transition-transform duration-150"
-                          style={{ color: item.color }}
-                        >
-                          <Icon className="size-3.5" aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-semibold text-[#141414]">
-                            {item.label}
-                          </span>
-                          <span className="block truncate text-[10.5px] text-[#5C5752]">
-                            {item.hint}
-                          </span>
-                        </span>
-                        {isSelected ? (
-                          <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
+              {toolMenuOpen && menuPortalPos?.kind === "tool"
+                ? createPortal(
+                    <div
+                      role="menu"
+                      aria-label="Pilih mode asisten"
+                      data-composer-portal="tool"
+                      style={{
+                        left: menuPortalPos.left,
+                        bottom: menuPortalPos.bottom,
+                        maxHeight: menuPortalPos.maxHeight,
+                      }}
+                      className="ai-popover-up ai-dark-scroll fixed z-[80] w-[268px] overflow-y-auto rounded-2xl border border-[#EAE6E0] bg-white p-1.5 text-[#141414] shadow-xl"
+                    >
+                      <div className="flex items-center justify-between px-2 pb-1 pt-1 text-[10.5px] text-[#5C5752]">
+                        <span>Mode Asisten</span>
+                        <span>ESC tutup</span>
+                      </div>
+                      {CHAT_TOOLS.map((item) => {
+                        const Icon = item.icon;
+                        const isSelected = item.id === selectedToolId;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              onSelectTool(isSelected ? null : item.id);
+                              onSetToolMenuOpen(false);
+                              textareaRef.current?.focus();
+                            }}
+                            className={`ai-btn-press flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-left ${
+                              isSelected ? "bg-[#FCECEC]" : "hover:bg-[#F7F5F2]"
+                            }`}
+                          >
+                            <span
+                              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F5F2] transition-transform duration-150"
+                              style={{ color: item.color }}
+                            >
+                              <Icon className="size-3.5" aria-hidden="true" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold text-[#141414]">
+                                {item.label}
+                              </span>
+                              <span className="block truncate text-[10.5px] text-[#5C5752]">
+                                {item.hint}
+                              </span>
+                            </span>
+                            {isSelected ? (
+                              <Check className="ai-icon-pop size-3.5 shrink-0 text-[#BE2930]" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
 
             <div className="min-w-0 flex-1" />
@@ -617,19 +683,27 @@ export function ChatComposer({
                 />
               </button>
 
-              {modelMenuOpen ? (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Tutup menu model"
-                    onClick={() => onSetModelMenuOpen(false)}
-                    className="fixed inset-0 z-30 cursor-default bg-black/35 md:hidden"
-                  />
-                  <div
-                    role="menu"
-                    aria-label="Pilih model dan tingkat berpikir"
-                    className="ai-popover-up-right max-md:fixed max-md:inset-x-3 max-md:bottom-24 max-md:z-40 max-md:flex max-md:flex-col-reverse max-md:items-stretch max-md:gap-2 md:absolute md:bottom-10 md:right-0 md:z-40"
-                  >
+              {modelMenuOpen && menuPortalPos?.kind === "model"
+                ? createPortal(
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Tutup menu model"
+                        data-composer-portal="model-backdrop"
+                        onClick={() => onSetModelMenuOpen(false)}
+                        className="fixed inset-0 z-[75] cursor-default bg-black/35 md:hidden"
+                      />
+                      <div
+                        role="menu"
+                        aria-label="Pilih model dan tingkat berpikir"
+                        data-composer-portal="model"
+                        style={
+                          typeof window !== "undefined" && window.innerWidth >= 768
+                            ? { right: menuPortalPos.right, bottom: menuPortalPos.bottom }
+                            : undefined
+                        }
+                        className="ai-popover-up-right fixed z-[80] max-md:inset-x-3 max-md:bottom-24 max-md:flex max-md:flex-col-reverse max-md:items-stretch max-md:gap-2"
+                      >
                     <div className="w-full rounded-2xl border border-[#EAE6E0] bg-white p-2 shadow-xl md:w-[212px]">
                       <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#5C5752]">
                         Model
@@ -697,8 +771,10 @@ export function ChatComposer({
                       </div>
                     ) : null}
                   </div>
-                </>
-              ) : null}
+                </>,
+                    document.body,
+                  )
+                : null}
             </div>
 
             <button
