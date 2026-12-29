@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import {
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Globe,
   Instagram,
@@ -445,18 +443,14 @@ export function ResponseSourcesPanel({
   sources: ChatTraceLink[];
   onClose?: () => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
   if (sources.length === 0) return null;
-
-  const visible = showAll ? sources : sources.slice(0, 3);
-  const hasMore = sources.length > 3;
 
   return (
     <aside
       aria-label="Sumber yang dipakai respon AI"
-      className="ai-panel-in flex w-full flex-col rounded-2xl border border-[#EAE6E0] bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(20,20,20,0.06)]"
+      className="ai-panel-in flex max-h-[380px] w-full flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white p-3.5 shadow-[0_2px_12px_-4px_rgba(20,20,20,0.06)] xl:max-h-[calc(100dvh-264px)]"
     >
-      <div className="mb-3 flex items-center justify-between gap-2 px-0.5">
+      <div className="mb-3 flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2">
           <h3 className="text-[12px] font-semibold tracking-tight text-[#141414]">
             Sumber
@@ -478,8 +472,8 @@ export function ResponseSourcesPanel({
         ) : null}
       </div>
 
-      <ul className="flex flex-col divide-y divide-[#F0ECE6]">
-        {visible.map((item) => {
+      <ul className="ai-dark-scroll -mr-1.5 flex min-h-0 flex-1 flex-col divide-y divide-[#F0ECE6] overflow-y-auto overscroll-contain pr-1.5">
+        {sources.map((item) => {
           const host = domainOf(item.url);
           const sourceLabel =
             item.source && item.source !== host ? `${item.source} · ${host}` : host || item.source;
@@ -489,7 +483,7 @@ export function ResponseSourcesPanel({
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group block rounded-xl p-1.5 -mx-1.5 transition-colors hover:bg-[#F7F5F2]"
+                className="group -mx-1.5 block rounded-xl p-1.5 transition-colors hover:bg-[#F7F5F2]"
               >
                 {/* Header: Favicon + source · domain + external icon */}
                 <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -500,7 +494,7 @@ export function ResponseSourcesPanel({
                     </span>
                   </span>
                   <ExternalLink
-                    className="h-3 w-3 shrink-0 text-[#8E877E] opacity-70 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#BE2930] group-hover:opacity-100"
+                    className="h-3 w-3 shrink-0 text-[#8E877E] opacity-70 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#BE2930] group-hover:opacity-100"
                     aria-hidden="true"
                   />
                 </div>
@@ -522,26 +516,6 @@ export function ResponseSourcesPanel({
           );
         })}
       </ul>
-
-      {hasMore ? (
-        <button
-          type="button"
-          onClick={() => setShowAll((v) => !v)}
-          className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] py-1.5 text-[11.5px] font-semibold text-[#141414] transition-colors hover:border-[#BE2930]/40 hover:bg-[#FCECEC] hover:text-[#8E1E24]"
-        >
-          {showAll ? (
-            <>
-              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Ringkas</span>
-            </>
-          ) : (
-            <>
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Lihat semua ({sources.length})</span>
-            </>
-          )}
-        </button>
-      ) : null}
     </aside>
   );
 }

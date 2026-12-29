@@ -555,7 +555,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
       )}
 
       {showRightCard ? (
-        <div className="w-full min-w-0 xl:sticky xl:top-3 xl:w-[332px] xl:shrink-0">
+        <div className="w-full min-w-0 xl:sticky xl:top-2 xl:w-[332px] xl:shrink-0 xl:self-start">
           <ResponseSourcesPanel
             sources={usedSources}
             onClose={() => onDismissSources(m.id)}
