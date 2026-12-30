@@ -30,7 +30,7 @@ const MEDIA_ROOT = path.join(process.cwd(), "data", "media");
 const STYLE_PROMPTS: Record<string, string> = {
   free: "",
   storyboard:
-    "Style: clean editorial storyboard frame illustration, expressive line art with soft watercolor shading, clear composition and camera framing, no UI chrome, no watermark.",
+    "Style: rough black-ink hand-drawn stickman storyboard sketch on pure solid white paper background (#FFFFFF). Loose expressive black pen/marker linework, simple stickman or minimalist cartoon character proportions, clean composition and camera framing, optional simple hand-lettered caption or thin motion arrow only if needed. Strictly black ink on white paper — NO color fills, NO watercolor, NO gray shading gradients, NO photorealism, NO UI chrome, NO watermark.",
   editorial:
     "Style: crisp documentary editorial photography in Surabaya Indonesia, authentic natural lighting, vivid yet balanced colors, realistic atmosphere, no watermark, no random gibberish text.",
   flat:
@@ -43,7 +43,7 @@ const requestSchema = z.discriminatedUnion("mode", [
     sceneId: z.string().trim().min(1).max(80).regex(/^[a-z0-9_-]+$/i),
     prompt: z.string().trim().max(1500).optional(),
     model: z.enum(["auto", ...IMAGE_MODELS]).default("auto"),
-    style: z.enum(["free", "storyboard", "editorial", "flat"]).default("free"),
+    style: z.enum(["free", "storyboard", "editorial", "flat"]).default("storyboard"),
     aspect: z.enum(["4:5", "9:16", "1:1", "16:9"]).optional(),
   }),
   z.object({

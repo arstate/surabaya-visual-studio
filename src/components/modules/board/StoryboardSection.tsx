@@ -38,8 +38,8 @@ const IMAGE_MODEL_OPTIONS = [
 ] as const;
 
 const IMAGE_STYLE_OPTIONS = [
+  { id: "storyboard", label: "Sketsa Coretan (Stickman)" },
   { id: "free", label: "Free Style" },
-  { id: "storyboard", label: "Sketsa Storyboard" },
   { id: "editorial", label: "Foto Editorial @surabaya" },
   { id: "flat", label: "Ilustrasi Flat GSM" },
 ] as const;
@@ -104,7 +104,7 @@ export function StoryboardSection({
   const [visualModalScene, setVisualModalScene] = useState<StoryboardScene | null>(null);
   const [visualPrompt, setVisualPrompt] = useState("");
   const [visualModel, setVisualModel] = useState<string>("auto");
-  const [visualStyle, setVisualStyle] = useState<"free" | "storyboard" | "editorial" | "flat">("free");
+  const [visualStyle, setVisualStyle] = useState<"free" | "storyboard" | "editorial" | "flat">("storyboard");
   const [visualAspect, setVisualAspect] = useState<"4:5" | "9:16" | "1:1" | "16:9">(projectFormat);
   const [reviseModal, setReviseModal] = useState<"storyboard" | "brief" | null>(null);
   const [revisePrompt, setRevisePrompt] = useState("");
