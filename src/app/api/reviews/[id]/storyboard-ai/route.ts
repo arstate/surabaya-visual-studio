@@ -45,13 +45,14 @@ const ORIENTATION_LABELS: Record<"4:5" | "9:16" | "1:1" | "16:9", string> = {
 
 function buildStoryboardStylePrefix(aspect: "4:5" | "9:16" | "1:1" | "16:9"): string {
   const orientation = ORIENTATION_LABELS[aspect];
-  return `Single standalone full-bleed ${orientation} rough messy scribble storyboard outline sketch (no grid, no frame border, no margins). Strictly PURE BLACK ink outline lines on PURE WHITE paper (#FFFFFF) ONLY. ABSOLUTE MONOCHROME: ZERO red, ZERO yellow, ZERO orange, ZERO blue, ZERO green, ZERO color, ZERO gray wash, ZERO shading, ZERO hatching. ZERO text, ZERO words, ZERO letters, ZERO banners with text, ZERO labels, ZERO numbers anywhere. CRITICAL FACE RULE: Every single person (adults and children) MUST have an identical blank oval head with ONLY two tiny black dot eyes and one simple curved line for a smile—strictly NO nose, NO eyebrows, NO teeth, NO eyelashes, NO anime or cartoon face detail. Bodies and background drawn with loose, messy, thick uneven overlapping black ink scribble outline strokes and sparse rough lines only.`;
+  return `Single standalone full-bleed ${orientation} rough messy scribble storyboard outline sketch (no grid, no frame border, no margins). Strictly PURE BLACK ink outline lines on SOLID PURE WHITE paper (#FFFFFF) ONLY — 75% blank empty white paper background, sparse loose hand-drawn pen scribbles only. ABSOLUTE MONOCHROME: ZERO red, ZERO yellow, ZERO orange, ZERO blue, ZERO green, ZERO color, ZERO gray wash, ZERO dark sky, ZERO black fill, ZERO white-on-black strokes, ZERO shading, ZERO hatching. Ignore any night, dark, rain, or lighting mood words — draw ONLY minimal rough black ink outlines on solid white paper. ZERO text, ZERO words, ZERO letters, ZERO banners with text, ZERO labels, ZERO numbers anywhere. CRITICAL FACE RULE: Every single person (adults and children) MUST have an identical blank oval head with ONLY two tiny black dot eyes and one simple curved line for a smile—strictly NO nose, NO eyebrows, NO teeth, NO eyelashes, NO anime or cartoon face detail. Simple stickman / rough scribble bodies with thick uneven overlapping black ink lines, NO detailed clothing folds or realistic textures.`;
 }
 
 function sanitizeStoryboardScenePrompt(raw: string): string {
   return raw
     .replace(/#[0-9a-f]{3,8}\b/gi, "")
     .replace(/\b(?:clean\s+lower-third|lower-third|pill\s+tag|subtitle\s*:|on-screen\s+text\s*:|badge\s+\S+|teks\s+di\s+zona\s+aman[^.,;]*|overlay\s+gelap[^.,;]*|aksen\s+garis\s+kuning[^.,;]*|warna\s+(?:merah|kuning|oranye|biru|hijau|gelap|terang|emas)[^.,;]*)/gi, "")
+    .replace(/\b(?:di\s+malam\s+hari|malam\s+hari|suasana\s+gelap|gelap\s+tipis|gelap|lampu\s+sorot|pencahayaan|bayangan|siluet|dramatis|cinematic|whip\s+pan|split\s+cut|nighttime|dark\s+sky|spotlight|dramatic\s+lighting)\b/gi, "")
     .replace(/\b(?:reading|bertuliskan|tulisan|angka)\s*:\s*["“][^"”]*["”]/gi, "")
     .replace(/["“][^"”]{1,80}["”]/g, "")
     .replace(/\s+/g, " ")
