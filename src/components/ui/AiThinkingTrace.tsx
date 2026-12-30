@@ -29,11 +29,12 @@ function summarizeNodes(nodes: ChatTraceNode[], isWorking: boolean): string {
   const actionCount = nodes.filter((n) => n.type === "action").length;
   const toolCount = nodes.filter((n) => n.type === "tool").length;
   const parts: string[] = [];
-  if (dataCount > 0) parts.push(`${dataCount} sumber data`);
-  if (toolCount > 0) parts.push(`${toolCount} mode`);
-  if (actionCount > 0) parts.push(`${actionCount} navigasi`);
-  if (parts.length === 0) return hasThought ? "Selesai berpikir" : "Selesai diperiksa";
-  return `Cek ${parts.join(" · ")}`;
+  if (dataCount > 0) parts.push(`${dataCount} data`);
+  if (toolCount > 0) parts.push(`${toolCount} alat`);
+  if (actionCount > 0) parts.push(`${actionCount} aksi`);
+  if (hasThought) parts.push("penalaran");
+  if (parts.length === 0) return "Selesai diperiksa";
+  return `Ringkasan proses · ${parts.join(" · ")}`;
 }
 
 function ActivityRail({
@@ -300,6 +301,8 @@ export const AiThinkingTrace = memo(function AiThinkingTrace({
 
   if (nodes.length === 0) return null;
 
+  // Remember manual user toggle across working->done transition,
+  // and keep trace readable when multiple reasoning/tool rounds stream in.
   const expanded = manualExpanded !== null ? manualExpanded : isWorking;
   const title = summarizeNodes(nodes, isWorking);
 

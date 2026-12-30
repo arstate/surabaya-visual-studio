@@ -928,9 +928,16 @@ export function AiChatView({
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== streamBotId) return m;
-            const runningTools = (m.trace ?? []).filter((t) => t.id.startsWith("live-") && t.status === "running");
+            const prevTrace = m.trace ?? [];
+            const runningTools = prevTrace.filter((t) => t.id.startsWith("live-") && t.status === "running");
             const serverIds = new Set(tr.map((t) => t.id));
+            // Keep previously streamed trace nodes if a later server event emits a smaller list
+            // (e.g., transient reasoning-only update or non-empty delta).
+            const preservedPrev = prevTrace.filter(
+              (t) => !t.id.startsWith("live-") && !serverIds.has(t.id),
+            );
             const mergedTrace = [
+              ...preservedPrev,
               ...tr,
               ...runningTools.filter((t) => !serverIds.has(t.id)),
             ];
@@ -1125,22 +1132,32 @@ export function AiChatView({
               : m,
           );
           const hasStreamBot = syncedUser.some((m) => m.id === streamBotId);
-          const finalBot: ChatMessage = {
-            id: botId,
-            role: "assistant",
-            content: botContent,
-            referencedPosts:
-              finalData?.referencedPosts && finalData.referencedPosts.length > 0
-                ? finalData.referencedPosts
-                : undefined,
-            actions: finalData?.actions,
-            trace: finalData?.trace,
-            model: finalData?.model,
-            createdAt: new Date().toISOString(),
-          };
-          return hasStreamBot
-            ? syncedUser.map((m) => (m.id === streamBotId ? finalBot : m))
-            : [...syncedUser, finalBot];
+            // Preserve any live/streamed trace nodes if finalData.trace omitted them
+            const prevTrace = prev.find((m) => m.id === streamBotId)?.trace ?? [];
+            const finalTrace = finalData?.trace ?? [];
+            const finalIds = new Set(finalTrace.map((t) => t.id));
+            const mergedFinalTrace = [
+              ...finalTrace,
+              ...prevTrace
+                .filter((t) => !t.id.startsWith("live-") && !finalIds.has(t.id))
+                .map((t) => (t.status === "running" ? { ...t, status: "done" as const } : t)),
+            ];
+            const botMsgFinal = {
+              id: botId,
+              role: "assistant" as const,
+              content: botContent,
+              referencedPosts:
+                finalData?.referencedPosts && finalData.referencedPosts.length > 0
+                  ? finalData.referencedPosts
+                  : undefined,
+              actions: finalData?.actions,
+              trace: mergedFinalTrace,
+              model: finalData?.model,
+              createdAt: new Date().toISOString(),
+            };
+            return hasStreamBot
+              ? syncedUser.map((m) => (m.id === streamBotId ? botMsgFinal : m))
+              : [...syncedUser, botMsgFinal];
         });
         void refreshSessions(false);
       }

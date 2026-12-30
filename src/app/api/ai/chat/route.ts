@@ -1498,16 +1498,23 @@ export async function POST(req: Request) {
       onEvent: (ev) => {
         if (closed || streamCancelCtrl.signal.aborted) return;
         if (ev.type === "delta" && ev.text) {
+          if (streamedChars === 0) {
+            const runningThought = trace.find((t) => t.id === "reasoning" && t.status === "running");
+            if (runningThought) {
+              runningThought.status = "done";
+              emit("trace", { trace, referencedPosts: referencedPostsForSave });
+            }
+          }
           streamedChars += ev.text.length;
           emit("delta", { text: ev.text });
         } else if (ev.type === "reasoning" && ev.text) {
           // Accumulate raw reasoning chunks so sentences stay intact in live AiThinkingTrace
-          liveReasoningRaw += ev.text;
+          liveReasoningRaw += (liveReasoningRaw && !liveReasoningRaw.endsWith("\n") ? "\n" : "") + ev.text;
           const lines = liveReasoningRaw
             .split(/\n+|(?<=[.!?])\s+/)
             .map((s) => s.trim())
             .filter(Boolean)
-            .slice(-24);
+            .slice(-36);
           const existing = trace.find((t) => t.id === "reasoning");
           if (existing) {
             existing.lines = lines;
@@ -1589,11 +1596,15 @@ export async function POST(req: Request) {
                 .split(/\n+|(?<=[.!?])\s+/)
                 .map((s) => s.trim())
                 .filter(Boolean)
-                .slice(0, 24);
+                .slice(-36);
               const existingThought = trace.find((t) => t.id === "reasoning");
               if (existingThought) {
                 existingThought.detail = aiRes.model;
-                existingThought.lines = thoughtLines;
+                const mergedLines = [...(existingThought.lines ?? [])];
+                for (const ln of thoughtLines) {
+                  if (!mergedLines.includes(ln)) mergedLines.push(ln);
+                }
+                existingThought.lines = mergedLines.slice(-36);
                 existingThought.status = "done";
                 existingThought.durationMs = aiRes.durationMs;
               } else {
