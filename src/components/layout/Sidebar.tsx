@@ -34,7 +34,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     label: "Utama",
     items: [
       { id: "beranda", label: "Beranda", short: "Beranda", icon: LayoutDashboard },
-      { id: "chat", label: "Agent Only", short: "Agent Only", icon: Bot },
+      { id: "chat", label: "Agent", short: "Agent", icon: Bot },
     ],
   },
   {

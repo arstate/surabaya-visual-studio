@@ -808,7 +808,7 @@ async function startStreamLoop() {
         await new Promise((r) => setTimeout(r, 5000));
         continue;
       }
-      log("Connected! Listening for SVS Agent Only RPC calls...");
+      log("Connected! Listening for SVS Agent RPC calls...");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";

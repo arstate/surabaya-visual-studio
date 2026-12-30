@@ -356,7 +356,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "search_chat_memory",
       description:
-        "Cari pembahasan atau keputusan dari sesi Agent Only sebelumnya milik pengguna yang sedang login.",
+        "Cari pembahasan atau keputusan dari sesi Agent sebelumnya milik pengguna yang sedang login.",
       parameters: {
         type: "object",
         properties: {
@@ -451,7 +451,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "emit_ui_action",
       description:
-        "Siapkan tombol aksi kontekstual di antarmuka Agent Only (misal buka modul, kirim teks ke Brief & Slide, atau sinkronkan feed) tanpa memaksa jawaban dalam format JSON.",
+        "Siapkan tombol aksi kontekstual di antarmuka Agent (misal buka modul, kirim teks ke Brief & Slide, atau sinkronkan feed) tanpa memaksa jawaban dalam format JSON.",
       parameters: {
         type: "object",
         properties: {
@@ -505,7 +505,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "local_mcp_call",
       description:
-        "Panggil tool pada Local MCP Hub milik user yang sedang login (termasuk Figma Desktop, MCP stdio/HTTP lokal, dan workspace local_fs_read/write/edit/local_shell_run). Aksi write/edit/shell wajib izin aktif & persetujuan user di drawer Agent Only.",
+        "Panggil tool pada Local MCP Hub milik user yang sedang login (termasuk Figma Desktop, MCP stdio/HTTP lokal, dan workspace local_fs_read/write/edit/local_shell_run). Aksi write/edit/shell wajib izin aktif & persetujuan user di drawer Agent.",
       parameters: {
         type: "object",
         properties: {
@@ -537,7 +537,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "local_mcp_configure_server",
       description:
-        "Ajukan penambahan, pengaktifan, penonaktifan, atau penghapusan server MCP lokal (termasuk SEO MCP baru) pada ~/.svs-mcp/servers.json. WAJIB melalui persetujuan user di drawer Agent Only; JANGAN pernah menyertakan API key/secret di parameter atau chat.",
+        "Ajukan penambahan, pengaktifan, penonaktifan, atau penghapusan server MCP lokal (termasuk SEO MCP baru) pada ~/.svs-mcp/servers.json. WAJIB melalui persetujuan user di drawer Agent; JANGAN pernah menyertakan API key/secret di parameter atau chat.",
       parameters: {
         type: "object",
         properties: {
@@ -1786,7 +1786,7 @@ export async function executeAiTool(
           panduan: "Buka Panduan & Arsip",
           radar: "Buka Radar & Uji Ide",
           review: "Buka Proyek",
-          chat: "Buka Agent Only",
+          chat: "Buka Agent",
           profil: "Buka Profil",
         };
         return {
@@ -2416,7 +2416,7 @@ export async function executeAiTool(
         );
         if (!agent) {
           return {
-            result: { ok: false, error: "Belum ada Local MCP Hub yang terhubung. Buka tombol MCP di header Agent Only untuk pairing." },
+            result: { ok: false, error: "Belum ada Local MCP Hub yang terhubung. Buka tombol MCP di header Agent untuk pairing." },
             traceNode: { id: `tool-lmcp-s-${Date.now()}`, type: "tool", label: "Local MCP offline", status: "error", durationMs: Date.now() - started },
           };
         }
@@ -2641,7 +2641,7 @@ export async function executeAiTool(
         }
         const riskInfo = classifyLocalToolRisk(server, toolName);
         if (!agent.permissions[riskInfo.permKey]) {
-          throw new Error(`Izin "${riskInfo.permKey}" sedang dimatikan di drawer Agent Only.`);
+          throw new Error(`Izin "${riskInfo.permKey}" sedang dimatikan di drawer Agent.`);
         }
         let approved = false;
         if (riskInfo.needsApproval) {
