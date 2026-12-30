@@ -118,19 +118,9 @@ function resolveLegacyTitle(detail: string | undefined, url: string): string {
 }
 
 const IG_SHORTCODE_RE = /instagram\.com\/(?:[A-Za-z0-9._-]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]{6,})/i;
+const IG_PROFILE_URL_RE = /^https?:\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9._]+)\/?$/i;
 const MD_LINK_RE = /\[([^\]\n]{1,120})\]\((https?:\/\/[^\s)<>]+)\)/g;
 const BARE_URL_RE = /https?:\/\/[^\s)<>\]]+/g;
-const GENERIC_SOURCE_WORDS = new Set([
-  "web",
-  "berita",
-  "instagram",
-  "link bio",
-  "jina reader",
-  "rss",
-  "rss radar",
-  "sqlite",
-  "koleksi",
-]);
 
 function isLinkUsedInContent(
   item: ChatTraceLink,
@@ -149,22 +139,12 @@ function isLinkUsedInContent(
     return true;
   }
 
-  const host = domainOf(item.url).toLowerCase();
-  if (host && host.includes(".") && host !== "instagram.com") {
-    const escapedHost = host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const hostRe = new RegExp(`(^|[^a-z0-9-])${escapedHost}($|[^a-z0-9-])`, "i");
-    if (hostRe.test(contentLower)) return true;
-  }
-
-  const sourceClean = item.source ? stripUntrusted(item.source).toLowerCase() : "";
-  if (sourceClean && !GENERIC_SOURCE_WORDS.has(sourceClean)) {
-    if (sourceClean.startsWith("@") && sourceClean.length >= 3) {
-      const escaped = sourceClean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const handleRe = new RegExp(`(^|[^a-z0-9_.])${escaped}($|[^a-z0-9_.])`, "i");
-      if (handleRe.test(contentLower)) return true;
-    } else if (sourceClean.length >= 4 && contentLower.includes(sourceClean)) {
-      return true;
-    }
+  // Only match @handle when the link itself is an IG profile URL (never pull unrelated posts/domains).
+  const profileHandle = item.url.match(IG_PROFILE_URL_RE)?.[1]?.toLowerCase();
+  if (profileHandle && profileHandle.length >= 2) {
+    const escaped = profileHandle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const handleRe = new RegExp(`(^|[^a-z0-9_.])@${escaped}($|[^a-z0-9_.])`, "i");
+    if (handleRe.test(contentLower)) return true;
   }
 
   return false;
