@@ -3,7 +3,7 @@ import { askLocalAiJson, type AiContentPart } from "@/lib/ai";
 import { stripHtmlToText } from "@/lib/brief-doc";
 import {
   isPinterestHostname,
-  safeFetchMediaDataUrl,
+  safeFetchPublicImageDataUrl,
   safeFetchWebPage,
   safeWebSearchGeneral,
   sanitizeUntrustedText,
@@ -193,66 +193,48 @@ export async function searchAndCurateMoodboard(
       }
     : fallbackPlan;
 
-  // Step 2: Parallel Pinterest search across all generated queries
-  const searchPromises = plan.queries.map((q) =>
-    safeWebSearchGeneral(`site:pinterest.com/pin ${q}`, 10),
-  );
+  // Step 2: Parallel multi-source search (Pinterest + Unsplash/Pexels/Web editorial)
+  const searchPromises = [
+    ...plan.queries.map((q) => safeWebSearchGeneral(`site:pinterest.com/pin ${q}`, 8)),
+    ...plan.queries.slice(0, 3).map((q) => safeWebSearchGeneral(`${q} photography`, 6)),
+  ];
   const searchResponses = await Promise.allSettled(searchPromises);
 
-  const pinCandidates: Array<{ url: string; title: string; snippet: string }> = [];
+  const pageCandidates: Array<{ url: string; title: string; snippet: string; isPin: boolean }> = [];
   const seenUrls = new Set<string>();
   for (const res of searchResponses) {
     if (res.status !== "fulfilled" || !res.value.ok) continue;
     for (const item of res.value.results) {
-      if (!isLikelyPinUrl(item.link)) continue;
       const canonical = item.link.split("?")[0];
       if (seenUrls.has(canonical)) continue;
       seenUrls.add(canonical);
-      pinCandidates.push({
+      pageCandidates.push({
         url: item.link,
         title: item.title,
         snippet: item.snippet,
+        isPin: isLikelyPinUrl(item.link),
       });
     }
   }
 
-  // Broaden search if fewer than 8 pins found
-  if (pinCandidates.length < 8) {
-    const extraRes = await Promise.allSettled(
-      plan.queries.slice(0, 2).map((q) => safeWebSearchGeneral(`site:pinterest.com ${q}`, 10)),
-    );
-    for (const res of extraRes) {
-      if (res.status !== "fulfilled" || !res.value.ok) continue;
-      for (const item of res.value.results) {
-        if (!isLikelyPinUrl(item.link)) continue;
-        const canonical = item.link.split("?")[0];
-        if (seenUrls.has(canonical)) continue;
-        seenUrls.add(canonical);
-        pinCandidates.push({
-          url: item.link,
-          title: item.title,
-          snippet: item.snippet,
-        });
-      }
-    }
-  }
+  // Prioritize Pinterest pins first, then other web editorial sources
+  pageCandidates.sort((a, b) => Number(b.isPin) - Number(a.isPin));
+  const targetPages = pageCandidates.slice(0, 24);
 
-  const targetPins = pinCandidates.slice(0, 20);
-
-  // Step 3: Fetch pin og:image + download verified Pinterest image buffers
+  // Step 3: Fetch og:image from Pinterest + web pages & download verified image buffers
   const downloaded = (
-    await mapWithConcurrency(targetPins, 5, async (pin) => {
+    await mapWithConcurrency(targetPages, 6, async (cand) => {
       try {
-        const page = await safeFetchWebPage(pin.url);
+        const page = await safeFetchWebPage(cand.url);
         if (!page.ok || !page.imageUrl) return null;
-        const media = await safeFetchMediaDataUrl(page.imageUrl, 5 * 1024 * 1024);
-        if (!media.ok || !media.dataUrl || (media.bytes ?? 0) < 8192) return null;
+        const media = await safeFetchPublicImageDataUrl(page.imageUrl, 5 * 1024 * 1024);
+        if (!media.ok || !media.dataUrl || (media.bytes ?? 0) < 10_240) return null;
         return {
-          pinUrl: page.finalUrl || pin.url,
+          pinUrl: page.finalUrl || cand.url,
           imageUrl: page.imageUrl,
           dataUrl: media.dataUrl,
           bytes: media.bytes ?? 0,
-          title: sanitizeUntrustedText(page.title || pin.title || "Referensi Pinterest").slice(0, 100),
+          title: sanitizeUntrustedText(page.title || cand.title || "Referensi Visual").slice(0, 100),
         };
       } catch {
         return null;
@@ -262,7 +244,7 @@ export async function searchAndCurateMoodboard(
 
   if (downloaded.length === 0) {
     throw new Error(
-      "Belum menemukan foto Pinterest yang bisa diunduh untuk topik ini. Coba ubah atau perluas kata kunci arahan.",
+      "Belum menemukan foto referensi yang bisa diunduh untuk topik ini. Coba ubah atau perluas kata kunci arahan.",
     );
   }
 
@@ -352,7 +334,7 @@ export async function searchAndCurateMoodboard(
   return {
     plan,
     images: selectedImages,
-    searchedCount: pinCandidates.length,
+    searchedCount: pageCandidates.length,
     downloadedCount: uniqueImages.length,
     curationModel,
   };

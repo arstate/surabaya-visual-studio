@@ -81,10 +81,10 @@ export async function POST(
 
     const item = insertMoodboardItem(id, {
       kind: "pdf",
-      title: `Papan Moodboard Kurasi — ${project.code}`,
+      title: `Papan Moodboard — ${project.code}`,
       url: pdf.url,
       note: [
-        `Kurasi ${curated.images.length} foto Pinterest estetik (dari ${curated.downloadedCount} unduhan / ${curated.searchedCount} pin).`,
+        `${curated.images.length} foto referensi terpilih (dari ${curated.downloadedCount} foto / ${curated.searchedCount} halaman web & Pinterest).`,
         sourcesText,
       ].join("\n"),
       createdById: activeProfile.id,

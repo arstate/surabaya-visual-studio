@@ -467,6 +467,33 @@ export function isAllowedVisionMediaUrl(url: URL): boolean {
   );
 }
 
+export async function safeFetchPublicImageDataUrl(
+  rawUrl: string,
+  maxBytes = MAX_MEDIA_BYTES,
+): Promise<{ ok: boolean; dataUrl?: string; mime?: string; bytes?: number; error?: string }> {
+  const res = await safeFetchBytes(rawUrl, {
+    maxBytes,
+    timeoutMs: 10_000,
+    allowHost: (url) =>
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      !url.username &&
+      !url.password &&
+      ALLOWED_PORTS.has(url.port) &&
+      !isBlockedHostname(url.hostname),
+  });
+  if (!res.ok) return { ok: false, error: res.error || "Gagal mengunduh gambar." };
+  const mime = detectAllowedVisionMime(res.bytes);
+  if (!mime || !mime.startsWith("image/")) {
+    return { ok: false, error: "Format biner gambar tidak didukung." };
+  }
+  return {
+    ok: true,
+    mime,
+    bytes: res.bytes.length,
+    dataUrl: `data:${mime};base64,${res.bytes.toString("base64")}`,
+  };
+}
+
 export async function safeFetchMediaDataUrl(
   rawUrl: string,
   maxBytes = MAX_MEDIA_BYTES,

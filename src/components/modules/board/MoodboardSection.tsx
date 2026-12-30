@@ -119,7 +119,7 @@ export function MoodboardSection({
                     ) : (
                       <Sparkles className="h-3.5 w-3.5 text-[#F6BA42]" />
                     )}
-                    <span>{generatingPdf ? "Mencari & Kurasi..." : "Buat Moodboard PDF"}</span>
+                    <span>{generatingPdf ? "Mencari Referensi..." : "Buat Moodboard PDF"}</span>
                   </button>
                 ) : null}
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
@@ -474,10 +474,10 @@ export function MoodboardSection({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-[#141414]">
-                  Buat Papan Moodboard PDF (Kurasi Pinterest)
+                  Buat Papan Moodboard PDF
                 </h3>
                 <p className="mt-0.5 text-[11px] text-[#5C5752]">
-                  AI akan mencari banyak foto estetik di Pinterest, mengurasi 5 terbaik lewat Vision, lalu merendernya ke papan PDF 16:9.
+                  Menghimpun foto referensi dari Pinterest dan web editorial, memilih 5 foto terbaik, lalu menyusunnya ke papan PDF 16:9.
                 </p>
               </div>
               <button
@@ -524,7 +524,7 @@ export function MoodboardSection({
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                <span>{generatingPdf ? "Mencari & Kurasi..." : "Cari & Buat PDF"}</span>
+                <span>{generatingPdf ? "Menyusun PDF..." : "Buat Moodboard PDF"}</span>
               </button>
             </div>
           </form>

@@ -204,9 +204,9 @@ export function BoardPanel({
       if (Array.isArray(json.moodboard)) onMoodboardChange(json.moodboard);
       const statsInfo =
         json.stats && typeof json.stats.searchedCount === "number"
-          ? ` (${json.stats.downloadedCount ?? 5} foto diunduh dari ${json.stats.searchedCount} pin Pinterest)`
+          ? ` (${json.stats.downloadedCount ?? 5} foto dipilih dari ${json.stats.searchedCount} referensi)`
           : "";
-      onFeedback(`Papan Moodboard PDF terkurasi AI tersimpan${statsInfo}.`);
+      onFeedback(`Papan Moodboard PDF tersimpan${statsInfo}.`);
       return true;
     } catch (e) {
       onError(e instanceof Error ? e.message : "Gagal membuat Moodboard PDF.");

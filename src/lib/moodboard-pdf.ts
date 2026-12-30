@@ -385,7 +385,7 @@ export function buildMoodboardBoardHtml(params: {
 
     <footer class="footer">
       <span>Bidang IKP Diskominfo Kota Surabaya · @surabaya</span>
-      <span>Papan Moodboard Kurasi Pinterest · Hal. 1 / 1</span>
+      <span>Papan Moodboard · Hal. 1 / 1</span>
     </footer>
   </div>
 </body>
