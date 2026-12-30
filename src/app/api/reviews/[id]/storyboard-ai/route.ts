@@ -29,13 +29,35 @@ const MEDIA_ROOT = path.join(process.cwd(), "data", "media");
 
 const STYLE_PROMPTS: Record<string, string> = {
   free: "",
-  storyboard:
-    "Style: rough black-ink hand-drawn stickman storyboard sketch on pure solid white paper background (#FFFFFF). Loose expressive black pen/marker linework, simple stickman or minimalist cartoon character proportions, clean composition and camera framing, optional simple hand-lettered caption or thin motion arrow only if needed. Strictly black ink on white paper — NO color fills, NO watercolor, NO gray shading gradients, NO photorealism, NO UI chrome, NO watermark.",
+  storyboard: "",
   editorial:
     "Style: crisp documentary editorial photography in Surabaya Indonesia, authentic natural lighting, vivid yet balanced colors, realistic atmosphere, no watermark, no random gibberish text.",
   flat:
     "Style: modern flat vector editorial illustration inspired by Surabaya civic design, crisp geometric shapes, warm cream background accents with crimson red #BE2930 and golden yellow #F6BA42 highlights, no watermark.",
 };
+
+const ORIENTATION_LABELS: Record<"4:5" | "9:16" | "1:1" | "16:9", string> = {
+  "9:16": "vertical 9:16",
+  "4:5": "vertical 4:5",
+  "1:1": "square 1:1",
+  "16:9": "horizontal 16:9 widescreen",
+};
+
+function buildStoryboardStylePrefix(aspect: "4:5" | "9:16" | "1:1" | "16:9"): string {
+  const orientation = ORIENTATION_LABELS[aspect];
+  return `Single standalone full-bleed ${orientation} rough messy scribble storyboard outline sketch (no grid, no frame border, no margins). Strictly PURE BLACK ink outline lines on PURE WHITE paper (#FFFFFF) ONLY. ABSOLUTE MONOCHROME: ZERO red, ZERO yellow, ZERO orange, ZERO blue, ZERO green, ZERO color, ZERO gray wash, ZERO shading, ZERO hatching. ZERO text, ZERO words, ZERO letters, ZERO banners with text, ZERO labels, ZERO numbers anywhere. CRITICAL FACE RULE: Every single person (adults and children) MUST have an identical blank oval head with ONLY two tiny black dot eyes and one simple curved line for a smile—strictly NO nose, NO eyebrows, NO teeth, NO eyelashes, NO anime or cartoon face detail. Bodies and background drawn with loose, messy, thick uneven overlapping black ink scribble outline strokes and sparse rough lines only.`;
+}
+
+function sanitizeStoryboardScenePrompt(raw: string): string {
+  return raw
+    .replace(/#[0-9a-f]{3,8}\b/gi, "")
+    .replace(/\b(?:clean\s+lower-third|lower-third|pill\s+tag|subtitle\s*:|on-screen\s+text\s*:|badge\s+\S+|teks\s+di\s+zona\s+aman[^.,;]*|overlay\s+gelap[^.,;]*|aksen\s+garis\s+kuning[^.,;]*|warna\s+(?:merah|kuning|oranye|biru|hijau|gelap|terang|emas)[^.,;]*)/gi, "")
+    .replace(/\b(?:reading|bertuliskan|tulisan|angka)\s*:\s*["“][^"”]*["”]/gi, "")
+    .replace(/["“][^"”]{1,80}["”]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,;!?])/g, "$1")
+    .trim();
+}
 
 const requestSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -112,17 +134,23 @@ export async function POST(
         return NextResponse.json({ ok: false, error: "Scene tidak ditemukan." }, { status: 404 });
       }
       const basePrompt = data.prompt?.trim() || scene.visual.trim() || scene.title.trim();
-      const styleHint = STYLE_PROMPTS[data.style] || "";
       const aspect = data.aspect ?? (project.format === "9:16" ? "9:16" : "4:5");
-      const finalPrompt = [
-        `Scene: ${scene.title}.`,
-        basePrompt,
-        scene.onScreenText ? `Context/mood cue (avoid garbled text): ${scene.onScreenText}` : "",
-        styleHint,
-      ]
-        .filter(Boolean)
-        .join("\n")
-        .slice(0, 2000);
+      const finalPrompt =
+        data.style === "storyboard"
+          ? `${buildStoryboardStylePrefix(aspect)} Scene: ${
+              sanitizeStoryboardScenePrompt(basePrompt) ||
+              sanitizeStoryboardScenePrompt(scene.title) ||
+              "simple stickman character in Surabaya setting"
+            }`.slice(0, 2000)
+          : [
+              `Scene: ${scene.title}.`,
+              basePrompt,
+              scene.onScreenText ? `Context/mood cue (avoid garbled text): ${scene.onScreenText}` : "",
+              STYLE_PROMPTS[data.style] || "",
+            ]
+              .filter(Boolean)
+              .join("\n")
+              .slice(0, 2000);
 
       const gen = await generateLocalAiImage({
         prompt: finalPrompt,
