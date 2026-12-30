@@ -134,6 +134,20 @@ export function StudioShell({
     }
   }, []);
 
+  const reloadProjects = useCallback(async () => {
+    try {
+      const res = await fetch("/api/reviews", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; projects?: ReviewProject[] };
+        if (data.ok && Array.isArray(data.projects)) {
+          setProjects(data.projects);
+        }
+      }
+    } catch {
+      // Ignore transient error
+    }
+  }, []);
+
   const loadLiveIg = useCallback(async () => {
     setLoadingIg(true);
     try {
@@ -384,6 +398,7 @@ export function StudioShell({
               <AiChatView
                 onExecuteAction={executeUiAction}
                 onOpenMobileMenu={() => setMobileMenuOpen(true)}
+                onProjectsChanged={() => void reloadProjects()}
                 feedCount={feedData?.analytics.totalPosts ?? archivePosts.length}
               />
             ) : active === "profil" ? (

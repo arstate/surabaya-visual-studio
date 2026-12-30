@@ -46,6 +46,7 @@ import type {
 export function AiChatView({
   onExecuteAction,
   onOpenMobileMenu,
+  onProjectsChanged,
   feedCount,
 }: {
   onExecuteAction: (action: {
@@ -54,6 +55,7 @@ export function AiChatView({
     payload?: string;
   }) => void;
   onOpenMobileMenu?: () => void;
+  onProjectsChanged?: () => void;
   feedCount: number;
 }) {
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
@@ -905,6 +907,7 @@ export function AiChatView({
 
       let finalData: ChatJsonResp | null = null;
       let streamErrorData: ChatJsonResp | null = null;
+      let didNotifyProjectsChanged = false;
       const streamBotId = `a_${Date.now()}`;
       partialOnAbortRef.current = streamBotId;
 
@@ -996,6 +999,10 @@ export function AiChatView({
                     });
                   }
                 } else if (ev.phase === "done" && (ev.callId || ev.toolName)) {
+                  if (ev.toolName === "create_project" && !didNotifyProjectsChanged) {
+                    didNotifyProjectsChanged = true;
+                    onProjectsChanged?.();
+                  }
                   const id = `live-${ev.callId || ev.toolName}`;
                   const filtered = curTrace.filter((t) =>
                     ev.callId ? t.id !== id : !(t.id === id || (t.id.startsWith("live-") && t.status === "running" && t.label === niceLabel)),
@@ -1118,6 +1125,13 @@ export function AiChatView({
         }
         const botId = finalData.assistantMessageId || streamBotId;
         const botContent = finalData.reply || finalData.error || "Maaf, pesan belum bisa diproses.";
+        if (
+          !didNotifyProjectsChanged &&
+          finalData.trace?.some((t) => t.id.startsWith("tool-create-proj-") && t.status === "done")
+        ) {
+          didNotifyProjectsChanged = true;
+          onProjectsChanged?.();
+        }
         setMessages((prev) => {
           const syncedUser = prev.map((m) =>
             m.id === userMsg.id
