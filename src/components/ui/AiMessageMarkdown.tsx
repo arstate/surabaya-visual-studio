@@ -37,7 +37,7 @@ function CodeBlockWithCopy({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-const INLINE_RE = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[\s\S]+?\*\*|`[^`\n]+`|\*[^*\n]+\*)/g;
+const INLINE_RE = /(\[[^\]]+\]\((?:https?:\/\/|\/)[^\s)]+\)|\*\*[\s\S]+?\*\*|`[^`\n]+`|\*[^*\n]+\*)/g;
 
 const WORD_ANIM_TAIL_RE = /(\S+\s*)$/;
 
@@ -77,19 +77,24 @@ function renderInline(text: string, depth = 0, animateTail = false): ReactNode[]
     const raw = m[0];
     const isAtEnd = animateTail && m.index + raw.length >= text.length;
     if (raw.startsWith("[") && raw.includes("](") && raw.endsWith(")")) {
-      const lm = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(raw);
+      const lm = /^\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)$/.exec(raw);
       if (lm) {
-        tokens.push(
-          <a
-            key={`a${idx++}`}
-            href={lm[2]}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-[#8E1E24] underline decoration-[#BE2930]/45 underline-offset-2 transition-colors hover:text-[#BE2930] hover:decoration-[#BE2930]"
-          >
-            {isAtEnd ? renderStreamingInlineText(lm[1], `a${idx}`) : lm[1]}
-          </a>,
-        );
+        const href = lm[2].startsWith("//") ? "" : lm[2];
+        const isInternal = href.startsWith("/");
+        if (href) {
+          tokens.push(
+            <a
+              key={`a${idx++}`}
+              href={href}
+              {...(isInternal ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+              className="font-medium text-[#8E1E24] underline decoration-[#BE2930]/45 underline-offset-2 transition-colors hover:text-[#BE2930] hover:decoration-[#BE2930]"
+            >
+              {isAtEnd ? renderStreamingInlineText(lm[1], `a${idx}`) : lm[1]}
+            </a>,
+          );
+        } else {
+          tokens.push(raw);
+        }
       } else {
         tokens.push(raw);
       }

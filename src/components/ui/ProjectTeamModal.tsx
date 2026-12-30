@@ -339,7 +339,7 @@ export function ProjectTeamModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/65 p-4 backdrop-blur-xs"
+      className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/65 p-4"
     >
       <div className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#141414] text-white shadow-2xl">
         <button

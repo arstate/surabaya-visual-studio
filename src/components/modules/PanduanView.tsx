@@ -177,7 +177,7 @@ export function PanduanView() {
                   }`}
                   style={{ backgroundColor: c.hex, color: c.textColor }}
                 >
-                  <span className="rounded-full bg-black/10 px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs">
+                  <span className="rounded-full bg-[#141414]/15 px-2 py-0.5 text-[10px] font-semibold">
                     {c.group}
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 font-mono text-[10px] font-bold text-[#141414]">

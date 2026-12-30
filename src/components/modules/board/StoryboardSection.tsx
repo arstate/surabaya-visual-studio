@@ -617,7 +617,7 @@ export function StoryboardSection({
 
       {visualModalScene ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => setVisualModalScene(null)}
@@ -625,7 +625,7 @@ export function StoryboardSection({
           <form
             onSubmit={(e) => void handleGenerateSubmit(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-xl"
+            className="ai-modal-in w-full max-w-lg rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -728,7 +728,7 @@ export function StoryboardSection({
 
       {reviseModal ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => !revisingMode && setReviseModal(null)}
@@ -736,7 +736,7 @@ export function StoryboardSection({
           <form
             onSubmit={(e) => void handleReviseSubmit(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-xl"
+            className="ai-modal-in w-full max-w-lg rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>

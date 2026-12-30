@@ -174,11 +174,11 @@ export function IgReferencePreviewModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Pratinjau ${post.title}`}
-      className="fixed inset-0 z-[125] flex items-center justify-center bg-black/65 p-3 sm:p-5 backdrop-blur-[2px]"
+      className="ai-backdrop-in fixed inset-0 z-[125] flex items-center justify-center bg-[#141414]/65 p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white shadow-2xl lg:flex-row"
+            className="ai-modal-in flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl lg:flex-row"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left: Live Media Stage (Carousel Slider / Video Player) */}
@@ -207,7 +207,7 @@ export function IgReferencePreviewModal({
             )}
 
             {currentSlide.mediaType === "video" && !canPlayCurrentVideo ? (
-              <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl bg-black/75 px-3 py-2 text-[11px] text-white backdrop-blur-xs">
+              <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl bg-[#141414]/88 px-3 py-2 text-[11px] text-white">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#F6BA42]">
                   <Film className="h-3.5 w-3.5" />
                   <span>Video Reels IG</span>

@@ -1368,14 +1368,14 @@ export function AiChatView({
       onDrop={handleDrop}
       className="relative flex h-full min-h-0 flex-1 overflow-hidden bg-[#FCFBF9] text-[#141414]"
     >
-      {/* Drag & drop overlay */}
+      {/* ── Portalized Local MCP Drawer so parent overflow/transform never clips rounded shell ── */}
       <LocalMcpDrawer
         open={mcpDrawerOpen}
         onClose={() => setMcpDrawerOpen(false)}
         onSummaryChange={setMcpSummary}
       />
       {isDraggingFiles ? (
-        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA]/94 p-6">
+        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA] p-6">
           <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#BE2930] bg-white px-10 py-8 text-center shadow-2xl">
             <Paperclip className="h-7 w-7 text-[#BE2930]" />
             <p className="text-sm font-bold text-[#141414]">Lepaskan berkas di sini</p>
@@ -1395,7 +1395,7 @@ export function AiChatView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ai-msg-in relative max-h-[88vh] max-w-[92vw] overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white shadow-2xl"
+            className="ai-msg-in relative max-h-[88vh] max-w-[92vw] overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3 border-b border-[#EAE6E0] px-4 py-2.5">
               <p className="truncate text-xs font-semibold text-[#141414]">{lightboxImage.name}</p>
@@ -1433,7 +1433,7 @@ export function AiChatView({
             className="ai-backdrop-in fixed inset-0 bg-[#141414]/50"
             onClick={() => setMobileSessionsOpen(false)}
           />
-          <div className="ai-drawer-in relative z-10 h-full w-[264px] border-r border-[#EAE6E0] shadow-xl">
+          <div className="ai-drawer-in relative z-10 h-full w-[264px] overflow-hidden rounded-r-[24px] border-r border-[#EAE6E0] bg-white shadow-xl">
             {sessionSidebarContent}
           </div>
         </div>

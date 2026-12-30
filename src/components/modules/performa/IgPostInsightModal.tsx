@@ -133,7 +133,7 @@ export function IgPostInsightModal({
       role="dialog"
       aria-modal="true"
       aria-label={`${headerTitle} ${post.title}`}
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-[2px]"
+      className="ai-backdrop-in fixed inset-0 z-[120] flex items-center justify-center bg-[#141414]/60 p-2 sm:p-4"
       onClick={onClose}
     >
       {/* Scrollable container holding panels + adjacent download button */}
@@ -356,7 +356,7 @@ export function IgPostInsightModal({
 
           {/* FLOATING ACTION PILL BESIDE RIGHT PANEL (Sesuai panah merah user) */}
           <div className="flex flex-col items-center gap-2 self-center lg:self-start lg:pt-3">
-            <div className="relative flex items-center rounded-full border border-white/30 bg-[#141414]/90 text-white shadow-2xl backdrop-blur">
+            <div className="relative flex items-center rounded-full border border-white/25 bg-[#141414] text-white shadow-2xl">
               <button
                 type="button"
                 disabled={downloading !== null}

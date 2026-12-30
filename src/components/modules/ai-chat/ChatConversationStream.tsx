@@ -795,7 +795,7 @@ export function ChatConversationStream({
           type="button"
           onClick={onJumpBottom}
           aria-label="Lompat ke pesan terbaru"
-          className="ai-btn-press absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-[#141414] shadow-md hover:border-[#BE2930]/40 hover:text-[#BE2930]"
+          className="ai-btn-press absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#141414] shadow-md hover:border-[#BE2930]/40 hover:text-[#BE2930]"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           <span>Ke bawah</span>

@@ -224,7 +224,7 @@ export function SlideCanvas({
                     <span className="truncate text-[9.5px] font-semibold leading-tight drop-shadow">
                       surabaya
                     </span>
-                    <span className="shrink-0 rounded-[4px] border border-white/70 bg-white/10 px-1.5 py-[1px] text-[7.5px] font-semibold leading-tight backdrop-blur-[1px]">
+                    <span className="shrink-0 rounded-[4px] border border-white/70 bg-white/18 px-1.5 py-[1px] text-[7.5px] font-semibold leading-tight">
                       Follow
                     </span>
                   </div>

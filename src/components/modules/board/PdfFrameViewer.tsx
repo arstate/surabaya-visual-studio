@@ -114,11 +114,11 @@ export function PdfFrameViewer({
               role="dialog"
               aria-modal="true"
               aria-label={`Pratinjau PDF ${title}`}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/75 p-2 backdrop-blur-xs sm:p-4"
+              className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/75 p-2 sm:p-4"
               onClick={() => setFullscreen(false)}
             >
               <div
-                className="flex h-[94vh] w-full max-w-[1400px] flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white shadow-2xl"
+            className="flex h-[94vh] w-full max-w-[1400px] flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 {renderHeader(true)}

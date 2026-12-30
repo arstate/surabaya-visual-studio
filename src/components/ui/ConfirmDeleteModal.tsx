@@ -44,7 +44,7 @@ export function ConfirmDeleteModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="ai-backdrop-in fixed inset-0 z-[120] flex items-center justify-center bg-[#141414]/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-delete-title"
@@ -53,7 +53,7 @@ export function ConfirmDeleteModal({
       }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-2xl"
+        className="ai-modal-in w-full max-w-md rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

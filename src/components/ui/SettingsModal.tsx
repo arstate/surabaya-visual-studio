@@ -97,13 +97,13 @@ export function SettingsModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4 backdrop-blur-xs"
+      className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Pengaturan Surabaya Visual Studio"
-        className="w-full max-w-lg rounded-2xl border border-[#EAE6E0] bg-white p-6 shadow-xl"
+        className="ai-modal-in w-full max-w-lg rounded-[24px] border border-[#EAE6E0] bg-white p-6 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>

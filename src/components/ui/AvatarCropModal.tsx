@@ -147,13 +147,13 @@ export function AvatarCropModal({ file, onCancel, onConfirm }: AvatarCropModalPr
       role="dialog"
       aria-modal="true"
       aria-label="Potong dan kompres foto profil"
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="ai-backdrop-in fixed inset-0 z-[130] flex items-center justify-center bg-[#141414]/60 p-4"
       onClick={() => {
         if (!saving) onCancel();
       }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-2xl"
+        className="ai-modal-in w-full max-w-md rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-[#EAE6E0] pb-3">

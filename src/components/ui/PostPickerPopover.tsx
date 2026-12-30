@@ -347,15 +347,15 @@ export function PostPickerPopover({
       aria-modal="true"
       aria-label="Pilih Postingan Instagram"
     >
-      {/* Light-friendly backdrop */}
+      {/* Floating dialog shell with portal-safe solid scrim (no backdrop-blur) */}
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-[#141414]/40 backdrop-blur-xs"
+        className="ai-backdrop-in fixed inset-0 bg-[#141414]/45"
       />
 
       {/* Spacious clean modal panel (Light Mode GSM v1.0) */}
-      <div className="ai-modal-in relative z-10 flex h-[min(calc(100dvh-110px),740px)] w-full max-w-[960px] flex-col overflow-hidden rounded-2xl border border-[#EAE6E0] bg-white text-[#141414] shadow-2xl sm:h-[min(86dvh,760px)]">
+      <div className="ai-modal-in relative z-10 flex h-[min(calc(100dvh-110px),740px)] w-full max-w-[960px] flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white text-[#141414] shadow-2xl sm:h-[min(86dvh,760px)]">
         {/* Header */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#EAE6E0] bg-[#FCFBF9] px-4 py-3 sm:px-5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -622,7 +622,7 @@ export function PostPickerPopover({
                             />
                           )}
 
-                          <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#141414]/88 px-2 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur-xs">
+                          <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#141414] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
                             <BadgeIcon className="h-3 w-3 text-[#F6BA42]" aria-hidden="true" />
                             {badgeText}
                           </span>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Check,
   Copy,
@@ -178,34 +179,57 @@ export function LocalMcpDrawer({
 
   const togglePerm = async (agent: McpAgent, key: keyof McpPermissions) => {
     const next = !agent.permissions[key];
-    await fetch(`/api/client-mcp/agents/${agent.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ permissions: { [key]: next } }),
-    });
-    await loadData();
+    try {
+      const res = await fetch(`/api/client-mcp/agents/${agent.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permissions: { [key]: next } }),
+      });
+      if (!res.ok) {
+        setError("Gagal mengubah izin perangkat.");
+        return;
+      }
+      await loadData();
+    } catch {
+      setError("Gagal mengubah izin perangkat.");
+    }
   };
 
   const deleteAgent = async (id: string) => {
-    await fetch(`/api/client-mcp/agents/${id}`, { method: "DELETE" });
-    await loadData();
+    try {
+      const res = await fetch(`/api/client-mcp/agents/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        setError("Gagal memutuskan perangkat.");
+        return;
+      }
+      await loadData();
+    } catch {
+      setError("Gagal memutuskan perangkat.");
+    }
   };
 
   const decideApproval = async (id: string, approved: boolean) => {
     setDecidingId(id);
     try {
-      await fetch(`/api/client-mcp/approvals/${id}`, {
+      const res = await fetch(`/api/client-mcp/approvals/${id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approved }),
       });
+      if (!res.ok) {
+        setError("Gagal memproses persetujuan.");
+      }
       await loadData();
+    } catch {
+      setError("Gagal memproses persetujuan.");
     } finally {
       setDecidingId(null);
     }
   };
 
-  if (!open) return null;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (!open || !mounted) return null;
 
   const tokenForCmd = freshToken || "<TOKEN_PAIRING>";
   const unixCmd = `curl -fsSL "${origin}/api/client-mcp/bootstrap?token=${tokenForCmd}&origin=${encodeURIComponent(origin)}" | bash`;
@@ -218,17 +242,17 @@ export function LocalMcpDrawer({
 3. Setelah aktif, beri tahu saya path plugin Figma (~/.svs-mcp/figma-plugin/manifest.json) untuk 1x import di Figma Desktop.
 4. Jangan kirim API key/secret apa pun ke chat; simpan env lokal di ~/.svs-mcp/servers.json saja.`;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex justify-end p-2 sm:p-3">
       <div
         onClick={onClose}
-        className="ai-backdrop-in fixed inset-0 bg-[#141414]/40 backdrop-blur-[1px]"
+        className="ai-backdrop-in fixed inset-0 bg-[#141414]/45"
       />
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="Local MCP Hub"
-        className="ai-drawer-in relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-[#EAE6E0] bg-white shadow-2xl"
+        className="ai-drawer-in-right relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#EAE6E0] px-5 py-4">
@@ -258,8 +282,8 @@ export function LocalMcpDrawer({
           </div>
         </div>
 
-        {/* Scroll body */}
-        <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto p-5">
+      {/* Scroll body */}
+        <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto bg-[#FCFBF9] p-5">
           {error ? (
             <div className="rounded-xl border border-[#BE2930]/30 bg-[#FCECEC] px-3 py-2 text-xs text-[#8E1E24]">
               {error}
@@ -317,17 +341,19 @@ export function LocalMcpDrawer({
           ) : null}
 
           {/* Add / Pair Local */}
-          <section className="rounded-2xl border border-[#EAE6E0] bg-[#FCFBF9] p-3.5">
+          <section className="rounded-2xl border border-[#EAE6E0] bg-white p-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#141414]">Hubungkan Local Baru</span>
-              <button
-                type="button"
-                onClick={() => setShowAddForm((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EAE6E0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930]/40"
-              >
-                <Plus className="h-3 w-3" />
-                {showAddForm ? "Tutup" : "Hubungkan Local"}
-              </button>
+              {agents.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm((v) => !v)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#EAE6E0] bg-[#FCFBF9] px-2.5 py-1 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930]/40"
+                >
+                  <Plus className="h-3 w-3" />
+                  {showAddForm ? "Tutup" : "Hubungkan Local"}
+                </button>
+              ) : null}
             </div>
 
             {showAddForm || agents.length === 0 ? (
@@ -368,11 +394,11 @@ export function LocalMcpDrawer({
                       </button>
                     </div>
 
-                    <div className="flex gap-1 rounded-lg bg-white/80 p-1">
+                    <div className="flex gap-1 rounded-full border border-[#EAE6E0] bg-white p-1">
                       <button
                         type="button"
                         onClick={() => setSetupTab("ai")}
-                        className={`flex-1 cursor-pointer rounded-md py-1 text-[11px] font-semibold ${
+                        className={`flex-1 cursor-pointer rounded-full py-1 text-[11px] font-semibold ${
                           setupTab === "ai" ? "bg-[#141414] text-white" : "text-[#5C5752]"
                         }`}
                       >
@@ -381,7 +407,7 @@ export function LocalMcpDrawer({
                       <button
                         type="button"
                         onClick={() => setSetupTab("cli")}
-                        className={`flex-1 cursor-pointer rounded-md py-1 text-[11px] font-semibold ${
+                        className={`flex-1 cursor-pointer rounded-full py-1 text-[11px] font-semibold ${
                           setupTab === "cli" ? "bg-[#141414] text-white" : "text-[#5C5752]"
                         }`}
                       >
@@ -391,7 +417,7 @@ export function LocalMcpDrawer({
 
                     {setupTab === "ai" ? (
                       <div className="space-y-1.5">
-                        <pre className="max-h-32 overflow-auto rounded-lg bg-white p-2 text-[10px] leading-relaxed text-[#3F3B37] whitespace-pre-wrap">
+                        <pre className="max-h-36 overflow-y-auto overflow-x-hidden rounded-lg bg-white p-2.5 text-[10px] leading-relaxed text-[#3F3B37] whitespace-pre-wrap break-all">
                           {aiPrompt}
                         </pre>
                         <button
@@ -425,9 +451,9 @@ export function LocalMcpDrawer({
                         </div>
                       </div>
                     )}
-                    <p className="text-[10px] text-[#5C5752]">
-                      Catatan: API key MCP (mis. SEO MCP) diisi sendiri di <code>~/.svs-mcp/servers.json</code> lokal, bukan lewat chat.
-                    </p>
+                      <p className="text-[10px] text-[#5C5752]">
+                        Catatan: API key MCP (mis. SEO MCP) diisi sendiri di <code>~/.svs-mcp/servers.json</code> lokal, bukan lewat chat.
+                      </p>
                   </div>
                 ) : null}
               </div>
@@ -563,6 +589,7 @@ export function LocalMcpDrawer({
           </section>
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

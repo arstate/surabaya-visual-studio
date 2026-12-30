@@ -397,7 +397,7 @@ export function ReviewListView({
               onClearSeed?.();
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4 backdrop-blur-xs"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
         >
           <form
             onSubmit={handleCreate}

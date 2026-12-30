@@ -571,7 +571,7 @@ export function PerformaFeedView({
           onClick={(e) => {
             if (e.target === e.currentTarget && !syncing) setSyncPanelOpen(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/50 p-4 backdrop-blur-xs"
+          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/50 p-4"
         >
         <section
           role="dialog"

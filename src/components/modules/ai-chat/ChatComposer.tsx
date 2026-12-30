@@ -405,7 +405,7 @@ export function ChatComposer({
             }}
             placeholder={activeTool?.placeholder ?? "Tanya @surabaya, koleksi tersimpan, atau tempel gambar..."}
             style={activeTool ? { caretColor: activeTool.color } : undefined}
-            className="ai-dark-scroll ai-textarea-smooth block min-h-[48px] max-h-[180px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-1.5 pt-2.5 text-[14px] leading-relaxed text-[#141414] placeholder:text-[#8E877E] focus:outline-none sm:min-h-[50px] [@media(pointer:coarse)]:text-base [@media(max-height:520px)]:min-h-[38px] [@media(max-height:520px)]:pt-2"
+            className="ai-dark-scroll ai-textarea-smooth block min-h-[48px] max-h-[180px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-1.5 pt-2.5 text-[14px] leading-relaxed text-[#141414] placeholder:text-[#8E877E] placeholder:truncate focus:outline-none sm:min-h-[50px] [@media(pointer:coarse)]:text-base [@media(max-height:520px)]:min-h-[38px] [@media(max-height:520px)]:pt-2"
           />
 
           <input

@@ -559,7 +559,7 @@ export function BriefDocEditor({
 
         {/* Minimal Word/Notes Toolbar */}
         {!isLocked ? (
-          <div className="sticky top-0 z-10 mt-4 rounded-xl border border-[#EAE6E0] bg-[#FCFBF9]/95 px-2.5 py-1.5 backdrop-blur-xs">
+          <div className="sticky top-0 z-10 mt-4 rounded-xl border border-[#EAE6E0] bg-[#FCFBF9] px-2.5 py-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 overflow-x-auto">
                 <button

@@ -284,7 +284,7 @@ export function ReviewMediaStage({
               ) : null}
 
               {totalStageCount > 1 ? (
-                <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-[#141414]/75 px-2.5 py-1 font-mono text-[11px] font-semibold text-white backdrop-blur-sm tabular-nums">
+                <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-[#141414]/88 px-2.5 py-1 font-mono text-[11px] font-semibold text-white tabular-nums">
                   {safeSlideIdx + 1}/{totalStageCount}
                 </span>
               ) : null}
@@ -295,7 +295,7 @@ export function ReviewMediaStage({
                     href={`${activeMediaAsset.url}?download=1&name=${encodeURIComponent(activeMediaAsset.filename)}`}
                     title="Unduh HD asli"
                     aria-label="Unduh slide HD asli"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/70 text-white backdrop-blur-sm transition-colors hover:bg-[#6DA06F]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/85 text-white transition-colors hover:bg-[#6DA06F]"
                   >
                     <Download className="h-3.5 w-3.5" />
                   </a>
@@ -305,7 +305,7 @@ export function ReviewMediaStage({
                     onClick={() => setConfirmDeleteAsset(activeMediaAsset)}
                     aria-label="Hapus slide ini"
                     title="Hapus slide ini"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/70 text-white backdrop-blur-sm transition-colors hover:bg-[#BE2930] cursor-pointer"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#141414]/85 text-white transition-colors hover:bg-[#BE2930] cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

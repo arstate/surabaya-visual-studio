@@ -371,7 +371,7 @@ export function ProjectFolderCard({
       >
         {/* Left folder tab */}
         <div
-          className="flex h-[20px] w-[46%] items-center gap-1.5 rounded-t-[14px] border border-b-0 bg-white/88 px-3 backdrop-blur-md"
+          className="flex h-[20px] w-[46%] items-center gap-1.5 rounded-t-[14px] border border-b-0 bg-white px-3"
           style={{ borderColor: status.frontBorder }}
         >
           <span
@@ -385,7 +385,7 @@ export function ProjectFolderCard({
 
         {/* Pocket body */}
         <div
-          className="flex h-[126px] flex-col justify-between rounded-[20px] rounded-tl-none border bg-white/88 p-4 shadow-[0_10px_28px_-14px_rgba(20,20,20,0.16)] backdrop-blur-md"
+          className="flex h-[126px] flex-col justify-between rounded-[20px] rounded-tl-none border bg-white p-4 shadow-[0_10px_28px_-14px_rgba(20,20,20,0.16)]"
           style={{ borderColor: status.frontBorder }}
         >
           <div>

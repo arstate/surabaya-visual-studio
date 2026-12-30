@@ -323,7 +323,7 @@ export function StudioShell({
         >
           {/* Top Header */}
           {active === "chat" ? null : (
-            <header className="sticky top-0 z-20 flex shrink-0 items-start justify-between gap-2.5 rounded-t-[24px] border-b border-[#EAE6E0] bg-white/95 px-4 pb-3.5 pt-3.5 backdrop-blur-sm sm:items-center sm:gap-3 sm:px-6 sm:pt-4">
+            <header className="sticky top-0 z-20 flex shrink-0 items-start justify-between gap-2.5 rounded-t-[24px] border-b border-[#EAE6E0] bg-white px-4 pb-3.5 pt-3.5 sm:items-center sm:gap-3 sm:px-6 sm:pt-4">
               <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center sm:gap-3">
                 <button
                   type="button"
