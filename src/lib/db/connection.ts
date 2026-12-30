@@ -185,6 +185,19 @@ export function getDb(): DatabaseSync {
       added_by TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS client_mcp_agents (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      token_hash TEXT UNIQUE NOT NULL,
+      servers_json TEXT NOT NULL DEFAULT '[]',
+      permissions_json TEXT NOT NULL DEFAULT '{"read":true,"write":false,"edit":false,"shell":false}',
+      status TEXT NOT NULL DEFAULT 'offline',
+      device_info TEXT NOT NULL DEFAULT '',
+      last_seen_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_mcp_agents_profile ON client_mcp_agents(profile_id, created_at DESC);
   `);
   // Migration for existing DBs created before attachments_json / referenced_posts_json existed
   const msgCols = db.prepare("PRAGMA table_info(ai_messages)").all() as Array<{ name: string }>;

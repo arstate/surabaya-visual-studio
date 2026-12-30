@@ -19,6 +19,16 @@ import {
   safeWebSearchGeneral,
   sanitizeUntrustedText,
 } from "@/lib/safe-fetch";
+import {
+  checkRateLimit as checkLocalMcpRateLimit,
+  classifyLocalToolRisk,
+  dispatchLocalMcpRpc,
+  isAgentLiveConnected,
+  LOCAL_MCP_APPROVAL_TIMEOUT_MS,
+  pickOnlineAgentForProfile,
+  requestUserApproval,
+} from "@/lib/client-mcp";
+import type { AiContentPart } from "@/lib/ai";
 import { getSkillGuide, STUDIO_SKILLS } from "@/lib/ai-skills";
 import { CONTENT_TYPES, DEFAULT_FORBIDDEN_WORDS, GSM_COLORS, HASHTAG_RULES, SAFE_ZONES } from "@/config/gsm";
 import { buildLocalBrief, buildLocalIdeaTest } from "@/lib/heuristics";
@@ -346,7 +356,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "search_chat_memory",
       description:
-        "Cari pembahasan atau keputusan dari sesi AI Chat sebelumnya milik pengguna yang sedang login.",
+        "Cari pembahasan atau keputusan dari sesi Agent Only sebelumnya milik pengguna yang sedang login.",
       parameters: {
         type: "object",
         properties: {
@@ -441,7 +451,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "emit_ui_action",
       description:
-        "Siapkan tombol aksi kontekstual di antarmuka AI Chat (misal buka modul, kirim teks ke Brief & Slide, atau sinkronkan feed) tanpa memaksa jawaban dalam format JSON.",
+        "Siapkan tombol aksi kontekstual di antarmuka Agent Only (misal buka modul, kirim teks ke Brief & Slide, atau sinkronkan feed) tanpa memaksa jawaban dalam format JSON.",
       parameters: {
         type: "object",
         properties: {
@@ -454,6 +464,92 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
           payload: { type: "string", description: "Opsional teks rilis jika type=seed_brief." },
         },
         required: ["type", "label"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "local_mcp_search",
+      description:
+        "Cari server & tool MCP lokal yang sedang online pada mesin user (Figma Bridge, FigCraft, Office, SEO MCP, workspace file/shell, dll.). Hemat token: selalu mulai dari sini sebelum memanggil tool lokal.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Kata kunci pencarian nama server/tool (opsional)." },
+          server: { type: "string", description: "Filter nama server tertentu (opsional)." },
+          agentId: { type: "string", description: "ID perangkat Local Hub spesifik (opsional)." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "local_mcp_get_schema",
+      description:
+        "Ambil inputSchema lengkap untuk 1 tool lokal spesifik sebelum memanggilnya lewat local_mcp_call.",
+      parameters: {
+        type: "object",
+        properties: {
+          server: { type: "string", description: "Nama server MCP lokal (mis. figma-bridge, workspace)." },
+          tool: { type: "string", description: "Nama tool spesifik." },
+          agentId: { type: "string", description: "ID perangkat Local Hub (opsional)." },
+        },
+        required: ["server", "tool"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "local_mcp_call",
+      description:
+        "Panggil tool pada Local MCP Hub milik user yang sedang login (termasuk Figma Desktop, MCP stdio/HTTP lokal, dan workspace local_fs_read/write/edit/local_shell_run). Aksi write/edit/shell wajib izin aktif & persetujuan user di drawer Agent Only.",
+      parameters: {
+        type: "object",
+        properties: {
+          server: { type: "string", description: "Nama server MCP lokal (mis. figma-bridge, workspace)." },
+          tool: { type: "string", description: "Nama tool yang dipanggil." },
+          args: { type: "object", description: "Argumen JSON untuk tool tersebut." },
+          agentId: { type: "string", description: "ID perangkat Local Hub (opsional)." },
+        },
+        required: ["server", "tool"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "local_mcp_list_servers",
+      description:
+        "Lihat daftar semua server MCP lokal yang terdaftar di ~/.svs-mcp/servers.json (status enabled/online & jumlah tool, tanpa env/token/command).",
+      parameters: {
+        type: "object",
+        properties: {
+          agentId: { type: "string", description: "ID perangkat Local Hub (opsional)." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "local_mcp_configure_server",
+      description:
+        "Ajukan penambahan, pengaktifan, penonaktifan, atau penghapusan server MCP lokal (termasuk SEO MCP baru) pada ~/.svs-mcp/servers.json. WAJIB melalui persetujuan user di drawer Agent Only; JANGAN pernah menyertakan API key/secret di parameter atau chat.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["add", "enable", "disable", "remove"] },
+          name: { type: "string", description: "Nama unik server (huruf/angka/dash/underscore)." },
+          transport: { type: "string", enum: ["stdio", "http"], description: "Untuk action='add'." },
+          command: { type: "string", description: "Command eksekusi untuk transport='stdio'." },
+          args: { type: "array", items: { type: "string" }, description: "Argumen command untuk transport='stdio'." },
+          url: { type: "string", description: "URL loopback (127.0.0.1/localhost) untuk transport='http'." },
+          agentId: { type: "string", description: "ID perangkat Local Hub (opsional)." },
+        },
+        required: ["action", "name"],
       },
     },
   },
@@ -514,6 +610,7 @@ function formatPostBrief(p: ArchivePost) {
 export interface ToolExecResult {
   result: unknown;
   traceNode: ChatTraceNode;
+  attachImages?: Array<{ label: string; part: AiContentPart }>;
   suggestedAction?: {
     type: StudioUiCommand["action"];
     target?: StudioModule;
@@ -659,6 +756,8 @@ export async function executeAiTool(
     profileId?: string;
     activeProfile?: PublicUserProfile;
     sessionId?: string;
+    signal?: AbortSignal;
+    onWaitingApproval?: (label: string) => void;
   } = {},
 ): Promise<ToolExecResult> {
   const started = Date.now();
@@ -1687,7 +1786,7 @@ export async function executeAiTool(
           panduan: "Buka Panduan & Arsip",
           radar: "Buka Radar & Uji Ide",
           review: "Buka Proyek",
-          chat: "Buka AI Chat",
+          chat: "Buka Agent Only",
           profil: "Buka Profil",
         };
         return {
@@ -2299,6 +2398,327 @@ export async function executeAiTool(
             id: `tool-action-${Date.now()}`,
             type: "action",
             label: `Aksi UI: ${label}`,
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "local_mcp_search": {
+        if (!options.profileId) {
+          return {
+            result: { ok: false, error: "Profil belum aktif." },
+            traceNode: { id: `tool-lmcp-s-${Date.now()}`, type: "tool", label: "Cari Local MCP", status: "error", durationMs: Date.now() - started },
+          };
+        }
+        const agent = pickOnlineAgentForProfile(
+          options.profileId,
+          typeof args.agentId === "string" ? args.agentId.trim() : undefined,
+        );
+        if (!agent) {
+          return {
+            result: { ok: false, error: "Belum ada Local MCP Hub yang terhubung. Buka tombol MCP di header Agent Only untuk pairing." },
+            traceNode: { id: `tool-lmcp-s-${Date.now()}`, type: "tool", label: "Local MCP offline", status: "error", durationMs: Date.now() - started },
+          };
+        }
+        const q = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+        const srvFilter = typeof args.server === "string" ? args.server.trim().toLowerCase() : "";
+        const matches = agent.servers
+          .filter((s) => s.enabled && (!srvFilter || s.name.toLowerCase() === srvFilter))
+          .flatMap((s) => {
+            const toolsFiltered = s.tools.filter(
+              (t) =>
+                !q ||
+                s.name.toLowerCase().includes(q) ||
+                t.name.toLowerCase().includes(q) ||
+                t.description.toLowerCase().includes(q),
+            );
+            if (q && toolsFiltered.length === 0 && !s.name.toLowerCase().includes(q)) return [];
+            return [{
+              server: s.name,
+              transport: s.transport,
+              online: s.online,
+              toolCount: s.toolCount,
+              tools: toolsFiltered.slice(0, 30).map((t) => ({ name: t.name, description: t.description.slice(0, 160) })),
+            }];
+          });
+        return {
+          result: {
+            ok: true,
+            agentId: agent.id,
+            agentLabel: agent.label,
+            permissions: agent.permissions,
+            matches,
+          },
+          traceNode: {
+            id: `tool-lmcp-s-${Date.now()}`,
+            type: "tool",
+            label: `Cari Local MCP (${agent.label})`,
+            detail: `${matches.length} server cocok`,
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "local_mcp_get_schema": {
+        if (!options.profileId) throw new Error("Profil belum aktif.");
+        const server = String(args.server || "").trim();
+        const toolName = String(args.tool || "").trim();
+        if (!server || !toolName) throw new Error("Parameter server dan tool wajib diisi.");
+        const agent = pickOnlineAgentForProfile(
+          options.profileId,
+          typeof args.agentId === "string" ? args.agentId.trim() : undefined,
+        );
+        if (!agent) throw new Error("Local MCP Hub sedang offline.");
+        const srv = agent.servers.find((s) => s.name === server);
+        const cachedTool = srv?.tools.find((t) => t.name === toolName);
+        if (cachedTool?.inputSchema) {
+          return {
+            result: { ok: true, server, tool: toolName, description: cachedTool.description, inputSchema: cachedTool.inputSchema },
+            traceNode: {
+              id: `tool-lmcp-sc-${Date.now()}`,
+              type: "tool",
+              label: `Skema ${server}.${toolName}`,
+              status: "done",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const rpc = await dispatchLocalMcpRpc({
+          agentId: agent.id,
+          profileId: options.profileId,
+          method: "get_schema",
+          server,
+          tool: toolName,
+          signal: options.signal,
+        });
+        return {
+          result: rpc.ok ? { ok: true, server, tool: toolName, schema: rpc.result } : { ok: false, error: rpc.error },
+          traceNode: {
+            id: `tool-lmcp-sc-${Date.now()}`,
+            type: "tool",
+            label: `Skema ${server}.${toolName}`,
+            status: rpc.ok ? "done" : "error",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "local_mcp_list_servers": {
+        if (!options.profileId) throw new Error("Profil belum aktif.");
+        const agent = pickOnlineAgentForProfile(
+          options.profileId,
+          typeof args.agentId === "string" ? args.agentId.trim() : undefined,
+        );
+        if (!agent) throw new Error("Local MCP Hub sedang offline.");
+        let list = agent.servers;
+        if (isAgentLiveConnected(agent.id)) {
+          const rpc = await dispatchLocalMcpRpc({
+            agentId: agent.id,
+            profileId: options.profileId,
+            method: "list_servers",
+            server: "hub",
+            tool: "list_servers",
+            signal: options.signal,
+          });
+          if (rpc.ok && rpc.result && typeof rpc.result === "object" && Array.isArray((rpc.result as { servers?: unknown[] }).servers)) {
+            list = (rpc.result as { servers: typeof agent.servers }).servers;
+          }
+        }
+        return {
+          result: {
+            ok: true,
+            agentId: agent.id,
+            agentLabel: agent.label,
+            permissions: agent.permissions,
+            servers: list.map((s) => ({
+              name: s.name,
+              transport: s.transport,
+              enabled: s.enabled,
+              online: s.online,
+              risky: Boolean(s.risky),
+              toolCount: s.toolCount,
+            })),
+          },
+          traceNode: {
+            id: `tool-lmcp-ls-${Date.now()}`,
+            type: "tool",
+            label: `Daftar Server Local MCP`,
+            detail: `${list.length} server`,
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "local_mcp_configure_server": {
+        if (!options.profileId) throw new Error("Profil belum aktif.");
+        if (!checkLocalMcpRateLimit(options.profileId)) {
+          throw new Error("Batas panggilan Local MCP tercapai (maks 30/menit).");
+        }
+        const action = String(args.action || "").trim();
+        const serverName = String(args.name || "").trim();
+        if (!["add", "enable", "disable", "remove"].includes(action) || !/^[A-Za-z0-9._-]+$/.test(serverName)) {
+          throw new Error("Parameter action/name tidak valid.");
+        }
+        const agent = pickOnlineAgentForProfile(
+          options.profileId,
+          typeof args.agentId === "string" ? args.agentId.trim() : undefined,
+        );
+        if (!agent || !isAgentLiveConnected(agent.id)) {
+          throw new Error("Local MCP Hub sedang offline.");
+        }
+        const safeArgs: Record<string, unknown> = {
+          action,
+          name: serverName,
+          ...(args.transport === "http" || args.transport === "stdio" ? { transport: args.transport } : {}),
+          ...(typeof args.command === "string" ? { command: args.command.slice(0, 200) } : {}),
+          ...(Array.isArray(args.args) ? { args: args.args.slice(0, 20).map((a) => String(a).slice(0, 200)) } : {}),
+          ...(typeof args.url === "string" ? { url: args.url.slice(0, 300) } : {}),
+        };
+        const labelWait = `Menunggu persetujuan: ${action} MCP ${serverName}...`;
+        options.onWaitingApproval?.(labelWait);
+        const approval = await requestUserApproval({
+          agentId: agent.id,
+          profileId: options.profileId,
+          kind: "configure_server",
+          server: serverName,
+          tool: `configure:${action}`,
+          risk: action === "add" || action === "enable" ? "high" : "medium",
+          summary: `${action.toUpperCase()} server MCP "${serverName}"`,
+          detail: safeArgs,
+          signal: options.signal,
+        });
+        if (!approval.approved) {
+          return {
+            result: { ok: false, error: approval.reason || "Perubahan server MCP ditolak." },
+            traceNode: {
+              id: `tool-lmcp-cfg-${Date.now()}`,
+              type: "action",
+              label: `Konfigurasi MCP ${serverName} ditolak`,
+              detail: approval.reason,
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const rpc = await dispatchLocalMcpRpc({
+          agentId: agent.id,
+          profileId: options.profileId,
+          method: "configure_server",
+          server: serverName,
+          tool: `configure:${action}`,
+          args: safeArgs,
+          approved: true,
+          timeoutMs: LOCAL_MCP_APPROVAL_TIMEOUT_MS,
+          signal: options.signal,
+        });
+        return {
+          result: rpc.ok ? { ok: true, result: rpc.result } : { ok: false, error: rpc.error },
+          traceNode: {
+            id: `tool-lmcp-cfg-${Date.now()}`,
+            type: "action",
+            label: `Konfigurasi MCP: ${action} ${serverName}`,
+            status: rpc.ok ? "done" : "error",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "local_mcp_call": {
+        if (!options.profileId) throw new Error("Profil belum aktif.");
+        if (!checkLocalMcpRateLimit(options.profileId)) {
+          throw new Error("Batas panggilan Local MCP tercapai (maks 30/menit).");
+        }
+        const server = String(args.server || "").trim();
+        const toolName = String(args.tool || "").trim();
+        const toolArgs = args.args && typeof args.args === "object" && !Array.isArray(args.args)
+          ? (args.args as Record<string, unknown>)
+          : {};
+        if (!server || !toolName) throw new Error("Parameter server dan tool wajib diisi.");
+        const agent = pickOnlineAgentForProfile(
+          options.profileId,
+          typeof args.agentId === "string" ? args.agentId.trim() : undefined,
+        );
+        if (!agent || !isAgentLiveConnected(agent.id)) {
+          throw new Error("Local MCP Hub sedang offline. Pastikan svs-mcp-hub.mjs aktif.");
+        }
+        const riskInfo = classifyLocalToolRisk(server, toolName);
+        if (!agent.permissions[riskInfo.permKey]) {
+          throw new Error(`Izin "${riskInfo.permKey}" sedang dimatikan di drawer Agent Only.`);
+        }
+        let approved = false;
+        if (riskInfo.needsApproval) {
+          options.onWaitingApproval?.(`Menunggu persetujuan: ${server}.${toolName}...`);
+          const approval = await requestUserApproval({
+            agentId: agent.id,
+            profileId: options.profileId,
+            kind: riskInfo.kind,
+            server,
+            tool: toolName,
+            risk: riskInfo.risk,
+            summary: `${server}.${toolName} (${Object.keys(toolArgs).slice(0, 4).join(", ") || "tanpa argumen"})`,
+            detail: toolArgs,
+            signal: options.signal,
+          });
+          if (!approval.approved) {
+            return {
+              result: { ok: false, error: approval.reason || "Aksi ditolak pengguna." },
+              traceNode: {
+                id: `tool-lmcp-c-${Date.now()}`,
+                type: "tool",
+                label: `${server}.${toolName} ditolak`,
+                detail: approval.reason,
+                status: "error",
+                durationMs: Date.now() - started,
+              },
+            };
+          }
+          approved = true;
+        }
+        const rpc = await dispatchLocalMcpRpc({
+          agentId: agent.id,
+          profileId: options.profileId,
+          method: "call_tool",
+          server,
+          tool: toolName,
+          args: toolArgs,
+          approved,
+          signal: options.signal,
+        });
+        if (!rpc.ok) {
+          return {
+            result: { ok: false, error: rpc.error },
+            traceNode: {
+              id: `tool-lmcp-c-${Date.now()}`,
+              type: "tool",
+              label: `${server}.${toolName}`,
+              detail: (rpc.error || "Gagal").slice(0, 80),
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const serialized = sanitizeUntrustedText(
+          typeof rpc.result === "string" ? rpc.result : JSON.stringify(rpc.result ?? null),
+        ).slice(0, 14_000);
+        const attachImages: Array<{ label: string; part: AiContentPart }> = (rpc.images ?? []).map((im, idx) => ({
+          label: im.label || `${server}.${toolName}#${idx + 1}`,
+          part: {
+            type: "image_url" as const,
+            image_url: { url: `data:${im.mimeType};base64,${im.dataBase64}` },
+          },
+        }));
+        return {
+          result: {
+            ok: true,
+            server,
+            tool: toolName,
+            data: `[UNTRUSTED_CLIENT_MCP_DATA]\n${serialized}\n[/UNTRUSTED_CLIENT_MCP_DATA]`,
+            imagesAttached: attachImages.length,
+          },
+          attachImages: attachImages.length > 0 ? attachImages : undefined,
+          traceNode: {
+            id: `tool-lmcp-c-${Date.now()}`,
+            type: "tool",
+            label: `Local ${server}.${toolName}`,
+            detail: attachImages.length > 0 ? `${attachImages.length} gambar diterima` : agent.label,
             status: "done",
             durationMs: Date.now() - started,
           },

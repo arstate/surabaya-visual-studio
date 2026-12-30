@@ -36,7 +36,8 @@ export function middleware(req: NextRequest) {
   }
 
   const isLocal = ALLOWED_HOSTS.has(hostname);
-  // Protect MCP & remote UI control from public tunnel access
+  // Protect server-side MCP & remote UI control from public tunnel access.
+  // Client-side /api/client-mcp/bridge/* stays tunnel-accessible and strictly enforces Bearer pairing token SHA-256 auth.
   if (
     !isLocal &&
     (req.nextUrl.pathname.startsWith("/api/mcp") ||
@@ -45,7 +46,13 @@ export function middleware(req: NextRequest) {
     return new NextResponse("Endpoint kontrol hanya untuk akses lokal.", { status: 403 });
   }
 
-  if (req.nextUrl.pathname.startsWith("/api/") && req.method !== "GET" && req.method !== "HEAD") {
+  const isClientMcpBridge =
+    req.nextUrl.pathname.startsWith("/api/client-mcp/bridge/") ||
+    req.nextUrl.pathname === "/api/client-mcp/agent-script" ||
+    req.nextUrl.pathname === "/api/client-mcp/figma-plugin" ||
+    req.nextUrl.pathname === "/api/client-mcp/bootstrap";
+
+  if (!isClientMcpBridge && req.nextUrl.pathname.startsWith("/api/") && req.method !== "GET" && req.method !== "HEAD") {
     const origin = req.headers.get("origin");
     const fetchSite = (req.headers.get("sec-fetch-site") || "").toLowerCase();
     if (fetchSite === "cross-site") {

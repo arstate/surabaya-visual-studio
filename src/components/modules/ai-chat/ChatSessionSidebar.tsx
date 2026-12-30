@@ -253,7 +253,7 @@ export function ChatSessionSidebar({
 
       <ConfirmDeleteModal
         open={Boolean(confirmDeleteId)}
-        title="Hapus Sesi AI Chat?"
+        title="Hapus Sesi Agent Only?"
         description="Riwayat percakapan di sesi ini akan dihapus permanen."
         busy={deleting}
         onCancel={() => {

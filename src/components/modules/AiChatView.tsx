@@ -24,6 +24,7 @@ import {
 import { ChatSessionSidebar } from "./ai-chat/ChatSessionSidebar";
 import { ChatConversationStream, type StreamTextStore } from "./ai-chat/ChatConversationStream";
 import { ChatComposer } from "./ai-chat/ChatComposer";
+import { LocalMcpDrawer } from "./ai-chat/LocalMcpDrawer";
 import { useChatAttachments } from "./ai-chat/useChatAttachments";
 import {
   buildLiveTraceNodes,
@@ -102,6 +103,8 @@ export function AiChatView({
   const [followUpPool, setFollowUpPool] = useState<Array<{ text: string; tool?: ToolId }>>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [alignComposerLeft, setAlignComposerLeft] = useState(false);
+  const [mcpDrawerOpen, setMcpDrawerOpen] = useState(false);
+  const [mcpSummary, setMcpSummary] = useState({ onlineCount: 0, serverCount: 0, pendingApprovals: 0 });
 
   const skillMenuRef = useRef<HTMLDivElement>(null);
   const toolMenuRef = useRef<HTMLDivElement>(null);
@@ -1366,6 +1369,11 @@ export function AiChatView({
       className="relative flex h-full min-h-0 flex-1 overflow-hidden bg-[#FCFBF9] text-[#141414]"
     >
       {/* Drag & drop overlay */}
+      <LocalMcpDrawer
+        open={mcpDrawerOpen}
+        onClose={() => setMcpDrawerOpen(false)}
+        onSummaryChange={setMcpSummary}
+      />
       {isDraggingFiles ? (
         <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA]/94 p-6">
           <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#BE2930] bg-white px-10 py-8 text-center shadow-2xl">
@@ -1475,18 +1483,51 @@ export function AiChatView({
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={handleNewSession}
-            title="Obrolan baru"
-            aria-label="Mulai obrolan baru"
-            className={`ai-btn-press ai-icon-pop inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 text-[11px] font-medium text-[#141414] hover:border-[#BE2930]/45 hover:bg-white ${
-              sidebarOpen ? "md:hidden" : ""
-            }`}
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Baru</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMcpDrawerOpen(true)}
+              title="Buka Local MCP Hub"
+              aria-label="Buka Local MCP Hub"
+              className={`ai-btn-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                mcpSummary.pendingApprovals > 0
+                  ? "border-[#F6BA42] bg-[#FFF8E6] text-[#7A5200]"
+                  : mcpSummary.onlineCount > 0
+                    ? "border-[#6DA06F]/50 bg-[#F2F8F2] text-[#2E5F30]"
+                    : "border-[#EAE6E0] bg-[#F7F5F2] text-[#5C5752] hover:border-[#BE2930]/45 hover:text-[#141414]"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  mcpSummary.pendingApprovals > 0
+                    ? "bg-[#F6BA42] animate-pulse"
+                    : mcpSummary.onlineCount > 0
+                      ? "bg-[#6DA06F]"
+                      : "bg-[#B8B1A8]"
+                }`}
+              />
+              <span>
+                {mcpSummary.pendingApprovals > 0
+                  ? `Setujui (${mcpSummary.pendingApprovals})`
+                  : mcpSummary.onlineCount > 0
+                    ? `MCP · ${mcpSummary.serverCount}`
+                    : "MCP"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNewSession}
+              title="Obrolan baru"
+              aria-label="Mulai obrolan baru"
+              className={`ai-btn-press ai-icon-pop inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 text-[11px] font-medium text-[#141414] hover:border-[#BE2930]/45 hover:bg-white ${
+                sidebarOpen ? "md:hidden" : ""
+              }`}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Baru</span>
+            </button>
+          </div>
         </div>
 
         {isEmpty ? (

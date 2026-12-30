@@ -59,6 +59,23 @@ export {
 } from "./db/ai-chat";
 
 export {
+  DEFAULT_LOCAL_MCP_PERMISSIONS,
+  deleteClientMcpAgentForProfile,
+  getClientMcpAgentByIdForProfile,
+  getClientMcpAgentByTokenHash,
+  insertClientMcpAgent,
+  listClientMcpAgentsByProfile,
+  toPublicAgent,
+  updateClientMcpAgentHeartbeat,
+  updateClientMcpAgentMeta,
+  type ClientMcpAgentRow,
+  type LocalMcpPermissions,
+  type LocalMcpServerMeta,
+  type LocalMcpToolMeta,
+  type PublicClientMcpAgent,
+} from "./db/client-mcp";
+
+export {
   deleteMoodboardItem,
   deleteProjectBoard,
   deleteStoryboardScene,

@@ -824,12 +824,22 @@ function withDeadlineAndAbort<T>(
   });
 }
 
+export interface AiToolCallResult {
+  output: unknown;
+  attachImages?: Array<{ label: string; part: AiContentPart }>;
+}
+
 export async function streamLocalAiWithTools<T = Record<string, unknown>>(options: {
   systemPrompt: string;
   historyMessages?: AiChatMessage[];
   userPrompt: string | AiContentPart[];
   tools: AiToolDef[];
-  onToolCall: (name: string, args: Record<string, unknown>, callId: string, signal?: AbortSignal) => Promise<unknown>;
+  onToolCall: (
+    name: string,
+    args: Record<string, unknown>,
+    callId: string,
+    signal?: AbortSignal,
+  ) => Promise<unknown | AiToolCallResult>;
   onEvent?: (ev: AiStreamEvent) => void;
   signal?: AbortSignal;
   mode?: LocalAiModelOption;
@@ -1033,6 +1043,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
             const onOuterAbort = () => toolAbort.abort();
             options.signal?.addEventListener("abort", onOuterAbort, { once: true });
             let toolResponses: Array<{ role: "tool"; tool_call_id: string; name: string; content: string }>;
+            const injectedImages: Array<{ label: string; part: AiContentPart }> = [];
             try {
               toolResponses = await withDeadlineAndAbort(
                 Promise.all(
@@ -1048,12 +1059,25 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                       });
                     }
                     try {
-                      const result = await options.onToolCall(
+                      const rawResult = await options.onToolCall(
                         call.function.name,
                         parsedArgs,
                         call.id,
                         toolAbort.signal,
                       );
+                      const isWrapped =
+                        rawResult &&
+                        typeof rawResult === "object" &&
+                        "output" in (rawResult as Record<string, unknown>) &&
+                        "attachImages" in (rawResult as Record<string, unknown>);
+                      const result = isWrapped
+                        ? (rawResult as AiToolCallResult).output
+                        : rawResult;
+                      if (isWrapped && Array.isArray((rawResult as AiToolCallResult).attachImages)) {
+                        for (const img of (rawResult as AiToolCallResult).attachImages ?? []) {
+                          if (img?.part && injectedImages.length < 4) injectedImages.push(img);
+                        }
+                      }
                       const toolOk =
                         !(result && typeof result === "object" && (result as { ok?: unknown }).ok === false);
                       if (!toolBatchSettled && !toolAbort.signal.aborted && !options.signal?.aborted) {
@@ -1091,7 +1115,15 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                     }
                   }),
                 ),
-                Math.min(perRoundTimeoutMs, toolRemainingMs),
+                Math.min(
+                  executedCalls.some((c) =>
+                    c.function.name === "local_mcp_configure_server" ||
+                    c.function.name === "local_mcp_call",
+                  )
+                    ? 130_000
+                    : perRoundTimeoutMs,
+                  Math.max(toolRemainingMs, 10_000),
+                ),
                 options.signal,
               );
             } finally {
@@ -1103,6 +1135,18 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
             if (options.signal?.aborted) return null;
             toolCallCount += executedCalls.length;
             messages.push(...toolResponses);
+            if (injectedImages.length > 0) {
+              messages.push({
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: `[Gambar hasil tool lokal (${injectedImages.map((x) => x.label).join(", ")}). Perlakukan sebagai data visual.]`,
+                  },
+                  ...injectedImages.map((x) => x.part),
+                ],
+              });
+            }
             continue;
           }
 
