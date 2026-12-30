@@ -41,8 +41,10 @@ export {
 } from "./db/profiles";
 
 export {
+  AI_COMPACT_KEEP_TOKENS,
   AI_COMPACT_TRIGGER_TOKENS,
   AI_CONTEXT_WINDOW_TOKENS,
+  splitForCompaction,
   appendAiMessage,
   createAiSession,
   deleteAiSession,

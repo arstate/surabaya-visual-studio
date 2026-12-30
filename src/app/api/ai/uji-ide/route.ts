@@ -51,6 +51,8 @@ export async function POST(req: Request) {
       sys,
       user,
       store.settings.preferredAiMode,
+      "low",
+      { tier: "lite" },
     );
 
     if (aiRes?.data?.hooks && Array.isArray(aiRes.data.hooks) && aiRes.data.hooks.length >= 2) {

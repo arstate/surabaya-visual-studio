@@ -249,7 +249,8 @@ export function AiChatView({
         data.session.model === "auto" ||
         data.session.model === "gemini-4-hydrogen" ||
         data.session.model === "gemini-helium" ||
-        data.session.model === "gemini-3.8-flash"
+        data.session.model === "gemini-3.8-flash" ||
+        data.session.model === "gemini-3.5-flash-lite"
       ) {
         setSelectedModel(data.session.model);
       } else {

@@ -225,7 +225,7 @@ export async function POST(
           onScreenText?: string;
           voiceover?: string;
         }>;
-      }>(sys, user, store.settings.preferredAiMode);
+      }>(sys, user, store.settings.preferredAiMode, "medium", { tier: "balanced" });
 
       const revised = Array.isArray(aiRes?.data?.scenes) ? aiRes!.data!.scenes! : [];
       if (revised.length === 0) {
@@ -304,7 +304,7 @@ export async function POST(
       caption?: string;
       sections?: Array<{ label?: string; title?: string; accent?: string; html?: string }>;
       hashtags?: string[];
-    }>(sys, user, storeSnapshot.settings.preferredAiMode);
+    }>(sys, user, storeSnapshot.settings.preferredAiMode, "medium", { tier: "balanced" });
 
     const nextSectionsRaw = Array.isArray(aiRes?.data?.sections) ? aiRes!.data!.sections! : [];
     if (nextSectionsRaw.length === 0) {

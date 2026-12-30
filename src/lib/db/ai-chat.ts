@@ -9,12 +9,37 @@ import type {
   ChatSessionSummary,
 } from "@/types/studio";
 
-export const AI_CONTEXT_WINDOW_TOKENS = 1_000_000;
-export const AI_COMPACT_TRIGGER_TOKENS = 750_000;
+export const AI_CONTEXT_WINDOW_TOKENS = 256_000;
+export const AI_COMPACT_TRIGGER_TOKENS = 192_000;
+export const AI_COMPACT_KEEP_TOKENS = 15_000;
 
 export function estimateTokens(text: string): number {
   if (!text) return 0;
   return Math.ceil(text.length / 3.6);
+}
+
+/** Keep newest messages fitting within `keepTokens` (always keeping at least 2 newest if available). */
+export function splitForCompaction<T extends { content: string }>(
+  messages: T[],
+  keepTokens = AI_COMPACT_KEEP_TOKENS,
+  minKeep = 2,
+): { toCompact: T[]; recent: T[] } {
+  if (messages.length <= minKeep) {
+    return { toCompact: [], recent: messages };
+  }
+  let acc = 0;
+  let splitIdx = messages.length;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const t = estimateTokens(messages[i].content) + 8;
+    const kept = messages.length - splitIdx;
+    if (kept >= minKeep && acc + t > keepTokens) break;
+    acc += t;
+    splitIdx = i;
+  }
+  return {
+    toCompact: messages.slice(0, splitIdx),
+    recent: messages.slice(splitIdx),
+  };
 }
 
 interface RawAiSessionRow {

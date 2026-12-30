@@ -49,6 +49,8 @@ export async function POST(req: Request) {
       sys,
       user,
       store.settings.preferredAiMode,
+      "medium",
+      { tier: "balanced" },
     );
 
     if (aiRes?.data?.slides && Array.isArray(aiRes.data.slides) && aiRes.data.slides.length === 5) {

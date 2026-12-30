@@ -11,7 +11,7 @@ export type SkillId =
   | "performa-feed"
   | "caveman-ultra"
   | "ponytail-yagni";
-export type SpecificModelId = "gemini-4-hydrogen" | "gemini-helium" | "gemini-3.8-flash";
+export type SpecificModelId = "gemini-4-hydrogen" | "gemini-helium" | "gemini-3.8-flash" | "gemini-3.5-flash-lite";
 export type ModelOption = "auto" | SpecificModelId;
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "extra_high";
 
@@ -98,7 +98,8 @@ export const THINKING_META: Record<ThinkingLevel, { label: string; short: string
 export const DEFAULT_MODEL_CAPS: Record<SpecificModelId, ThinkingLevel[]> = {
   "gemini-4-hydrogen": ["low", "medium", "high", "extra_high"],
   "gemini-helium": ["minimal", "low", "medium", "high", "extra_high"],
-  "gemini-3.8-flash": ["minimal", "low", "medium", "high"],
+  "gemini-3.8-flash": ["low", "medium", "high"],
+  "gemini-3.5-flash-lite": ["minimal", "low", "medium", "high"],
 };
 
 export const ALL_AUTO_LEVELS: ThinkingLevel[] = ["minimal", "low", "medium", "high", "extra_high"];
@@ -160,6 +161,7 @@ export const MODEL_OPTIONS: Array<{ id: ModelOption; label: string; short: strin
   { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", short: "Hydrogen" },
   { id: "gemini-helium", label: "Gemini Helium", short: "Helium" },
   { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", short: "3.8 Flash" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite", short: "3.5 Lite" },
 ];
 
 export const QUICK_PROMPTS: Array<{ text: string; tool?: ToolId }> = [

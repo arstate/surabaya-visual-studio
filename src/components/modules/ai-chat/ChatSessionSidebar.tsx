@@ -60,7 +60,7 @@ export function ChatSessionSidebar({
     return sessions.filter((s) => s.title.toLowerCase().includes(q));
   }, [sessions, searchQuery]);
 
-  const tokenPct = Math.min(100, Math.round((tokenEstimate / 1_000_000) * 100));
+  const tokenPct = Math.min(100, Math.round((tokenEstimate / 256_000) * 100));
 
   const saveRename = async (id: string) => {
     const clean = editingTitle.trim();
@@ -215,7 +215,7 @@ export function ChatSessionSidebar({
             <div className="flex items-center justify-between text-[10px] text-[#5C5752]">
               <span>Konteks sesi</span>
               <span className="tabular-nums font-medium">
-                {tokenEstimate.toLocaleString("id-ID")} / 1jt ({tokenPct}%)
+                {tokenEstimate.toLocaleString("id-ID")} / 256rb ({tokenPct}%)
               </span>
             </div>
             <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#F2EFEA]">

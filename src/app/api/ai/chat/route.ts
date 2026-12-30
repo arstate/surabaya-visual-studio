@@ -37,6 +37,7 @@ import {
 } from "@/lib/safe-fetch";
 import { buildLocalIdeaTest } from "@/lib/heuristics";
 import {
+  AI_COMPACT_KEEP_TOKENS,
   AI_COMPACT_TRIGGER_TOKENS,
   AI_CONTEXT_WINDOW_TOKENS,
   appendAiMessage,
@@ -46,6 +47,7 @@ import {
   getAiSessionRaw,
   listSavedReferences,
   readFeedFromSqlite,
+  splitForCompaction,
   truncateAiMessagesFrom,
   updateAiSessionContext,
 } from "@/lib/sqlite";
@@ -147,7 +149,7 @@ const schema = z.object({
   stream: z.boolean().optional(),
   tool: z.enum(ALLOWED_TOOL_IDS).nullable().optional(),
   skills: z.array(z.string().trim().min(1).max(40)).max(3).optional(),
-  model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "offline"]).optional(),
+  model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite", "offline"]).optional(),
   thinking: z.enum(["minimal", "low", "medium", "high", "extra_high"]).optional(),
 });
 
@@ -877,11 +879,10 @@ export async function POST(req: Request) {
       estimateTokens(compactSummary) +
       activeMsgs.reduce((acc, m) => acc + estimateTokens(m.content), 0);
 
-    if (sessionId && totalTokens >= AI_COMPACT_TRIGGER_TOKENS && activeMsgs.length > 8) {
+    if (sessionId && totalTokens >= AI_COMPACT_TRIGGER_TOKENS && activeMsgs.length > 2) {
+      const { toCompact, recent } = splitForCompaction(activeMsgs, AI_COMPACT_KEEP_TOKENS, 2);
+      if (toCompact.length > 0) {
       const compactStarted = Date.now();
-      const keepRecent = 8;
-      const toCompact = activeMsgs.slice(0, -keepRecent);
-      const recent = activeMsgs.slice(-keepRecent);
       const transcript = toCompact
         .map((m) => `${m.role === "user" ? "User" : "Asisten"}: ${m.content.slice(0, 2000)}`)
         .join("\n");
@@ -901,9 +902,10 @@ export async function POST(req: Request) {
               .join("\n\n"),
           },
         ],
-        effectiveMode === "offline" ? "offline" : "auto",
-        "low",
+        effectiveMode,
+        effectiveThinking === "minimal" ? "low" : effectiveThinking,
         req.signal,
+        { tier: "heavy", maxTokens: 8192 },
       );
 
       compactSummary = aiSummary?.text
@@ -943,6 +945,7 @@ export async function POST(req: Request) {
         status: "done",
         durationMs: Date.now() - compactStarted,
       });
+      }
     }
 
     const matchedPostsContext =
@@ -1006,7 +1009,7 @@ export async function POST(req: Request) {
         ? "- Gunakan `fetch_ig_post` / `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks."
         : "- Gunakan `get_post_detail` untuk postingan/Reel IG yang belum ada di konteks (otomatis cek SQLite lokal lalu embed publik IG).",
       `- Gunakan \`fetch_url\` untuk membaca link Pinterest/web tambahan atau profil IG \`instagram.com/<handle>/\` (dibaca lewat browser lokal terisolasi bila aktif, cadangan pencarian web publik).`,
-      "- Batasi pemanggilan `web_search` maksimal 2–3 kali per giliran; jangan mengulang query yang hampir sama bila hasil kosong.",
+      "- Gunakan `web_search` secara bertahap bila perlu untuk berita/kebijakan terbaru Surabaya (`berita_surabaya`) atau pencarian web bebas (`web_umum`); jangan mengulang query identik bila hasil kosong.",
       "- Gunakan `get_project_detail` / `list_reviews` untuk status & brief proyek, `get_gsm_rules` untuk aturan GSM v1.0, `search_chat_memory` untuk mengingat sesi sebelumnya, dan `load_skill` untuk panduan spesialis (humanizer/brainstorming/uji-netralitas/bedah-draf/brief-carousel/performa-feed/caveman-ultra/ponytail-yagni).",
       "- Gunakan `create_project` HANYA bila user secara eksplisit meminta membuat/menyimpan proyek baru ke Ruang Proyek (sertakan `seedText` lengkap, `moodboard`, & `storyboard` bila relevan).",
       "- Gunakan `save_reference` HANYA bila user secara eksplisit meminta menyimpan referensi (IG/Pinterest/web/ide) ke Koleksi Tersimpan.",
@@ -1495,6 +1498,7 @@ export async function POST(req: Request) {
               userPrompt,
               tools: availableTools,
               mode: effectiveMode,
+              tier: "heavy",
               thinkingLevel: effectiveThinking,
               maxRounds: AI_DEFAULT_MAX_ROUNDS,
               maxTokens: AI_MAX_OUTPUT_TOKENS,
@@ -1693,6 +1697,7 @@ export async function POST(req: Request) {
       userPrompt,
       tools: availableTools,
       mode: effectiveMode,
+      tier: "heavy",
       thinkingLevel: effectiveThinking,
       maxRounds: AI_DEFAULT_MAX_ROUNDS,
       maxTokens: AI_MAX_OUTPUT_TOKENS,

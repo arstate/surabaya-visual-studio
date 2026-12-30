@@ -6,29 +6,49 @@ const GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/open
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_LOCAL_ENV_PATH = "/home/arya/aistudio2api/.env";
 
-const MODELS = ["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash"] as const;
+const MODELS = ["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
 export type LocalAiModelId = (typeof MODELS)[number];
 export type LocalAiModelOption = "auto" | LocalAiModelId | "offline";
 export type AiThinkingLevel = "minimal" | "low" | "medium" | "high" | "extra_high";
+export type AiTaskTier = "lite" | "balanced" | "heavy";
 export type AiProviderKind = "local" | "gemini-api" | "openrouter";
 
-export const AI_MAX_OUTPUT_TOKENS = 8192;
-export const AI_DEFAULT_MAX_ROUNDS = 8;
-export const AI_MAX_ROUNDS_CAP = 10;
-export const AI_MAX_PARALLEL_TOOL_CALLS = 4;
-export const AI_TOOL_OUTPUT_CHAR_LIMIT = 14000;
-export const AI_OVERALL_REQUEST_DEADLINE_MS = 150_000;
+export const AI_MAX_OUTPUT_TOKENS = 16_384;
+export const AI_MAX_OUTPUT_TOKENS_CAP = 64_000;
+export const AI_DEFAULT_MAX_ROUNDS = 14;
+export const AI_MAX_ROUNDS_CAP = 18;
+export const AI_MAX_PARALLEL_TOOL_CALLS = 6;
+export const AI_TOOL_OUTPUT_CHAR_LIMIT = 18_000;
+export const AI_OVERALL_REQUEST_DEADLINE_MS = 240_000;
+export const AI_COMPACT_KEEP_TOKENS = 15_000;
 
 export const MODEL_CONTEXT_LIMITS: Record<LocalAiModelId, number> = {
-  "gemini-4-hydrogen": 1_048_576,
-  "gemini-helium": 1_048_576,
-  "gemini-3.8-flash": 1_048_576,
+  "gemini-4-hydrogen": 256_000,
+  "gemini-helium": 256_000,
+  "gemini-3.8-flash": 256_000,
+  "gemini-3.5-flash-lite": 256_000,
 };
 
 export const MODEL_THINKING_LEVELS: Record<LocalAiModelId, AiThinkingLevel[]> = {
   "gemini-4-hydrogen": ["low", "medium", "high", "extra_high"],
   "gemini-helium": ["minimal", "low", "medium", "high", "extra_high"],
-  "gemini-3.8-flash": ["minimal", "low", "medium", "high"],
+  "gemini-3.8-flash": ["low", "medium", "high"],
+  "gemini-3.5-flash-lite": ["minimal", "low", "medium", "high"],
+};
+
+const TIER_MODELS: Record<AiTaskTier, { primary: LocalAiModelId[]; fallback: LocalAiModelId[] }> = {
+  lite: {
+    primary: ["gemini-3.5-flash-lite"],
+    fallback: ["gemini-3.8-flash", "gemini-helium"],
+  },
+  balanced: {
+    primary: ["gemini-helium", "gemini-4-hydrogen"],
+    fallback: ["gemini-3.8-flash"],
+  },
+  heavy: {
+    primary: ["gemini-4-hydrogen", "gemini-helium"],
+    fallback: ["gemini-3.8-flash"],
+  },
 };
 
 export interface AiProviderConfig {
@@ -42,7 +62,43 @@ export interface AiProviderConfig {
 }
 
 let localKeyCache: { envPath: string; value: string; expiresAt: number } | null = null;
-let modelCursor = 0;
+const textModelCooldown = new Map<string, number>();
+const tierCursor: Record<AiTaskTier, number> = { lite: 0, balanced: 0, heavy: 0 };
+
+function markTextModelCooldown(providerKind: AiProviderKind, model: LocalAiModelId, status?: number): void {
+  const ttl = status === 429 ? 90_000 : 30_000;
+  textModelCooldown.set(`${providerKind}:${model}`, Date.now() + ttl);
+}
+
+function clearTextModelCooldown(providerKind: AiProviderKind, model: LocalAiModelId): void {
+  textModelCooldown.delete(`${providerKind}:${model}`);
+}
+
+function sortByCooldown(providerKind: AiProviderKind, models: LocalAiModelId[]): LocalAiModelId[] {
+  const now = Date.now();
+  return [
+    ...models.filter((m) => (textModelCooldown.get(`${providerKind}:${m}`) ?? 0) <= now),
+    ...models.filter((m) => (textModelCooldown.get(`${providerKind}:${m}`) ?? 0) > now),
+  ];
+}
+
+function isContextOverflowError(status: number, bodyText: string): boolean {
+  if (status === 413) return true;
+  return /context.?length.?exceeded|maximum context length|too many tokens|input token count|prompt is too long|exceeds.*context/i.test(bodyText);
+}
+
+function trimHistoryForRetry(messages: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const sys = messages[0]?.role === "system" ? [messages[0]] : [];
+  const rest = sys.length > 0 ? messages.slice(1) : messages;
+  if (rest.length <= 2) return messages;
+  const lastUserIdx = rest.length - 1;
+  const prior = rest.slice(0, lastUserIdx);
+  const keepCount = Math.max(0, Math.floor(prior.length / 2));
+  const kept = keepCount > 0 ? prior.slice(-keepCount) : [];
+  // Drop orphaned leading tool messages so sequence stays valid for OpenAI/Gemini tool schema
+  while (kept.length > 0 && kept[0].role === "tool") kept.shift();
+  return [...sys, ...kept, rest[lastUserIdx]];
+}
 
 function isLoopbackHost(hostname: string): boolean {
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
@@ -97,6 +153,7 @@ function mapModelForProvider(model: LocalAiModelId, provider: AiProviderConfig):
       "gemini-4-hydrogen": process.env.GEMINI_MODEL_PRIMARY || "gemini-2.5-flash",
       "gemini-helium": process.env.GEMINI_MODEL_SECONDARY || "gemini-2.5-flash",
       "gemini-3.8-flash": process.env.GEMINI_MODEL_FLASH || "gemini-2.0-flash",
+      "gemini-3.5-flash-lite": process.env.GEMINI_MODEL_LITE || "gemini-2.0-flash-lite",
     };
     return map[model];
   }
@@ -104,6 +161,7 @@ function mapModelForProvider(model: LocalAiModelId, provider: AiProviderConfig):
     "gemini-4-hydrogen": process.env.OPENROUTER_MODEL_PRIMARY || "google/gemini-2.5-flash:free",
     "gemini-helium": process.env.OPENROUTER_MODEL_SECONDARY || "meta-llama/llama-3.3-70b-instruct:free",
     "gemini-3.8-flash": process.env.OPENROUTER_MODEL_FLASH || "google/gemini-2.0-flash-exp:free",
+    "gemini-3.5-flash-lite": process.env.OPENROUTER_MODEL_LITE || "google/gemini-2.0-flash-exp:free",
   };
   return map[model];
 }
@@ -198,20 +256,43 @@ function buildHeaders(provider: AiProviderConfig): Record<string, string> {
   };
 }
 
-function resolveCandidateModels(mode: LocalAiModelOption): LocalAiModelId[] {
+function resolveCandidateModels(
+  mode: LocalAiModelOption,
+  tier: AiTaskTier = "heavy",
+): LocalAiModelId[] {
   if (mode !== "auto" && (MODELS as readonly string[]).includes(mode)) {
     const primary = mode as LocalAiModelId;
     return [primary, ...MODELS.filter((m) => m !== primary)];
   }
-  const start = modelCursor % MODELS.length;
-  return Array.from({ length: MODELS.length }, (_, i) => MODELS[(start + i) % MODELS.length]);
+  const cfg = TIER_MODELS[tier];
+  const start = tierCursor[tier] % cfg.primary.length;
+  const rotatedPrimary = Array.from(
+    { length: cfg.primary.length },
+    (_, i) => cfg.primary[(start + i) % cfg.primary.length],
+  );
+  return [...rotatedPrimary, ...cfg.fallback];
 }
 
-function advanceModelCursor(winningModel: LocalAiModelId): void {
-  const idx = MODELS.indexOf(winningModel);
+function advanceModelCursor(winningModel: LocalAiModelId, tier: AiTaskTier = "heavy"): void {
+  const cfg = TIER_MODELS[tier];
+  const idx = cfg.primary.indexOf(winningModel);
   if (idx >= 0) {
-    modelCursor = (idx + 1) % MODELS.length;
+    tierCursor[tier] = (idx + 1) % cfg.primary.length;
   }
+}
+
+function resolveEffectiveThinking(
+  model: LocalAiModelId,
+  requested: AiThinkingLevel,
+  mode: LocalAiModelOption,
+  tier: AiTaskTier,
+): AiThinkingLevel {
+  let target = requested;
+  // Auto-upgrade fallback 3.8-flash to high on balanced/heavy auto routing
+  if (mode === "auto" && model === "gemini-3.8-flash" && (tier === "balanced" || tier === "heavy")) {
+    target = "high";
+  }
+  return resolveThinkingForModel(model, target);
 }
 
 function resolveThinkingForModel(
@@ -298,9 +379,16 @@ export async function listAiModelCapabilities(): Promise<
     {
       id: "gemini-3.8-flash",
       name: "Gemini 3.8 Flash",
-      thinkingLevels: ["minimal", "low", "medium", "high"],
+      thinkingLevels: ["low", "medium", "high"],
       defaultThinking: "medium",
       contextLimit: MODEL_CONTEXT_LIMITS["gemini-3.8-flash"],
+    },
+    {
+      id: "gemini-3.5-flash-lite",
+      name: "Gemini 3.5 Flash Lite",
+      thinkingLevels: ["minimal", "low", "medium", "high"],
+      defaultThinking: "low",
+      contextLimit: MODEL_CONTEXT_LIMITS["gemini-3.5-flash-lite"],
     },
   ];
   const provider = await resolveAiProvider();
@@ -360,7 +448,7 @@ export async function listAiModelCapabilities(): Promise<
         defaultThinking: def,
         contextLimit:
           typeof hit.input_token_limit === "number" && hit.input_token_limit > 0
-            ? hit.input_token_limit
+            ? Math.min(hit.input_token_limit, MODEL_CONTEXT_LIMITS[base.id])
             : base.contextLimit,
       };
     });
@@ -373,28 +461,32 @@ export async function listAiModelCapabilities(): Promise<
 
 export async function askLocalAiText(
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-  mode: "auto" | "offline" = "auto",
+  mode: LocalAiModelOption = "auto",
   thinkingLevel: AiThinkingLevel = "medium",
   signal?: AbortSignal,
+  options?: { tier?: AiTaskTier; maxTokens?: number },
 ): Promise<{ text: string; model: string } | null> {
   if (mode === "offline" || signal?.aborted) return null;
   const providers = await resolveAiProviders();
   if (providers.length === 0) return null;
 
-  const candidates = resolveCandidateModels(mode);
+  const tier = options?.tier ?? "heavy";
+  const maxTokens = Math.min(Math.max(options?.maxTokens ?? 8192, 512), AI_MAX_OUTPUT_TOKENS_CAP);
+  const baseCandidates = resolveCandidateModels(mode, tier);
   for (const provider of providers) {
+    const candidates = sortByCooldown(provider.kind, baseCandidates);
     for (const model of candidates) {
       if (signal?.aborted) return null;
       const wireModel = mapModelForProvider(model, provider);
-      const effectiveThinking = resolveThinkingForModel(model, thinkingLevel);
+      const effectiveThinking = resolveEffectiveThinking(model, thinkingLevel, mode, tier);
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 35000);
+      const timer = setTimeout(() => ctrl.abort(), 45000);
       const onOuterAbort = () => ctrl.abort();
       signal?.addEventListener("abort", onOuterAbort, { once: true });
       try {
         const body: Record<string, unknown> = {
           model: wireModel,
-          max_tokens: 4096,
+          max_tokens: maxTokens,
           temperature: 0.4,
           messages,
         };
@@ -409,6 +501,7 @@ export async function askLocalAiText(
         if (!res.ok) {
           void res.body?.cancel().catch(() => undefined);
           if (res.status === 401 || res.status === 403) break;
+          markTextModelCooldown(provider.kind, model, res.status);
           continue;
         }
         const payload = (await res.json()) as {
@@ -416,9 +509,11 @@ export async function askLocalAiText(
         };
         const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
         if (!text) continue;
-        advanceModelCursor(model);
+        clearTextModelCooldown(provider.kind, model);
+        if (mode === "auto") advanceModelCursor(model, tier);
         return { text, model };
       } catch {
+        markTextModelCooldown(provider.kind, model);
         continue;
       } finally {
         clearTimeout(timer);
@@ -843,6 +938,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
   onEvent?: (ev: AiStreamEvent) => void;
   signal?: AbortSignal;
   mode?: LocalAiModelOption;
+  tier?: AiTaskTier;
   thinkingLevel?: AiThinkingLevel;
   maxRounds?: number;
   maxTokens?: number;
@@ -858,14 +954,15 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
   toolCallCount: number;
 } | null> {
   const mode = options.mode ?? "auto";
+  const tier = options.tier ?? "heavy";
   if (mode === "offline") return null;
   const providers = await resolveAiProviders();
   if (providers.length === 0) return null;
 
   const thinkingLevel = options.thinkingLevel ?? "medium";
   const maxRounds = Math.min(Math.max(options.maxRounds ?? AI_DEFAULT_MAX_ROUNDS, 1), AI_MAX_ROUNDS_CAP);
-  const maxTokens = Math.min(Math.max(options.maxTokens ?? AI_MAX_OUTPUT_TOKENS, 1024), 16384);
-  const candidates = resolveCandidateModels(mode);
+  const maxTokens = Math.min(Math.max(options.maxTokens ?? AI_MAX_OUTPUT_TOKENS, 1024), AI_MAX_OUTPUT_TOKENS_CAP);
+  const baseCandidates = resolveCandidateModels(mode, tier);
   const useStream = options.stream ?? Boolean(options.onEvent);
   // Shared overall deadline across all providers/attempts so worst-case never stalls 6+ minutes
   const requestStart = Date.now();
@@ -873,25 +970,27 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
   let globalAttempt = 0;
 
   for (const provider of providers) {
+    const candidates = sortByCooldown(provider.kind, baseCandidates);
     for (const model of candidates) {
       if (options.signal?.aborted) return null;
       if (overallDeadline - Date.now() <= 2000) return null;
 
       const wireModel = mapModelForProvider(model, provider);
-      const effectiveThinking = resolveThinkingForModel(model, thinkingLevel);
+      const effectiveThinking = resolveEffectiveThinking(model, thinkingLevel, mode, tier);
       const startedAt = Date.now();
-      const perRoundTimeoutMs = effectiveThinking === "extra_high" ? 70000 : 50000;
+      const perRoundTimeoutMs = effectiveThinking === "extra_high" ? 110_000 : 90_000;
 
       if (globalAttempt > 0) {
         options.onEvent?.({ type: "model_switch", model });
       }
       globalAttempt += 1;
 
-      const messages = buildConversationMessages(
+      let messages = buildConversationMessages(
         options.systemPrompt,
         options.historyMessages,
         options.userPrompt,
       );
+      let didOverflowRetry = false;
       let lastReasoning = "";
       let accumulatedContent = "";
       let toolCallCount = 0;
@@ -950,12 +1049,22 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
               cache: "no-store",
             });
             if (!res.ok) {
-              void res.body?.cancel().catch(() => undefined);
+              const errText = await res.text().catch(() => "");
+              if (!didOverflowRetry && isContextOverflowError(res.status, errText)) {
+                const trimmed = trimHistoryForRetry(messages);
+                if (trimmed.length < messages.length) {
+                  didOverflowRetry = true;
+                  messages = trimmed;
+                  round -= 1;
+                  continue;
+                }
+              }
               if (res.status === 401 || res.status === 403) {
                 console.error(`[ai:stream] ${provider.kind} auth error HTTP ${res.status}`);
                 // Break inner model loop to try next provider
                 throw Object.assign(new Error(`AUTH_${res.status}`), { switchProvider: true });
               }
+              markTextModelCooldown(provider.kind, model, res.status);
               throw new Error(`HTTP ${res.status}`);
             }
 
@@ -1031,6 +1140,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
             messages.push({
               role: "assistant",
               content: roundResult.content || null,
+              ...(roundResult.reasoning.trim() ? { reasoning_content: roundResult.reasoning.trim() } : {}),
               tool_calls: executedCalls,
             });
 
@@ -1159,8 +1269,9 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
 
           // Only parse raw JSON objects when NOT fenced as a Markdown code block
           const parsed = rawContent.startsWith("```") ? null : tryParseJsonObject<T>(rawContent);
+          clearTextModelCooldown(provider.kind, model);
           if (mode === "auto") {
-            advanceModelCursor(model);
+            advanceModelCursor(model, tier);
           }
           return {
             data: parsed,
@@ -1459,23 +1570,30 @@ export async function askLocalAiJson<T>(
   userPrompt: string | AiContentPart[],
   mode: LocalAiModelOption = "auto",
   thinkingLevel: AiThinkingLevel = "medium",
+  options?: { tier?: AiTaskTier; maxTokens?: number; signal?: AbortSignal },
 ): Promise<{ data: T; model: string; reasoning?: string; durationMs: number; thinking: AiThinkingLevel } | null> {
-  if (mode === "offline") return null;
+  if (mode === "offline" || options?.signal?.aborted) return null;
   const providers = await resolveAiProviders();
   if (providers.length === 0) return null;
 
-  const candidates = resolveCandidateModels(mode);
+  const tier = options?.tier ?? "balanced";
+  const maxTokens = Math.min(Math.max(options?.maxTokens ?? AI_MAX_OUTPUT_TOKENS, 1024), AI_MAX_OUTPUT_TOKENS_CAP);
+  const baseCandidates = resolveCandidateModels(mode, tier);
   for (const provider of providers) {
+    const candidates = sortByCooldown(provider.kind, baseCandidates);
     for (const model of candidates) {
+      if (options?.signal?.aborted) return null;
       const wireModel = mapModelForProvider(model, provider);
-      const effectiveThinking = resolveThinkingForModel(model, thinkingLevel);
+      const effectiveThinking = resolveEffectiveThinking(model, thinkingLevel, mode, tier);
       const startedAt = Date.now();
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), effectiveThinking === "extra_high" ? 60000 : 40000);
+      const timer = setTimeout(() => ctrl.abort(), effectiveThinking === "extra_high" ? 75000 : 50000);
+      const onOuterAbort = () => ctrl.abort();
+      options?.signal?.addEventListener("abort", onOuterAbort, { once: true });
       try {
         const body: Record<string, unknown> = {
           model: wireModel,
-          max_tokens: 4096,
+          max_tokens: maxTokens,
           temperature: 0.4,
           messages: [
             { role: "system", content: systemPrompt },
@@ -1496,6 +1614,7 @@ export async function askLocalAiJson<T>(
             console.error(`[ai:json] ${provider.kind} auth error HTTP ${res.status}`);
             break;
           }
+          markTextModelCooldown(provider.kind, model, res.status);
           continue;
         }
         const payload = (await res.json()) as {
@@ -1506,8 +1625,9 @@ export async function askLocalAiJson<T>(
         if (!rawContent) continue;
         const parsed = parseFirstValidJson<T>(rawContent);
         if (parsed === null) continue;
+        clearTextModelCooldown(provider.kind, model);
         if (mode === "auto") {
-          advanceModelCursor(model);
+          advanceModelCursor(model, tier);
         }
         const reasoning = messageObj?.reasoning_content?.trim() || undefined;
         return {
@@ -1518,10 +1638,13 @@ export async function askLocalAiJson<T>(
           thinking: effectiveThinking,
         };
       } catch (err) {
+        if (options?.signal?.aborted) return null;
+        markTextModelCooldown(provider.kind, model);
         console.error("[ai:json] attempt error:", err instanceof Error ? err.message : err);
         continue;
       } finally {
         clearTimeout(timer);
+        options?.signal?.removeEventListener("abort", onOuterAbort);
       }
     }
   }

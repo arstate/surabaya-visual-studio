@@ -106,6 +106,7 @@ Balas HANYA JSON valid berbentuk array berisi tepat 3 objek dengan field:
       userPrompt,
       "auto",
       "low",
+      { tier: "lite" },
     );
 
     if (ai && Array.isArray(ai.data) && ai.data.length > 0) {

@@ -3,8 +3,10 @@ import { getActiveProfile } from "@/lib/auth";
 import { askLocalAiText } from "@/lib/ai";
 import { sanitizeUntrustedText } from "@/lib/safe-fetch";
 import {
+  AI_COMPACT_KEEP_TOKENS,
   estimateTokens,
   getAiSessionRaw,
+  splitForCompaction,
   updateAiSessionContext,
 } from "@/lib/sqlite";
 
@@ -47,10 +49,16 @@ export async function POST(
       });
     }
 
-    const keepRecent = Math.min(6, Math.max(2, Math.floor(uncompacted.length / 2)));
-    const cutoffIdx = uncompacted.length - keepRecent;
-    const toCompact = uncompacted.slice(0, cutoffIdx);
-    const recent = uncompacted.slice(cutoffIdx);
+    const { toCompact, recent } = splitForCompaction(uncompacted, AI_COMPACT_KEEP_TOKENS, 2);
+    if (toCompact.length === 0) {
+      return NextResponse.json({
+        ok: true,
+        compacted: false,
+        summary: data.row.compact_summary,
+        tokenEstimate: data.row.token_estimate,
+        reason: "Seluruh pesan terbaru masih muat dalam batas konteks aktif (15K token).",
+      });
+    }
 
   const existingSummary = data.row.compact_summary.trim();
   const compactableMsgs = toCompact.filter(
@@ -103,7 +111,15 @@ export async function POST(
           .join("\n\n"),
       },
     ],
-    "auto",
+    (data.row.model === "gemini-4-hydrogen" ||
+    data.row.model === "gemini-helium" ||
+    data.row.model === "gemini-3.8-flash" ||
+    data.row.model === "gemini-3.5-flash-lite"
+      ? data.row.model
+      : "auto"),
+    "medium",
+    undefined,
+    { tier: "heavy", maxTokens: 8192 },
   );
 
   if (aiSummary?.text) {

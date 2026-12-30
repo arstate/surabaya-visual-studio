@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const createSchema = z.object({
   title: z.string().trim().min(1).max(80).optional(),
-  model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "offline"]).optional(),
+  model: z.enum(["auto", "gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite", "offline"]).optional(),
 });
 
 export async function GET() {
