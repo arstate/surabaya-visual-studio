@@ -1,5 +1,7 @@
 # Surabaya Visual Studio — AGENTS.md
 
+@[Project Brain](readme-ai-agent/AGENTS.md)
+
 Ruang kerja lokal Bidang Informasi dan Komunikasi Publik (IKP) Diskominfo Kota Surabaya untuk akun Instagram resmi `@surabaya`.
 
 ## Stack, Database & Keamanan

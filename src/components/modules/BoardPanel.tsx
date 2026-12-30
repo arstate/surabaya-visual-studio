@@ -37,6 +37,7 @@ export function BoardPanel({
   onError: (msg: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [generatingMoodboard, setGeneratingMoodboard] = useState(false);
   const [generatingIds, setGeneratingIds] = useState<Record<string, string>>({});
   const [revisingMode, setRevisingMode] = useState<"storyboard" | "brief" | null>(null);
 
@@ -187,6 +188,34 @@ export function BoardPanel({
     }
   };
 
+  const generateMoodboardPdf = async (prompt?: string): Promise<boolean> => {
+    setGeneratingMoodboard(true);
+    onError("");
+    try {
+      const res = await fetch(`/api/reviews/${project.id}/moodboard-ai`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: prompt?.trim() || undefined }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Gagal membuat Moodboard PDF.");
+      }
+      if (Array.isArray(json.moodboard)) onMoodboardChange(json.moodboard);
+      const statsInfo =
+        json.stats && typeof json.stats.searchedCount === "number"
+          ? ` (${json.stats.downloadedCount ?? 5} foto diunduh dari ${json.stats.searchedCount} pin Pinterest)`
+          : "";
+      onFeedback(`Papan Moodboard PDF terkurasi AI tersimpan${statsInfo}.`);
+      return true;
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Gagal membuat Moodboard PDF.");
+      return false;
+    } finally {
+      setGeneratingMoodboard(false);
+    }
+  };
+
   const generateSceneVisual = async (payload: {
     sceneId: string;
     prompt: string;
@@ -330,10 +359,12 @@ export function BoardPanel({
         moodboard={moodboard}
         waSummary={waSummary}
         busy={busy}
+        generatingPdf={generatingMoodboard}
         isLocked={isLocked}
         canManage={canManage}
         onUploadFile={uploadBoardFile}
         onAddItem={addMoodboardJson}
+        onGenerateMoodboardPdf={generateMoodboardPdf}
         onDeleteItem={(id) => handleDelete("moodboard", id)}
         onPaste={(e) => void handlePaste(e)}
         onError={onError}

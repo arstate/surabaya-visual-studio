@@ -10,9 +10,11 @@ import {
   Loader2,
   Palette,
   Plus,
+  Sparkles,
   StickyNote,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { ColorPickerPopover } from "@/components/ui/ColorPickerPopover";
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -27,10 +29,12 @@ export function MoodboardSection({
   moodboard,
   waSummary,
   busy,
+  generatingPdf = false,
   isLocked,
   canManage,
   onUploadFile,
   onAddItem,
+  onGenerateMoodboardPdf,
   onDeleteItem,
   onPaste,
   onError,
@@ -38,6 +42,7 @@ export function MoodboardSection({
   moodboard: MoodboardItem[];
   waSummary: string;
   busy: boolean;
+  generatingPdf?: boolean;
   isLocked: boolean;
   canManage: (createdById?: string) => boolean;
   onUploadFile: (file: File, opts?: { title?: string; note?: string }) => Promise<void>;
@@ -48,6 +53,7 @@ export function MoodboardSection({
     hex?: string;
     note?: string;
   }) => Promise<boolean>;
+  onGenerateMoodboardPdf?: (prompt?: string) => Promise<boolean>;
   onDeleteItem: (itemId: string) => Promise<void>;
   onPaste: (e: React.ClipboardEvent) => void;
   onError: (msg: string) => void;
@@ -55,6 +61,8 @@ export function MoodboardSection({
   const [dragOver, setDragOver] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(() => moodboard.length === 0);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState("");
 
   const [mbKind, setMbKind] = useState<MoodboardItem["kind"]>("image");
   const [mbTitle, setMbTitle] = useState("");
@@ -99,6 +107,21 @@ export function MoodboardSection({
           <div className="flex flex-wrap items-center gap-2">
             {!isLocked ? (
               <>
+                {onGenerateMoodboardPdf ? (
+                  <button
+                    type="button"
+                    disabled={busy || generatingPdf}
+                    onClick={() => setAiModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#141414] px-3.5 py-2 text-[11px] font-semibold text-white hover:bg-[#333333] disabled:opacity-50 cursor-pointer"
+                  >
+                    {generatingPdf ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F6BA42]" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-[#F6BA42]" />
+                    )}
+                    <span>{generatingPdf ? "Mencari & Kurasi..." : "Buat Moodboard PDF"}</span>
+                  </button>
+                ) : null}
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                   <span>Unggah PDF</span>
@@ -426,6 +449,87 @@ export function MoodboardSection({
           setConfirmDeleteId(null);
         }}
       />
+
+      {aiModalOpen && onGenerateMoodboardPdf ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!generatingPdf) setAiModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await onGenerateMoodboardPdf(aiPrompt);
+              if (ok) {
+                setAiModalOpen(false);
+                setAiPrompt("");
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[#EAE6E0] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#141414]">
+                  Buat Papan Moodboard PDF (Kurasi Pinterest)
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#5C5752]">
+                  AI akan mencari banyak foto estetik di Pinterest, mengurasi 5 terbaik lewat Vision, lalu merendernya ke papan PDF 16:9.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={generatingPdf}
+                onClick={() => setAiModalOpen(false)}
+                aria-label="Tutup modal"
+                className="rounded-lg p-1 text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414] disabled:opacity-40 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <label className="block text-[11px] font-semibold text-[#141414]">
+                Arahan Vibe / Gaya Tambahan (Opsional)
+              </label>
+              <textarea
+                rows={3}
+                value={aiPrompt}
+                disabled={generatingPdf}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder="Misal: tone hangat pagi hari, fotografi editorial jalanan, banyak pohon rindang, komposisi clean..."
+                className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
+              />
+            </div>
+
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={generatingPdf}
+                onClick={() => setAiModalOpen(false)}
+                className="rounded-full border border-[#EAE6E0] bg-white px-4 py-2 text-xs font-semibold text-[#5C5752] hover:text-[#141414] disabled:opacity-40 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={generatingPdf}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-60 cursor-pointer"
+              >
+                {generatingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>{generatingPdf ? "Mencari & Kurasi..." : "Cari & Buat PDF"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }
