@@ -6,6 +6,7 @@ export interface LocalMcpPermissions {
   write: boolean;
   edit: boolean;
   shell: boolean;
+  mode: "strict" | "free";
 }
 
 export interface LocalMcpToolMeta {
@@ -54,6 +55,7 @@ export const DEFAULT_LOCAL_MCP_PERMISSIONS: LocalMcpPermissions = {
   write: false,
   edit: false,
   shell: false,
+  mode: "strict",
 };
 
 const ONLINE_TTL_MS = 40_000;
@@ -66,6 +68,7 @@ function parsePermissions(raw: string): LocalMcpPermissions {
       write: p.write === true,
       edit: p.edit === true,
       shell: p.shell === true,
+      mode: p.mode === "free" ? "free" : "strict",
     };
   } catch {
     return { ...DEFAULT_LOCAL_MCP_PERMISSIONS };

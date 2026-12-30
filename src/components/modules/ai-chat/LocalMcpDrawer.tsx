@@ -46,6 +46,7 @@ interface McpPermissions {
   write: boolean;
   edit: boolean;
   shell: boolean;
+  mode: "strict" | "free";
 }
 
 interface McpAgent {
@@ -177,7 +178,7 @@ export function LocalMcpDrawer({
     }
   };
 
-  const togglePerm = async (agent: McpAgent, key: keyof McpPermissions) => {
+  const togglePerm = async (agent: McpAgent, key: "read" | "write" | "edit" | "shell") => {
     const next = !agent.permissions[key];
     try {
       const res = await fetch(`/api/client-mcp/agents/${agent.id}`, {
@@ -192,6 +193,27 @@ export function LocalMcpDrawer({
       await loadData();
     } catch {
       setError("Gagal mengubah izin perangkat.");
+    }
+  };
+
+  const setAgentMode = async (agent: McpAgent, mode: "strict" | "free") => {
+    const payload =
+      mode === "free"
+        ? { mode: "free", read: true, write: true, edit: true, shell: true }
+        : { mode: "strict" };
+    try {
+      const res = await fetch(`/api/client-mcp/agents/${agent.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permissions: payload }),
+      });
+      if (!res.ok) {
+        setError("Gagal mengubah mode izin perangkat.");
+        return;
+      }
+      await loadData();
+    } catch {
+      setError("Gagal mengubah mode izin perangkat.");
     }
   };
 
@@ -497,26 +519,58 @@ export function LocalMcpDrawer({
                     </button>
                   </div>
 
-                  {/* Permission toggles */}
-                  <div>
-                    <p className="mb-1.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#5C5752]">
-                      <ShieldCheck className="h-3 w-3" /> Izin Sesi (wajib flag lokal untuk Write/Shell)
-                    </p>
+                  {/* Permission mode + toggles */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#5C5752]">
+                        <ShieldCheck className="h-3 w-3" /> Mode Izin Agent
+                      </p>
+                      <div className="inline-flex rounded-full border border-[#EAE6E0] bg-[#F7F5F2] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void setAgentMode(agent, "strict")}
+                          className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                            agent.permissions.mode !== "free"
+                              ? "bg-[#141414] text-white"
+                              : "text-[#5C5752] hover:text-[#141414]"
+                          }`}
+                        >
+                          Strict
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void setAgentMode(agent, "free")}
+                          className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                            agent.permissions.mode === "free"
+                              ? "bg-[#BE2930] text-white"
+                              : "text-[#5C5752] hover:text-[#141414]"
+                          }`}
+                        >
+                          Bebas
+                        </button>
+                      </div>
+                    </div>
+                    {agent.permissions.mode === "free" ? (
+                      <p className="rounded-lg border border-[#BE2930]/25 bg-[#FCECEC] px-2.5 py-1.5 text-[10px] leading-snug text-[#8E1E24]">
+                        Mode Bebas aktif: semua aksi read/write/edit/shell &amp; MCP langsung jalan tanpa popup persetujuan, tanpa limit 30/menit, dan tanpa blokir path workspace.
+                      </p>
+                    ) : null}
                     <div className="grid grid-cols-4 gap-1.5">
-                      {(["read", "write", "edit", "shell"] as Array<keyof McpPermissions>).map((k) => {
-                        const active = agent.permissions[k];
+                      {(["read", "write", "edit", "shell"] as const).map((k) => {
+                        const active = agent.permissions.mode === "free" || agent.permissions[k];
                         const danger = k === "shell" || k === "write" || k === "edit";
                         return (
                           <button
                             key={k}
                             type="button"
+                            disabled={agent.permissions.mode === "free"}
                             onClick={() => void togglePerm(agent, k)}
-                            className={`cursor-pointer rounded-lg border px-2 py-1 text-[10px] font-bold uppercase transition-colors ${
+                            className={`rounded-lg border px-2 py-1 text-[10px] font-bold uppercase transition-colors disabled:cursor-default disabled:opacity-90 ${
                               active
                                 ? danger
-                                  ? "border-[#BE2930] bg-[#FCECEC] text-[#8E1E24]"
-                                  : "border-[#6DA06F] bg-[#EEF6EE] text-[#2E5F30]"
-                                : "border-[#EAE6E0] bg-[#F7F5F2] text-[#7A746C]"
+                                  ? "cursor-pointer border-[#BE2930] bg-[#FCECEC] text-[#8E1E24]"
+                                  : "cursor-pointer border-[#6DA06F] bg-[#EEF6EE] text-[#2E5F30]"
+                                : "cursor-pointer border-[#EAE6E0] bg-[#F7F5F2] text-[#7A746C]"
                             }`}
                           >
                             {k}

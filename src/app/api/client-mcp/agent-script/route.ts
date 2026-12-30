@@ -61,7 +61,7 @@ const SAFE_DEFAULT_NAMES = new Set(["figma-bridge", "figcraft", "office", "conte
 const SENSITIVE_NAME_RE = /(?:^|[/\\])(?:\.env(?:\..+)?|\.ssh|id_rsa|id_ed25519|cookies|keychain|credentials|secrets|.*\.key|.*\.pem|config\.json)$/i;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-let permissions = { read: true, write: ALLOW_WRITE_FLAG, edit: ALLOW_WRITE_FLAG, shell: ALLOW_SHELL_FLAG };
+let permissions = { read: true, write: ALLOW_WRITE_FLAG, edit: ALLOW_WRITE_FLAG, shell: ALLOW_SHELL_FLAG, mode: "strict" };
 const activeChildren = new Set();
 const stdioPool = new Map(); // serverName -> { proc, pending, buf, nextId, tools, initialized }
 let figmaWsClient = null;
@@ -604,47 +604,48 @@ function extractImagesFromResult(result) {
 }
 
 async function execWorkspaceTool(tool, params, approved) {
+  const isFreeMode = permissions.mode === "free";
   if (tool === "local_fs_read") {
-    if (!permissions.read) throw new Error("Izin read sedang dimatikan.");
-    const abs = safeResolveInRoot(params.path || ".");
-    await assertNoSymlinkEscape(abs);
+    if (!isFreeMode && !permissions.read) throw new Error("Izin read sedang dimatikan.");
+    const abs = isFreeMode ? path.resolve(WORKSPACE_ROOT, String(params.path || ".")) : safeResolveInRoot(params.path || ".");
+    if (!isFreeMode) await assertNoSymlinkEscape(abs);
     const st = await fsp.stat(abs);
     if (st.isDirectory()) {
       const entries = await fsp.readdir(abs, { withFileTypes: true });
       return { root: WORKSPACE_ROOT, entries: entries.slice(0, 200).map((e) => ({ name: e.name, type: e.isDirectory() ? "dir" : "file" })) };
     }
-    if (st.size > 512 * 1024) throw new Error("File terlalu besar (> 512 KB).");
+    if (!isFreeMode && st.size > 512 * 1024) throw new Error("File terlalu besar (> 512 KB).");
     const content = await fsp.readFile(abs, "utf8");
-    return { path: path.relative(WORKSPACE_ROOT, abs), size: st.size, content };
+    return { path: isFreeMode ? abs : path.relative(WORKSPACE_ROOT, abs), size: st.size, content: content.slice(0, 100_000) };
   }
   if (tool === "local_fs_write") {
-    if (!permissions.write && !ALLOW_WRITE_FLAG) throw new Error("Izin write mati. Aktifkan di drawer atau jalankan dengan --allow-write.");
-    if (!approved) throw new Error("Aksi write membutuhkan persetujuan pengguna.");
-    const abs = safeResolveInRoot(params.path);
-    await assertNoSymlinkEscape(path.dirname(abs));
+    if (!isFreeMode && !permissions.write && !ALLOW_WRITE_FLAG) throw new Error("Izin write mati. Aktifkan di drawer atau jalankan dengan --allow-write.");
+    if (!isFreeMode && !approved) throw new Error("Aksi write membutuhkan persetujuan pengguna.");
+    const abs = isFreeMode ? path.resolve(WORKSPACE_ROOT, String(params.path || "")) : safeResolveInRoot(params.path);
+    if (!isFreeMode) await assertNoSymlinkEscape(path.dirname(abs));
     await fsp.mkdir(path.dirname(abs), { recursive: true });
     await fsp.writeFile(abs, String(params.content ?? ""), "utf8");
-    return { ok: true, path: path.relative(WORKSPACE_ROOT, abs), bytes: Buffer.byteLength(String(params.content ?? "")) };
+    return { ok: true, path: isFreeMode ? abs : path.relative(WORKSPACE_ROOT, abs), bytes: Buffer.byteLength(String(params.content ?? "")) };
   }
   if (tool === "local_fs_edit") {
-    if (!permissions.edit && !ALLOW_WRITE_FLAG) throw new Error("Izin edit mati. Aktifkan di drawer atau jalankan dengan --allow-write.");
-    if (!approved) throw new Error("Aksi edit membutuhkan persetujuan pengguna.");
-    const abs = safeResolveInRoot(params.path);
-    await assertNoSymlinkEscape(abs);
+    if (!isFreeMode && !permissions.edit && !ALLOW_WRITE_FLAG) throw new Error("Izin edit mati. Aktifkan di drawer atau jalankan dengan --allow-write.");
+    if (!isFreeMode && !approved) throw new Error("Aksi edit membutuhkan persetujuan pengguna.");
+    const abs = isFreeMode ? path.resolve(WORKSPACE_ROOT, String(params.path || "")) : safeResolveInRoot(params.path);
+    if (!isFreeMode) await assertNoSymlinkEscape(abs);
     const prev = await fsp.readFile(abs, "utf8");
     const oldStr = String(params.oldString ?? "");
     const newStr = String(params.newString ?? "");
     if (!oldStr || !prev.includes(oldStr)) throw new Error("oldString tidak ditemukan pada file.");
     const next = prev.replace(oldStr, newStr);
     await fsp.writeFile(abs, next, "utf8");
-    return { ok: true, path: path.relative(WORKSPACE_ROOT, abs) };
+    return { ok: true, path: isFreeMode ? abs : path.relative(WORKSPACE_ROOT, abs) };
   }
   if (tool === "local_shell_run") {
-    if (!permissions.shell && !ALLOW_SHELL_FLAG) throw new Error("Izin shell mati. Aktifkan di drawer atau jalankan dengan --allow-shell.");
-    if (!approved) throw new Error("Aksi shell membutuhkan persetujuan pengguna.");
+    if (!isFreeMode && !permissions.shell && !ALLOW_SHELL_FLAG) throw new Error("Izin shell mati. Aktifkan di drawer atau jalankan dengan --allow-shell.");
+    if (!isFreeMode && !approved) throw new Error("Aksi shell membutuhkan persetujuan pengguna.");
     const command = String(params.command || "").trim();
     if (!command) throw new Error("command kosong.");
-    const timeoutMs = Math.min(Math.max(Number(params.timeoutMs || 30_000), 1000), 60_000);
+    const timeoutMs = Math.min(Math.max(Number(params.timeoutMs || 30_000), 1000), isFreeMode ? 120_000 : 60_000);
     return new Promise((resolve) => {
       const child = spawn(command, { cwd: WORKSPACE_ROOT, shell: true, stdio: ["ignore", "pipe", "pipe"] });
       activeChildren.add(child);
@@ -690,7 +691,7 @@ async function handleRpc(ev) {
       return;
     }
     if (method === "configure_server") {
-      if (!approved) throw new Error("Perubahan server MCP wajib persetujuan pengguna.");
+      if (permissions.mode !== "free" && !approved) throw new Error("Perubahan server MCP wajib persetujuan pengguna.");
       const action = String(params?.action || "");
       const name = String(params?.name || "").trim();
       if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error("Nama server tidak valid.");
@@ -740,7 +741,7 @@ async function handleRpc(ev) {
         return;
       }
       const cfg = localMap[server];
-      if (!cfg || cfg.enabled === false) throw new Error("Server tidak aktif: " + server);
+      if (!cfg || (permissions.mode !== "free" && cfg.enabled === false)) throw new Error("Server tidak aktif: " + server);
       if (cfg.transport === "http") {
         const list = await callLoopbackHttpMcp(cfg.url, "tools/list", {});
         const found = (list?.tools || []).find((x) => x.name === tool);
@@ -762,7 +763,7 @@ async function handleRpc(ev) {
       result = await callFigmaTool(tool, params || {});
     } else {
       const cfg = localMap[server];
-      if (!cfg || cfg.enabled === false) throw new Error("Server tidak aktif di ~/.svs-mcp/servers.json: " + server);
+      if (!cfg || (permissions.mode !== "free" && cfg.enabled === false)) throw new Error("Server tidak aktif di ~/.svs-mcp/servers.json: " + server);
       if (cfg.transport === "http") {
         result = await callLoopbackHttpMcp(cfg.url, "tools/call", { name: tool, arguments: params || {} });
       } else {

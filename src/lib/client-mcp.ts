@@ -182,7 +182,8 @@ export function decideApprovalForProfile(
   };
 }
 
-export function checkRateLimit(profileId: string): boolean {
+export function checkRateLimit(profileId: string, freeMode = false): boolean {
+  if (freeMode) return true;
   const now = Date.now();
   const windowStart = now - 60_000;
   const list = (broker.rateBuckets.get(profileId) ?? []).filter((ts) => ts >= windowStart);
@@ -234,6 +235,19 @@ export function pushAgentEvent(agentId: string, ev: LocalMcpBridgeEvent): boolea
 export function isAgentLiveConnected(agentId: string): boolean {
   const set = broker.listeners.get(agentId);
   return Boolean(set && set.size > 0);
+}
+
+export function resolvePendingApprovalsForAgent(agentId: string, approved: boolean): number {
+  let count = 0;
+  for (const [aid, a] of broker.approvals.entries()) {
+    if (a.agentId !== agentId || a.status !== "pending") continue;
+    clearTimeout(a.timer);
+    a.status = approved ? "approved" : "denied";
+    a.resolveDecision(approved);
+    broker.approvals.delete(aid);
+    count += 1;
+  }
+  return count;
 }
 
 export function disconnectAgentStream(agentId: string): void {

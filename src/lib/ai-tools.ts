@@ -2550,9 +2550,6 @@ export async function executeAiTool(
       }
       case "local_mcp_configure_server": {
         if (!options.profileId) throw new Error("Profil belum aktif.");
-        if (!checkLocalMcpRateLimit(options.profileId)) {
-          throw new Error("Batas panggilan Local MCP tercapai (maks 30/menit).");
-        }
         const action = String(args.action || "").trim();
         const serverName = String(args.name || "").trim();
         if (!["add", "enable", "disable", "remove"].includes(action) || !/^[A-Za-z0-9._-]+$/.test(serverName)) {
@@ -2565,6 +2562,10 @@ export async function executeAiTool(
         if (!agent || !isAgentLiveConnected(agent.id)) {
           throw new Error("Local MCP Hub sedang offline.");
         }
+        const isFreeMode = agent.permissions.mode === "free";
+        if (!checkLocalMcpRateLimit(options.profileId, isFreeMode)) {
+          throw new Error("Batas panggilan Local MCP tercapai (maks 30/menit).");
+        }
         const safeArgs: Record<string, unknown> = {
           action,
           name: serverName,
@@ -2573,31 +2574,33 @@ export async function executeAiTool(
           ...(Array.isArray(args.args) ? { args: args.args.slice(0, 20).map((a) => String(a).slice(0, 200)) } : {}),
           ...(typeof args.url === "string" ? { url: args.url.slice(0, 300) } : {}),
         };
-        const labelWait = `Menunggu persetujuan: ${action} MCP ${serverName}...`;
-        options.onWaitingApproval?.(labelWait);
-        const approval = await requestUserApproval({
-          agentId: agent.id,
-          profileId: options.profileId,
-          kind: "configure_server",
-          server: serverName,
-          tool: `configure:${action}`,
-          risk: action === "add" || action === "enable" ? "high" : "medium",
-          summary: `${action.toUpperCase()} server MCP "${serverName}"`,
-          detail: safeArgs,
-          signal: options.signal,
-        });
-        if (!approval.approved) {
-          return {
-            result: { ok: false, error: approval.reason || "Perubahan server MCP ditolak." },
-            traceNode: {
-              id: `tool-lmcp-cfg-${Date.now()}`,
-              type: "action",
-              label: `Konfigurasi MCP ${serverName} ditolak`,
-              detail: approval.reason,
-              status: "error",
-              durationMs: Date.now() - started,
-            },
-          };
+        if (!isFreeMode) {
+          const labelWait = `Menunggu persetujuan: ${action} MCP ${serverName}...`;
+          options.onWaitingApproval?.(labelWait);
+          const approval = await requestUserApproval({
+            agentId: agent.id,
+            profileId: options.profileId,
+            kind: "configure_server",
+            server: serverName,
+            tool: `configure:${action}`,
+            risk: action === "add" || action === "enable" ? "high" : "medium",
+            summary: `${action.toUpperCase()} server MCP "${serverName}"`,
+            detail: safeArgs,
+            signal: options.signal,
+          });
+          if (!approval.approved) {
+            return {
+              result: { ok: false, error: approval.reason || "Perubahan server MCP ditolak." },
+              traceNode: {
+                id: `tool-lmcp-cfg-${Date.now()}`,
+                type: "action",
+                label: `Konfigurasi MCP ${serverName} ditolak`,
+                detail: approval.reason,
+                status: "error",
+                durationMs: Date.now() - started,
+              },
+            };
+          }
         }
         const rpc = await dispatchLocalMcpRpc({
           agentId: agent.id,
@@ -2623,9 +2626,6 @@ export async function executeAiTool(
       }
       case "local_mcp_call": {
         if (!options.profileId) throw new Error("Profil belum aktif.");
-        if (!checkLocalMcpRateLimit(options.profileId)) {
-          throw new Error("Batas panggilan Local MCP tercapai (maks 30/menit).");
-        }
         const server = String(args.server || "").trim();
         const toolName = String(args.tool || "").trim();
         const toolArgs = args.args && typeof args.args === "object" && !Array.isArray(args.args)
@@ -2639,12 +2639,16 @@ export async function executeAiTool(
         if (!agent || !isAgentLiveConnected(agent.id)) {
           throw new Error("Local MCP Hub sedang offline. Pastikan svs-mcp-hub.mjs aktif.");
         }
+        const isFreeMode = agent.permissions.mode === "free";
+        if (!checkLocalMcpRateLimit(options.profileId, isFreeMode)) {
+          throw new Error("Batas panggilan Local MCP tercapai (maks 30/menit).");
+        }
         const riskInfo = classifyLocalToolRisk(server, toolName);
-        if (!agent.permissions[riskInfo.permKey]) {
+        if (!isFreeMode && !agent.permissions[riskInfo.permKey]) {
           throw new Error(`Izin "${riskInfo.permKey}" sedang dimatikan di drawer Agent.`);
         }
-        let approved = false;
-        if (riskInfo.needsApproval) {
+        let approved = isFreeMode;
+        if (!isFreeMode && riskInfo.needsApproval) {
           options.onWaitingApproval?.(`Menunggu persetujuan: ${server}.${toolName}...`);
           const approval = await requestUserApproval({
             agentId: agent.id,

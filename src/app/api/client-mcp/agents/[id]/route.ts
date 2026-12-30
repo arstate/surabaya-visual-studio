@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveProfile } from "@/lib/auth";
-import { disconnectAgentStream, pushAgentEvent } from "@/lib/client-mcp";
+import { disconnectAgentStream, pushAgentEvent, resolvePendingApprovalsForAgent } from "@/lib/client-mcp";
 import {
   deleteClientMcpAgentForProfile,
   getClientMcpAgentByIdForProfile,
@@ -18,6 +18,7 @@ const patchSchema = z.object({
       write: z.boolean().optional(),
       edit: z.boolean().optional(),
       shell: z.boolean().optional(),
+      mode: z.enum(["strict", "free"]).optional(),
     })
     .optional(),
 });
@@ -46,6 +47,7 @@ export async function PATCH(
         write: parsed.data.permissions.write ?? existing.permissions.write,
         edit: parsed.data.permissions.edit ?? existing.permissions.edit,
         shell: parsed.data.permissions.shell ?? existing.permissions.shell,
+        mode: parsed.data.permissions.mode ?? existing.permissions.mode,
       }
     : undefined;
   const updated = updateClientMcpAgentMeta(id, profile.id, {
@@ -53,6 +55,9 @@ export async function PATCH(
     permissions: nextPerms,
   });
   if (nextPerms) {
+    if (nextPerms.mode === "free") {
+      resolvePendingApprovalsForAgent(id, true);
+    }
     pushAgentEvent(id, {
       type: "permissions_updated",
       permissions: nextPerms,
