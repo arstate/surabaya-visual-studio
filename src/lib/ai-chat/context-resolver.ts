@@ -46,8 +46,11 @@ export function buildLockedProjectContext(lockedProject: ReviewProject | null): 
     .map((it) => `${it.kind}:${it.title}${it.hex ? `(${it.hex})` : ""}`)
     .join(", ");
   const sbSummary = sb
-    .slice(0, 15)
-    .map((s) => `Sc${s.sceneNumber ?? s.order}-Sh${s.shotNumber ?? 1}[${s.durationSec}s]: ${s.title}`)
+    .slice(0, 20)
+    .map(
+      (s) =>
+        `Sc${s.sceneNumber ?? s.order}-Sh${s.shotNumber ?? 1}[id=${s.id},${s.durationSec}s${s.frameUrl ? ",frame✓" : ""}]: ${s.title}`,
+    )
     .join(" | ");
   const briefText = lockedProject.briefDoc?.sections
     ?.map((sec) => `${sec.title}: ${sec.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180)}`)

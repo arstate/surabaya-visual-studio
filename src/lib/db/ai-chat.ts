@@ -4,6 +4,7 @@ import { getDb } from "./connection";
 import type {
   ChatAttachment,
   ChatMessage,
+  ChatQuestionAnswer,
   ChatQuestionItem,
   ChatReferencedPost,
   ChatSessionDetail,
@@ -108,20 +109,33 @@ function toChatMessage(r: RawAiMessageRow): ChatMessage {
   const parsedActions = Array.isArray(parsedActionsRaw)
     ? (parsedActionsRaw as ChatMessage["actions"])
     : undefined;
+  const wrappedObj =
+    parsedActionsRaw && typeof parsedActionsRaw === "object" && !Array.isArray(parsedActionsRaw)
+      ? (parsedActionsRaw as {
+          actions?: unknown;
+          questions?: unknown;
+          questionAnswers?: unknown;
+          questionStatus?: unknown;
+          hiddenFromBubble?: unknown;
+        })
+      : undefined;
   const parsedQuestions =
-    parsedActionsRaw &&
-    typeof parsedActionsRaw === "object" &&
-    !Array.isArray(parsedActionsRaw) &&
-    Array.isArray((parsedActionsRaw as { questions?: unknown }).questions)
-      ? ((parsedActionsRaw as { questions: ChatQuestionItem[] }).questions)
+    wrappedObj && Array.isArray(wrappedObj.questions)
+      ? (wrappedObj.questions as ChatQuestionItem[])
       : undefined;
   const wrappedActions =
-    parsedActionsRaw &&
-    typeof parsedActionsRaw === "object" &&
-    !Array.isArray(parsedActionsRaw) &&
-    Array.isArray((parsedActionsRaw as { actions?: unknown }).actions)
-      ? ((parsedActionsRaw as { actions: ChatMessage["actions"] }).actions)
+    wrappedObj && Array.isArray(wrappedObj.actions)
+      ? (wrappedObj.actions as ChatMessage["actions"])
       : undefined;
+  const parsedQuestionAnswers =
+    wrappedObj && Array.isArray(wrappedObj.questionAnswers)
+      ? (wrappedObj.questionAnswers as ChatQuestionAnswer[])
+      : undefined;
+  const parsedQuestionStatus =
+    wrappedObj?.questionStatus === "answered" || wrappedObj?.questionStatus === "skipped"
+      ? wrappedObj.questionStatus
+      : undefined;
+  const parsedHiddenFromBubble = wrappedObj?.hiddenFromBubble === true ? true : undefined;
   return {
     id: r.id,
     role: r.role === "user" ? "user" : "assistant",
@@ -135,6 +149,10 @@ function toChatMessage(r: RawAiMessageRow): ChatMessage {
       Array.isArray(parsedRefs) && parsedRefs.length > 0 ? parsedRefs : undefined,
     actions: parsedActions ?? wrappedActions,
     questions: parsedQuestions && parsedQuestions.length > 0 ? parsedQuestions : undefined,
+    questionAnswers:
+      parsedQuestionAnswers && parsedQuestionAnswers.length > 0 ? parsedQuestionAnswers : undefined,
+    questionStatus: parsedQuestionStatus,
+    hiddenFromBubble: parsedHiddenFromBubble,
     trace: safeJsonParse<ChatMessage["trace"]>(r.trace_json, undefined),
     model: r.model || undefined,
     createdAt: r.created_at,
@@ -314,6 +332,22 @@ export function appendAiMessage(
     const seq = Number(maxRow?.max_seq ?? 0) + 1;
     const id = msg.id || `m_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}_${seq}`;
 
+    const hasMetaWrapper =
+      Boolean(msg.questions && msg.questions.length > 0) ||
+      Boolean(msg.questionAnswers && msg.questionAnswers.length > 0) ||
+      Boolean(msg.questionStatus) ||
+      Boolean(msg.hiddenFromBubble);
+    const actionsPayload = hasMetaWrapper
+      ? {
+          actions: msg.actions ?? [],
+          ...(msg.questions && msg.questions.length > 0 ? { questions: msg.questions } : {}),
+          ...(msg.questionAnswers && msg.questionAnswers.length > 0
+            ? { questionAnswers: msg.questionAnswers }
+            : {}),
+          ...(msg.questionStatus ? { questionStatus: msg.questionStatus } : {}),
+          ...(msg.hiddenFromBubble ? { hiddenFromBubble: true } : {}),
+        }
+      : (msg.actions ?? []);
     db.prepare(`
       INSERT INTO ai_messages (id, session_id, seq, role, content, tool, attachments_json, referenced_posts_json, actions_json, trace_json, model, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -326,11 +360,7 @@ export function appendAiMessage(
       msg.tool || "",
       JSON.stringify(msg.attachments ?? []),
       JSON.stringify(msg.referencedPosts ?? []),
-      JSON.stringify(
-        msg.questions && msg.questions.length > 0
-          ? { actions: msg.actions ?? [], questions: msg.questions }
-          : (msg.actions ?? []),
-      ),
+      JSON.stringify(actionsPayload),
       JSON.stringify(msg.trace ?? []),
       msg.model || "",
       createdAt,
@@ -364,6 +394,10 @@ export function appendAiMessage(
           msg.referencedPosts && msg.referencedPosts.length > 0 ? msg.referencedPosts : undefined,
         actions: msg.actions,
         questions: msg.questions && msg.questions.length > 0 ? msg.questions : undefined,
+        questionAnswers:
+          msg.questionAnswers && msg.questionAnswers.length > 0 ? msg.questionAnswers : undefined,
+        questionStatus: msg.questionStatus,
+        hiddenFromBubble: msg.hiddenFromBubble ? true : undefined,
         trace: msg.trace,
         model: msg.model,
         createdAt,
@@ -373,6 +407,38 @@ export function appendAiMessage(
     db.exec("ROLLBACK");
     throw err;
   }
+}
+
+export function updateAiMessageQuestionState(
+  sessionId: string,
+  profileId: string,
+  messageId: string,
+  patch: { questionAnswers: ChatQuestionAnswer[]; questionStatus: "answered" | "skipped" },
+): boolean {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT m.id, m.actions_json
+       FROM ai_messages m
+       JOIN ai_sessions s ON s.id = m.session_id
+       WHERE m.id = ? AND m.session_id = ? AND s.profile_id = ? AND m.role = 'assistant'`,
+    )
+    .get(messageId, sessionId, profileId) as { id: string; actions_json: string } | undefined;
+  if (!row) return false;
+  const parsed = safeJsonParse<unknown>(row.actions_json, undefined);
+  const baseObj =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : { actions: Array.isArray(parsed) ? parsed : [] };
+  const nextObj = {
+    ...baseObj,
+    questionAnswers: patch.questionAnswers,
+    questionStatus: patch.questionStatus,
+  };
+  const res = db
+    .prepare("UPDATE ai_messages SET actions_json = ? WHERE id = ? AND session_id = ?")
+    .run(JSON.stringify(nextObj), messageId, sessionId);
+  return Number(res.changes || 0) > 0;
 }
 
 export function truncateAiMessagesFrom(

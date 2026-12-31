@@ -58,6 +58,7 @@ export {
   setAiSessionActiveProject,
   searchAiMessagesByProfile,
   truncateAiMessagesFrom,
+  updateAiMessageQuestionState,
   updateAiSessionContext,
 } from "./db/ai-chat";
 

@@ -271,7 +271,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "get_project_detail",
       description:
-        "Baca detail lengkap satu proyek review (judul, kode, brief, status, skor, PIC, OPD, & komentar terbuka/selesai).",
+        "Baca detail lengkap satu proyek review (judul, kode, brief, storyboard beserta scene.id/hasFrame/frameUrl, moodboard beserta url gambar, status, skor, PIC, OPD, & komentar). Wajib dipanggil sebelum generate_storyboard_frame jika belum tahu sceneId asli.",
       parameters: {
         type: "object",
         properties: {

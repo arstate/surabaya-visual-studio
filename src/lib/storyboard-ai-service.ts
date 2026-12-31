@@ -10,6 +10,7 @@ import {
 import { sanitizeUntrustedText } from "@/lib/safe-fetch";
 import { PROJECT_KIND_META, sanitizeBriefHtml, stripHtmlToText } from "@/lib/brief-doc";
 import { sniffImageExt } from "@/lib/file-magic";
+import { HASHTAG_RULES } from "@/config/gsm";
 import { buildLocalBrief } from "@/lib/heuristics";
 import {
   appendStoryboardNonPdfScenes,
@@ -404,15 +405,24 @@ export async function reviseProjectBrief(params: {
   const { project, activeProfile, prompt, syncStoryboard = false } = params;
   const storeSnapshot = await readStore();
   const curDoc = project.briefDoc;
+  const existingTagsFromCaption = (project.caption || "").match(/#[A-Za-z0-9_]+/g) ?? [];
+  const existingHashtags = Array.from(
+    new Set([
+      ...(curDoc?.hashtags ?? []),
+      ...existingTagsFromCaption,
+    ].map((h) => h.trim()).filter(Boolean)),
+  ).slice(0, 5);
   const sys = [
     "Anda editor senior Bidang IKP Diskominfo Kota Surabaya (@surabaya).",
     "Balas HANYA JSON valid tanpa markdown fence, bahasa Indonesia santai-profesional khas Surabaya.",
     'Skema wajib: {"title":"","caption":"","sections":[{"label":"","title":"","accent":"red"|"yellow"|"mint"|"orange"|"green","html":"","durationSec":4}],"hashtags":["#BanggaSurabaya","#Surabaya"]}',
+    `Aturan hashtag GSM: ${HASHTAG_RULES.note} Wajib sertakan ${HASHTAG_RULES.master.join(" ")} dan pertahankan maksimal 5 hashtag relevan baik di field hashtags maupun di akhir caption.`,
     "Gunakan HTML sederhana aman hanya <p>, <strong>, <em>, <ul>, <li>, <br>.",
   ].join(" ");
   const user = [
     `Judul proyek: ${project.title} (${project.formatLabel})`,
     `Kategori: ${curDoc?.category || "A"}`,
+    existingHashtags.length > 0 ? `Hashtag saat ini (pertahankan): ${existingHashtags.join(" ")}` : "",
     curDoc
       ? `Brief saat ini:\n${JSON.stringify({
           sections: curDoc.sections.map((s) => ({
@@ -421,11 +431,12 @@ export async function reviseProjectBrief(params: {
             accent: s.accent,
             text: stripHtmlToText(s.html),
           })),
+          hashtags: existingHashtags,
           caption: project.caption,
         })}`
       : `Caption saat ini: ${project.caption}`,
     `Instruksi revisi user:\n${prompt}`,
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 
   const aiRes = await askLocalAiJson<{
     title?: string;
@@ -474,13 +485,30 @@ export async function reviseProjectBrief(params: {
             : target.briefDoc?.sections[i]?.durationSec,
       };
     });
+    const prevCaptionTags = (target.caption || "").match(/#[A-Za-z0-9_]+/g) ?? [];
+    const aiTags = Array.isArray(aiRes?.data?.hashtags)
+      ? aiRes!.data!.hashtags!
+          .map((h) => String(h).trim())
+          .filter(Boolean)
+          .map((h) => (h.startsWith("#") ? h : `#${h}`))
+      : [];
+    const mergedTags = Array.from(
+      new Set(
+        [
+          ...HASHTAG_RULES.master,
+          ...(aiTags.length > 0 ? aiTags : []),
+          ...(target.briefDoc?.hashtags ?? []),
+          ...prevCaptionTags,
+        ]
+          .map((h) => h.trim())
+          .filter((h) => /^#[A-Za-z0-9_]+$/.test(h)),
+      ),
+    ).slice(0, 5);
     const cleanDoc: BriefDocument = {
       kind,
       category,
       sections: nextSections,
-      hashtags: Array.isArray(aiRes?.data?.hashtags)
-        ? aiRes!.data!.hashtags!.map((h) => String(h).trim()).filter(Boolean).slice(0, 12)
-        : target.briefDoc?.hashtags,
+      hashtags: mergedTags.length > 0 ? mergedTags : target.briefDoc?.hashtags,
       waBrief: target.briefDoc?.waBrief,
       updatedAt: now,
     };
@@ -491,7 +519,11 @@ export async function reviseProjectBrief(params: {
     }
     const nextCaption = cleanStr(aiRes?.data?.caption, 2200);
     if (nextCaption) {
-      target.caption = nextCaption;
+      const hasHashtags = /#[A-Za-z0-9_]+/.test(nextCaption);
+      target.caption =
+        !hasHashtags && mergedTags.length > 0
+          ? `${nextCaption.trim()}\n\n${mergedTags.join(" ")}`.slice(0, 2200)
+          : nextCaption;
     }
     const combined = [
       target.title,

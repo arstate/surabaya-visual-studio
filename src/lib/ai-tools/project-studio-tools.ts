@@ -8,6 +8,7 @@ import {
   reviseProjectStoryboardOrShotlist,
 } from "@/lib/storyboard-ai-service";
 import { getProjectById } from "@/lib/store";
+import { compactTraceLinks, makeTraceLink } from "./helpers";
 import type { ChatTraceNode, PublicUserProfile, StudioUiCommand } from "@/types/studio";
 import type { AiToolDefinition } from "./types";
 
@@ -85,12 +86,12 @@ export const PROJECT_STUDIO_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "generate_storyboard_frame",
       description:
-        "Generate visual frame AI (sketsa storyboard, editorial, flat GSM, atau free style) untuk satu scene/shot pada proyek. Hanya panggil bila projectId dan sceneId jelas.",
+        "Generate visual frame AI (sketsa storyboard, editorial, flat GSM, atau free style) untuk satu scene/shot pada proyek. sceneId WAJIB memakai ID asli (`sb_...`) dari get_project_detail atau hasil update_project_brief_storyboard — jangan menebak label seperti Sc1-Sh1.",
       parameters: {
         type: "object",
         properties: {
           projectId: { type: "string", description: "ID proyek target (opsional jika activeProjectId sudah terkunci)." },
-          sceneId: { type: "string", description: "ID scene/shot target di proyek." },
+          sceneId: { type: "string", description: "ID asli scene/shot di proyek (mis. sb_... dari get_project_detail)." },
           prompt: { type: "string", description: "Prompt visual tambahan (opsional)." },
           style: {
             type: "string",
@@ -185,6 +186,20 @@ export async function executeProjectStudioTool(
         signal: options.signal,
       });
 
+      const createdImageItems = createdItems.filter((it) => it.kind === "image" && Boolean(it.url));
+      const mediaLinks = compactTraceLinks(
+        createdImageItems.map((it) =>
+          makeTraceLink(it.title, it.url, {
+            source: project.code,
+            kind: "data",
+            meta: it.note ? it.note.replace(/^Sumber:\s*/i, "").slice(0, 60) : "Moodboard",
+            thumb: it.url,
+            allowInternal: true,
+          }),
+        ),
+        12,
+      );
+
       return {
         result: {
           ok: true,
@@ -194,7 +209,12 @@ export async function executeProjectStudioTool(
           selectedImages: curated.images.length,
           paletteCount: curated.plan.palette.length,
           typographySubtitle: curated.plan.typographySubtitle,
-          note: "Moodboard disimpan web-first (tanpa auto-PDF). User bisa klik Download PDF kapan saja di tab Moodboard.",
+          createdImages: createdImageItems.slice(0, 12).map((it) => ({
+            title: it.title,
+            url: it.url,
+            sourceUrl: it.note ? it.note.replace(/^Sumber:\s*/i, "").trim() : "",
+          })),
+          note: "Moodboard disimpan web-first (tanpa auto-PDF) dan foto pratinjau sudah otomatis tampil di chat. User bisa klik Download PDF kapan saja di tab Moodboard.",
         },
         suggestedAction: {
           type: "navigate",
@@ -207,6 +227,7 @@ export async function executeProjectStudioTool(
           type: "tool",
           label: `Kurasi Moodboard ${project.code}`,
           detail: `${curated.images.length} foto · ${curated.plan.palette.length} warna`,
+          links: mediaLinks.length > 0 ? mediaLinks : undefined,
           status: "done",
           durationMs: Date.now() - started,
         },
@@ -306,6 +327,7 @@ export async function executeProjectStudioTool(
         writeMode,
         signal: options.signal,
       });
+      const nonPdfScenes = out.storyboard.filter((s) => s.kind !== "pdf");
       return {
         result: {
           ok: true,
@@ -316,7 +338,14 @@ export async function executeProjectStudioTool(
           model: out.model,
           countWritten: out.countWritten,
           totalDurationSec: out.totalDurationSec,
-          totalRows: out.storyboard.filter((s) => s.kind !== "pdf").length,
+          totalRows: nonPdfScenes.length,
+          scenes: nonPdfScenes.slice(0, 30).map((s) => ({
+            id: s.id,
+            sceneNumber: s.sceneNumber ?? s.order,
+            shotNumber: s.shotNumber ?? 1,
+            title: s.title,
+            durationSec: s.durationSec,
+          })),
         },
         suggestedAction: {
           type: "navigate",
@@ -344,7 +373,7 @@ export async function executeProjectStudioTool(
     }
     const sceneId = typeof args.sceneId === "string" ? args.sceneId.trim() : "";
     if (!sceneId || !/^[a-z0-9_-]+$/i.test(sceneId)) {
-      throw new Error("sceneId tidak valid.");
+      throw new Error("sceneId tidak valid. Panggil get_project_detail dulu lalu pakai field storyboard[].id (mis. sb_...).");
     }
     const style =
       args.style === "editorial" || args.style === "flat" || args.style === "free"
@@ -362,6 +391,17 @@ export async function executeProjectStudioTool(
       aspect,
       signal: options.signal,
     });
+    const frameLinks = out.scene.frameUrl
+      ? compactTraceLinks([
+          makeTraceLink(out.scene.title, out.scene.frameUrl, {
+            source: project.code,
+            kind: "data",
+            meta: `${style} · ${out.model}`,
+            thumb: out.scene.frameUrl,
+            allowInternal: true,
+          }),
+        ])
+      : [];
     return {
       result: {
         ok: true,
@@ -382,6 +422,7 @@ export async function executeProjectStudioTool(
         type: "tool",
         label: `Frame ${out.scene.title.slice(0, 28)}`,
         detail: out.model,
+        links: frameLinks.length > 0 ? frameLinks : undefined,
         status: "done",
         durationMs: Date.now() - started,
       },

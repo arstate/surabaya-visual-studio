@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, HelpCircle, Send, X } from "lucide-react";
-import type { ChatQuestionItem } from "@/types/studio";
+import type { ChatQuestionAnswer, ChatQuestionItem } from "@/types/studio";
 
 export function QuestionPopupCard({
   questions,
@@ -12,7 +12,7 @@ export function QuestionPopupCard({
 }: {
   questions: ChatQuestionItem[];
   disabled?: boolean;
-  onSubmit: (formattedAnswer: string) => void;
+  onSubmit: (answers: ChatQuestionAnswer[], formattedAnswer: string) => void;
   onSkip: () => void;
 }) {
   const [step, setStep] = useState(0);
@@ -54,19 +54,36 @@ export function QuestionPopupCard({
   const hasAnswer = (q: ChatQuestionItem) =>
     (selected[q.id]?.length ?? 0) > 0 || (customText[q.id]?.trim().length ?? 0) > 0;
 
-  const buildFormatted = () => {
-    const lines = questions
-      .map((q) => {
-        const picked = [...(selected[q.id] ?? [])];
-        const free = (customText[q.id] ?? "").trim();
-        if (free) picked.push(free);
-        if (picked.length === 0) return null;
-        return `- **${q.header}:** ${picked.join(", ")}`;
-      })
-      .filter((x): x is string => x !== null);
-    return lines.length > 0
-      ? `Jawaban saya:\n${lines.join("\n")}\n\nSilakan lanjut sesuai detail di atas.`
-      : "Skip tanya, langsung pakai asumsi terbaikmu.";
+  const buildPayload = (): { answers: ChatQuestionAnswer[]; formatted: string; skipped: boolean } => {
+    const answers: ChatQuestionAnswer[] = questions.map((q) => {
+      const picked = [...(selected[q.id] ?? [])];
+      const free = (customText[q.id] ?? "").trim();
+      if (free) picked.push(free);
+      return {
+        id: q.id,
+        header: q.header,
+        question: q.question,
+        answers: picked,
+        skipped: picked.length === 0 ? true : undefined,
+      };
+    });
+    const lines = answers
+      .filter((a) => a.answers.length > 0)
+      .map((a) => `- **${a.header}:** ${a.answers.join(", ")}`);
+    const skipped = lines.length === 0;
+    return {
+      answers,
+      skipped,
+      formatted: skipped
+        ? "Skip tanya, langsung pakai asumsi terbaikmu."
+        : `Jawaban saya:\n${lines.join("\n")}\n\nSilakan lanjut sesuai detail di atas.`,
+    };
+  };
+
+  const submitCurrent = () => {
+    const payload = buildPayload();
+    if (payload.skipped) onSkip();
+    else onSubmit(payload.answers, payload.formatted);
   };
 
   const answeredCount = questions.filter(hasAnswer).length;
@@ -178,7 +195,7 @@ export function QuestionPopupCard({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              if (isLast) onSubmit(buildFormatted());
+              if (isLast) submitCurrent();
               else setStep((s) => Math.min(total - 1, s + 1));
             } else if (e.key === "Escape") {
               onSkip();
@@ -232,7 +249,7 @@ export function QuestionPopupCard({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onSubmit(buildFormatted())}
+              onClick={submitCurrent}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[#BE2930] px-3.5 text-[11px] font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-50"
             >
               <Send className="h-3 w-3" />

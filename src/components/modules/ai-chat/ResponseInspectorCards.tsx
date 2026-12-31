@@ -23,7 +23,7 @@ const safeHref = (raw: string | undefined): string | null => {
   }
 };
 
-const safeThumbUrl = (raw?: string): string | null => {
+export function safeThumbUrl(raw?: string): string | null {
   if (!raw) return null;
   const v = raw.trim();
   if (!v) return null;
@@ -45,7 +45,7 @@ const safeThumbUrl = (raw?: string): string | null => {
   } catch {
     return null;
   }
-};
+}
 
 export const domainOf = (url: string): string => {
   try {

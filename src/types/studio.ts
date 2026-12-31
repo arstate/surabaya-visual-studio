@@ -371,6 +371,14 @@ export interface ChatQuestionItem {
   multiple?: boolean;
 }
 
+export interface ChatQuestionAnswer {
+  id: string;
+  header: string;
+  question: string;
+  answers: string[];
+  skipped?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -385,6 +393,9 @@ export interface ChatMessage {
     label: string;
   }>;
   questions?: ChatQuestionItem[];
+  questionAnswers?: ChatQuestionAnswer[];
+  questionStatus?: "answered" | "skipped";
+  hiddenFromBubble?: boolean;
   trace?: ChatTraceNode[];
   model?: string;
   createdAt: string;

@@ -1,5 +1,5 @@
 import "server-only";
-import { searchAiMessagesByProfile } from "@/lib/sqlite";
+import { listMoodboardItems, listStoryboardScenes, searchAiMessagesByProfile } from "@/lib/sqlite";
 import { createReviewProject } from "@/lib/review-create";
 import { fetchSurabayaAllFeeds } from "@/lib/meta-ig";
 import { sanitizeUntrustedText } from "@/lib/safe-fetch";
@@ -224,6 +224,27 @@ export async function executeStudioTool(
         const currentVer =
           hit.versions.find((v) => v.version === hit.currentVersion) ??
           hit.versions[hit.versions.length - 1];
+        const sbItems = listStoryboardScenes(hit.id)
+          .filter((s) => s.kind !== "pdf")
+          .slice(0, 30)
+          .map((s) => ({
+            id: s.id,
+            sceneNumber: s.sceneNumber ?? s.order,
+            shotNumber: s.shotNumber ?? 1,
+            title: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(s.title).slice(0, 120)} [/UNTRUSTED_PROJECT_DATA]`,
+            durationSec: s.durationSec,
+            hasFrame: Boolean(s.frameUrl),
+            frameUrl: s.frameUrl || "",
+          }));
+        const mbItems = listMoodboardItems(hit.id)
+          .slice(0, 20)
+          .map((it) => ({
+            id: it.id,
+            kind: it.kind,
+            title: `[UNTRUSTED_PROJECT_DATA] ${sanitizeUntrustedText(it.title).slice(0, 120)} [/UNTRUSTED_PROJECT_DATA]`,
+            url: it.url || "",
+            hex: it.hex || "",
+          }));
         return {
           result: {
             ok: true,
@@ -248,6 +269,8 @@ export async function executeStudioTool(
                   s.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 350),
                 )} [/UNTRUSTED_PROJECT_DATA]`,
               })),
+              storyboard: sbItems,
+              moodboard: mbItems,
               slideCount: currentVer?.slides.length ?? 0,
               versionCount: hit.versions.length,
               comments: safeComments,

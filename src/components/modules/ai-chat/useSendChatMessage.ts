@@ -122,6 +122,11 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
       replaceFromMessageId?: string;
       overridePosts?: ArchivePost[];
       overrideAttachments?: ChatAttachment[];
+      questionReply?: {
+        messageId: string;
+        skipped?: boolean;
+        answers: import("@/types/studio").ChatQuestionAnswer[];
+      };
     },
   ) => {
     const text = (textRaw ?? input).trim();
@@ -151,12 +156,27 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
       tool: toolToSend ?? undefined,
       attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
       referencedPosts: referencedForUser.length > 0 ? referencedForUser : undefined,
+      hiddenFromBubble: Boolean(opts?.questionReply),
       createdAt: new Date().toISOString(),
     };
 
     if (opts?.replaceFromMessageId) {
       const idx = messages.findIndex((m) => m.id === opts.replaceFromMessageId);
       setMessages(idx >= 0 ? [...messages.slice(0, idx), userMsg] : [...messages, userMsg]);
+    } else if (opts?.questionReply) {
+      const qr = opts.questionReply;
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === qr.messageId
+            ? {
+                ...m,
+                questionAnswers: qr.answers,
+                questionStatus: qr.skipped ? ("skipped" as const) : ("answered" as const),
+              }
+            : m,
+        ),
+        userMsg,
+      ]);
     } else {
       setMessages((prev) => [...prev, userMsg]);
     }
@@ -211,6 +231,7 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
                 }))
               : undefined,
           replaceFromMessageId: opts?.replaceFromMessageId,
+          questionReply: opts?.questionReply,
           stream: true,
           tool: toolToSend,
           skills: skillsToSend.length > 0 ? skillsToSend : undefined,

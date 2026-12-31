@@ -14,6 +14,7 @@ import {
   readFeedFromSqlite,
   setAiSessionActiveProject,
   truncateAiMessagesFrom,
+  updateAiMessageQuestionState,
   updateAiSessionContext,
 } from "@/lib/sqlite";
 import { getProjectById, readStore } from "@/lib/store";
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
       selectedPostCodes = [],
       selectedPostsMeta = [],
       replaceFromMessageId,
+      questionReply,
       stream: wantStream = false,
       tool = null,
       skills: explicitSkills = [],
@@ -247,6 +249,19 @@ export async function POST(req: Request) {
       });
 
     let userMsgId: string | undefined;
+    let updatedQuestionMessageId: string | undefined;
+    let effectiveQuestionAnswers = questionReply?.answers ?? [];
+    if (sessionId && questionReply) {
+      const sanitizedAnswers = questionReply.skipped ? [] : questionReply.answers;
+      effectiveQuestionAnswers = sanitizedAnswers;
+      const updated = updateAiMessageQuestionState(sessionId, activeProfile.id, questionReply.messageId, {
+        questionAnswers: sanitizedAnswers,
+        questionStatus: questionReply.skipped ? "skipped" : "answered",
+      });
+      if (updated) {
+        updatedQuestionMessageId = questionReply.messageId;
+      }
+    }
     if (sessionId) {
       const savedUser = appendAiMessage(sessionId, activeProfile.id, {
         role: "user",
@@ -254,6 +269,7 @@ export async function POST(req: Request) {
         tool: tool ?? undefined,
         attachments: attachments.length > 0 ? (attachments as ChatAttachment[]) : undefined,
         referencedPosts: referencedPostsForSave.length > 0 ? referencedPostsForSave : undefined,
+        hiddenFromBubble: Boolean(updatedQuestionMessageId),
       });
       userMsgId = savedUser?.message.id;
       if (savedUser) {
@@ -430,6 +446,13 @@ export async function POST(req: Request) {
         activeProjectId,
         userMessageId: userMsgId,
         assistantMessageId: assistantMsgId,
+        ...(updatedQuestionMessageId
+          ? {
+              updatedQuestionMessageId,
+              questionAnswers: effectiveQuestionAnswers,
+              questionStatus: questionReply?.skipped ? "skipped" : "answered",
+            }
+          : {}),
         referencedPosts: referencedPostsForSave,
         reply: params.reply,
         actions: params.actions,

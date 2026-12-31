@@ -401,13 +401,15 @@ export function AiChatView({
 
   const activeSessionMeta = sessions.find((s) => s.id === activeSessionId);
   const lastMessage = messages[messages.length - 1];
-  const pendingQuestions =
+  const pendingQuestionsMessage =
     lastMessage &&
     lastMessage.role === "assistant" &&
     Array.isArray(lastMessage.questions) &&
-    lastMessage.questions.length > 0
-      ? lastMessage.questions
+    lastMessage.questions.length > 0 &&
+    !lastMessage.questionStatus
+      ? lastMessage
       : null;
+  const pendingQuestions = pendingQuestionsMessage?.questions ?? null;
 
   const sessionSidebarContent = (
     <ChatSessionSidebar
@@ -552,10 +554,10 @@ export function AiChatView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ai-msg-in relative max-h-[88vh] max-w-[92vw] overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
+            className="ai-msg-in relative flex max-h-[88vh] max-w-[92vw] flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-[#EAE6E0] px-4 py-2.5">
-              <p className="truncate text-xs font-semibold text-[#141414]">{lightboxImage.name}</p>
+            <div className="flex w-0 min-w-full items-center justify-between gap-3 border-b border-[#EAE6E0] px-4 py-2.5">
+              <p className="min-w-0 flex-1 truncate text-xs font-semibold text-[#141414]">{lightboxImage.name}</p>
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
@@ -565,11 +567,13 @@ export function AiChatView({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <img
-              src={lightboxImage.url}
-              alt={lightboxImage.name}
-              className="block max-h-[78vh] max-w-[90vw] object-contain"
-            />
+            <div className="flex items-center justify-center bg-[#F7F5F2]">
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.name}
+                className="mx-auto block max-h-[78vh] max-w-[90vw] object-contain"
+              />
+            </div>
           </div>
         </div>
       ) : null}
@@ -745,12 +749,27 @@ export function AiChatView({
                     alignComposerLeft ? "xl:max-w-[calc(100%-356px)]" : "mx-auto max-w-[740px]"
                   }`}
                 >
-                  {pendingQuestions ? (
+                  {pendingQuestions && pendingQuestionsMessage ? (
                     <QuestionPopupCard
                       questions={pendingQuestions}
                       disabled={loading || Boolean(streamingMsgId)}
-                      onSubmit={(formatted) => void sendMessage(formatted)}
-                      onSkip={() => void sendMessage("Skip tanya, langsung pakai asumsi terbaikmu.")}
+                      onSubmit={(answers, formatted) =>
+                        void sendMessage(formatted, undefined, {
+                          questionReply: {
+                            messageId: pendingQuestionsMessage.id,
+                            answers,
+                          },
+                        })
+                      }
+                      onSkip={() =>
+                        void sendMessage("Skip tanya, langsung pakai asumsi terbaikmu.", undefined, {
+                          questionReply: {
+                            messageId: pendingQuestionsMessage.id,
+                            skipped: true,
+                            answers: [],
+                          },
+                        })
+                      }
                     />
                   ) : null}
                   {composer}

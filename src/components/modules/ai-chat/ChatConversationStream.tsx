@@ -17,8 +17,9 @@ import {
   Pencil,
   RotateCcw,
 } from "lucide-react";
-import { AiThinkingTrace } from "@/components/ui/AiThinkingTrace";
+import { AiThinkingTrace, extractTraceMediaLinks } from "@/components/ui/AiThinkingTrace";
 import { AiMessageMarkdown } from "@/components/ui/AiMessageMarkdown";
+import { QuestionResultCard } from "./QuestionResultCard";
 import { fileExtLabel, formatBytes, getFollowUpSuggestions, type ToolId } from "./chat-config";
 import {
   collectUsedSources,
@@ -302,6 +303,21 @@ const ChatMessageRow = memo(function ChatMessageRow({
   const hasSources = usedSources.length > 0;
   const showRightCard = hasSources && !isSourcesDismissed;
   const isEditing = editingMsgId === m.id;
+  const generatedMedia = useMemo(() => {
+    if (m.role !== "assistant" || !m.trace || m.trace.length === 0) return [];
+    const seen = new Set<string>();
+    const out: Array<{ url: string; title: string; meta?: string }> = [];
+    for (const node of m.trace) {
+      if (node.type !== "tool") continue;
+      for (const item of extractTraceMediaLinks(node.links)) {
+        if (!item.url.startsWith("/api/media/") || seen.has(item.url)) continue;
+        seen.add(item.url);
+        out.push(item);
+        if (out.length >= 12) return out;
+      }
+    }
+    return out;
+  }, [m.role, m.trace]);
 
   const rowClasses = `group/msg mx-auto flex w-full ${
     !isStreamingThis ? "ai-msg-settled" : ""
@@ -331,7 +347,34 @@ const ChatMessageRow = memo(function ChatMessageRow({
           <AiThinkingTrace
             nodes={m.trace && m.trace.length > 0 ? m.trace : liveNodes}
             isWorking={isStreamingThis}
+            onOpenImage={onOpenImage}
           />
+        ) : null}
+
+        {m.role === "assistant" && generatedMedia.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {generatedMedia.map((img) => (
+              <button
+                key={img.url}
+                type="button"
+                onClick={() => onOpenImage({ url: img.url, name: img.title })}
+                aria-label={`Buka gambar ${img.title}`}
+                className="group relative aspect-[4/5] w-full cursor-pointer overflow-hidden rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#BE2930]/60"
+              >
+                <img
+                  src={img.url}
+                  alt={img.title}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-2.5 pb-2 pt-6">
+                  <span className="truncate block text-[11px] font-medium leading-tight text-white">
+                    {img.title}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
         ) : null}
 
         {isStreamingThis && streamStore ? (
@@ -441,6 +484,13 @@ const ChatMessageRow = memo(function ChatMessageRow({
             m.referencedPosts.length > 0 &&
             !isStreamingThis ? (
               <ReferencedPostsStrip posts={m.referencedPosts} variant="assistant" />
+            ) : null}
+
+            {m.role === "assistant" && m.questionStatus && !isStreamingThis ? (
+              <QuestionResultCard
+                answers={m.questionAnswers}
+                status={m.questionStatus}
+              />
             ) : null}
 
             {m.actions && m.actions.length > 0 && !isStreamingThis ? (
@@ -707,6 +757,7 @@ export function ChatConversationStream({
           ) : null}
 
           {messages.map((m, msgIdx) => {
+            if (m.role === "user" && m.hiddenFromBubble) return null;
             const isStreamingThis = streamingMsgId === m.id;
             const isLastAssistant =
               !loading &&

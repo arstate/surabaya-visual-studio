@@ -75,6 +75,20 @@ export const referencedPostHintSchema = z.object({
   accountLabel: z.string().max(80).optional(),
 });
 
+export const questionAnswerItemSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  header: z.string().trim().min(1).max(40),
+  question: z.string().trim().min(1).max(280),
+  answers: z.array(z.string().trim().min(1).max(200)).max(8),
+  skipped: z.boolean().optional(),
+});
+
+export const questionReplySchema = z.object({
+  messageId: z.string().trim().min(1).max(80),
+  skipped: z.boolean().optional(),
+  answers: z.array(questionAnswerItemSchema).max(5),
+});
+
 export const chatRequestSchema = z.object({
   sessionId: z.string().trim().min(1).max(80).optional(),
   activeProjectId: z.string().trim().max(80).nullable().optional(),
@@ -83,6 +97,7 @@ export const chatRequestSchema = z.object({
   selectedPostCodes: z.array(z.string().trim().min(2).max(200)).max(12).optional(),
   selectedPostsMeta: z.array(referencedPostHintSchema).max(12).optional(),
   replaceFromMessageId: z.string().trim().min(1).max(80).optional(),
+  questionReply: questionReplySchema.optional(),
   stream: z.boolean().optional(),
   tool: z.enum(ALLOWED_TOOL_IDS).nullable().optional(),
   skills: z.array(z.string().trim().min(1).max(40)).max(3).optional(),

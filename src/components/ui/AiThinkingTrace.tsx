@@ -1,8 +1,23 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Brain, ChevronDown, Database, Wrench } from "lucide-react";
-import type { ChatTraceNode } from "@/types/studio";
+import { ArrowRight, Brain, ChevronDown, Database, Image as ImageIcon, Wrench } from "lucide-react";
+import { safeThumbUrl } from "@/components/modules/ai-chat/ResponseInspectorCards";
+import type { ChatTraceLink, ChatTraceNode } from "@/types/studio";
+
+export function extractTraceMediaLinks(links?: ChatTraceLink[]): Array<{ url: string; title: string; meta?: string }> {
+  if (!links || links.length === 0) return [];
+  const out: Array<{ url: string; title: string; meta?: string }> = [];
+  const seen = new Set<string>();
+  for (const l of links) {
+    const thumb = safeThumbUrl(l.thumb);
+    if (!thumb || seen.has(thumb)) continue;
+    seen.add(thumb);
+    out.push({ url: thumb, title: l.title || "Pratinjau gambar", meta: l.meta });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
 
 const TRUNK_X = 12.5;
 const BEND_R = 6;
@@ -92,6 +107,7 @@ const TraceRow = memo(function TraceRow({
   index,
   defaultOpen,
   isWorking,
+  onOpenImage,
 }: {
   node: ChatTraceNode;
   first: boolean;
@@ -99,6 +115,7 @@ const TraceRow = memo(function TraceRow({
   index: number;
   defaultOpen: boolean;
   isWorking: boolean;
+  onOpenImage?: (img: { url: string; name: string }) => void;
 }) {
   // Track open state and keep reasoning expanded automatically while working
   const [open, setOpen] = useState(defaultOpen);
@@ -114,7 +131,8 @@ const TraceRow = memo(function TraceRow({
   const isRunning = isWorking && node.status === "running";
   const failed = node.status === "error";
   const lines = node.lines ?? [];
-  const expandable = lines.length > 0;
+  const mediaLinks = useMemo(() => extractTraceMediaLinks(node.links), [node.links]);
+  const expandable = lines.length > 0 || mediaLinks.length > 0;
 
   useEffect(() => {
     if (isThought && open && viewportRef.current) {
@@ -227,12 +245,36 @@ const TraceRow = memo(function TraceRow({
               </div>
             </div>
           ) : (
-            <div className="my-1 rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 font-mono text-[11px] leading-[18px] text-[#141414]">
-              {lines.map((line, i) => (
-                <div key={i} className="truncate">
-                  {line}
+            <div className="my-1 space-y-2">
+              {lines.length > 0 ? (
+                <div className="rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 font-mono text-[11px] leading-[18px] text-[#141414]">
+                  {lines.map((line, i) => (
+                    <div key={i} className="truncate">
+                      {line}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : null}
+              {mediaLinks.length > 0 ? (
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+                  {mediaLinks.map((img) => (
+                    <button
+                      key={img.url}
+                      type="button"
+                      onClick={() => onOpenImage?.({ url: img.url, name: img.title })}
+                      aria-label={`Buka pratinjau ${img.title}`}
+                      className="group relative aspect-[4/5] w-full cursor-pointer overflow-hidden rounded-lg border border-[#EAE6E0] bg-[#F7F5F2] text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#BE2930]/60"
+                    >
+                      <img
+                        src={img.url}
+                        alt={img.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           )}
         </div>
@@ -245,10 +287,12 @@ export const AiThinkingTrace = memo(function AiThinkingTrace({
   nodes,
   isWorking = false,
   totalElapsedMs,
+  onOpenImage,
 }: {
   nodes: ChatTraceNode[];
   isWorking?: boolean;
   totalElapsedMs?: number;
+  onOpenImage?: (img: { url: string; name: string }) => void;
 }) {
   const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
   const timerRef = useRef<HTMLSpanElement>(null);
@@ -357,6 +401,7 @@ export const AiThinkingTrace = memo(function AiThinkingTrace({
               index={idx}
               defaultOpen={isWorking && node.type === "reasoning"}
               isWorking={isWorking}
+              onOpenImage={onOpenImage}
             />
           ))}
         </div>
