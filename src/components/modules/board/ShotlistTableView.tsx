@@ -12,11 +12,31 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
+import { CustomDropdown } from "@/components/ui/CustomDropdown";
 import { formatDurationHms } from "./board-utils";
 import type { StoryboardScene } from "@/types/studio";
 
-const SHOT_SIZE_OPTIONS = ["", "EWS", "WS", "MS", "MCU", "CU", "ECU", "OTS", "POV"];
-const MOVEMENT_OPTIONS = ["", "Static", "Handheld", "Gimbal", "Push-In", "Pull-Out", "Pan", "Tilt", "Drone", "Tracking"];
+const SHOT_SIZE_OPTIONS = ["", "EWS", "WS", "MS", "MCU", "CU", "ECU", "OTS", "POV"].map((v) => ({
+  value: v,
+  label: v || "—",
+}));
+const MOVEMENT_OPTIONS = [
+  "",
+  "Static",
+  "Handheld",
+  "Gimbal",
+  "Push-In",
+  "Pull-Out",
+  "Pan",
+  "Tilt",
+  "Drone",
+  "Tracking",
+].map((v) => ({ value: v, label: v || "—" }));
+const EXT_INT_OPTIONS: Array<{ value: "EXT" | "INT" | ""; label: string }> = [
+  { value: "", label: "—" },
+  { value: "EXT", label: "EXT" },
+  { value: "INT", label: "INT" },
+];
 
 export type ShotlistRowPatch = Partial<{
   move: "up" | "down";
@@ -349,34 +369,28 @@ export function ShotlistTableView({
                         />
                       </td>
                       <td className="px-1.5 py-2">
-                        <select
-                          aria-label={`${labelPrefix} — shot size`}
+                        <CustomDropdown
+                          ariaLabel={`${labelPrefix} — shot size`}
                           disabled={!editable}
                           value={row.shotSize || ""}
-                          onChange={(e) => void onPatchScene(row.id, { shotSize: e.target.value })}
-                          className="w-full rounded-lg border border-transparent bg-[#F7F5F2] px-1 py-1 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
-                        >
-                          {SHOT_SIZE_OPTIONS.map((opt) => (
-                            <option key={opt || "empty"} value={opt}>
-                              {opt || "—"}
-                            </option>
-                          ))}
-                        </select>
+                          options={SHOT_SIZE_OPTIONS}
+                          onChange={(val) => void onPatchScene(row.id, { shotSize: val })}
+                          portal
+                          size="sm"
+                          minMenuWidth={92}
+                        />
                       </td>
                       <td className="px-1.5 py-2">
-                        <select
-                          aria-label={`${labelPrefix} — pergerakan kamera`}
+                        <CustomDropdown
+                          ariaLabel={`${labelPrefix} — pergerakan kamera`}
                           disabled={!editable}
                           value={row.movement || ""}
-                          onChange={(e) => void onPatchScene(row.id, { movement: e.target.value })}
-                          className="w-full rounded-lg border border-transparent bg-[#F7F5F2] px-1 py-1 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
-                        >
-                          {MOVEMENT_OPTIONS.map((opt) => (
-                            <option key={opt || "empty"} value={opt}>
-                              {opt || "—"}
-                            </option>
-                          ))}
-                        </select>
+                          options={MOVEMENT_OPTIONS}
+                          onChange={(val) => void onPatchScene(row.id, { movement: val })}
+                          portal
+                          size="sm"
+                          minMenuWidth={128}
+                        />
                       </td>
                       <td className="px-1.5 py-2">
                         <input
@@ -403,21 +417,17 @@ export function ShotlistTableView({
                         />
                       </td>
                       <td className="px-1.5 py-2 text-center">
-                        <select
-                          aria-label={`${labelPrefix} — EXT atau INT`}
+                        <CustomDropdown
+                          ariaLabel={`${labelPrefix} — EXT atau INT`}
                           disabled={!editable}
-                          value={row.extInt || ""}
-                          onChange={(e) =>
-                            void onPatchScene(row.id, {
-                              extInt: e.target.value as "EXT" | "INT" | "",
-                            })
-                          }
-                          className="w-full rounded-lg border border-transparent bg-[#F7F5F2] px-1 py-1 font-mono text-[10.5px] font-bold text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
-                        >
-                          <option value="">—</option>
-                          <option value="EXT">EXT</option>
-                          <option value="INT">INT</option>
-                        </select>
+                          value={(row.extInt || "") as "EXT" | "INT" | ""}
+                          options={EXT_INT_OPTIONS}
+                          onChange={(val) => void onPatchScene(row.id, { extInt: val })}
+                          portal
+                          size="sm"
+                          minMenuWidth={84}
+                          triggerClassName="font-mono text-[10.5px] font-bold"
+                        />
                       </td>
                       <td className="space-y-1 px-1.5 py-2">
                         <input

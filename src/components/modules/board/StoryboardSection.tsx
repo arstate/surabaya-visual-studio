@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { CustomDropdown } from "@/components/ui/CustomDropdown";
 import { ProfileAvatar } from "@/components/ui/ProfileAvatar";
 import { ConfirmDeleteModal } from "@/components/ui/ConfirmDeleteModal";
 import { safeExternalUrl } from "@/lib/format";
@@ -776,49 +777,55 @@ export function StoryboardSection({
               </label>
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <label className="block sm:col-span-1">
+                <div className="block sm:col-span-1">
                   <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Model (Auto Rotasi)</span>
-                  <select
+                  <CustomDropdown
+                    ariaLabel="Model gambar AI"
                     value={visualModel}
-                    onChange={(e) => setVisualModel(e.target.value)}
-                    className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-2 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
-                  >
-                    {IMAGE_MODEL_OPTIONS.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={IMAGE_MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))}
+                    onChange={setVisualModel}
+                    portal
+                    size="sm"
+                    minMenuWidth={180}
+                    triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
+                  />
+                </div>
 
-                <label className="block">
+                <div className="block">
                   <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Gaya</span>
-                  <select
+                  <CustomDropdown
+                    ariaLabel="Gaya visual frame"
                     value={visualStyle}
-                    onChange={(e) => setVisualStyle(e.target.value as "free" | "storyboard" | "editorial" | "flat")}
-                    className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-2 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
-                  >
-                    {IMAGE_STYLE_OPTIONS.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={IMAGE_STYLE_OPTIONS.map((st) => ({
+                      value: st.id as "free" | "storyboard" | "editorial" | "flat",
+                      label: st.label,
+                    }))}
+                    onChange={setVisualStyle}
+                    portal
+                    size="sm"
+                    minMenuWidth={160}
+                    triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
+                  />
+                </div>
 
-                <label className="block">
+                <div className="block">
                   <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Rasio</span>
-                  <select
+                  <CustomDropdown
+                    ariaLabel="Rasio aspek frame"
                     value={visualAspect}
-                    onChange={(e) => setVisualAspect(e.target.value as "4:5" | "9:16" | "1:1" | "16:9")}
-                    className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-2.5 py-2 text-[11px] text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
-                  >
-                    <option value="4:5">4:5 (Feed)</option>
-                    <option value="9:16">9:16 (Reels)</option>
-                    <option value="1:1">1:1 (Persegi)</option>
-                    <option value="16:9">16:9 (Lanskap)</option>
-                  </select>
-                </label>
+                    options={[
+                      { value: "4:5", label: "4:5 (Feed)" },
+                      { value: "9:16", label: "9:16 (Reels)" },
+                      { value: "1:1", label: "1:1 (Persegi)" },
+                      { value: "16:9", label: "16:9 (Lanskap)" },
+                    ]}
+                    onChange={setVisualAspect}
+                    portal
+                    size="sm"
+                    minMenuWidth={140}
+                    triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
+                  />
+                </div>
               </div>
             </div>
 
@@ -917,19 +924,24 @@ export function StoryboardSection({
                       className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
                     />
                   </label>
-                  <label className="block">
+                  <div className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-[#141414]">
                       Mode Penulisan
                     </span>
-                    <select
+                    <CustomDropdown
+                      ariaLabel="Mode penulisan storyboard atau shotlist"
                       value={reviseWriteMode}
-                      onChange={(e) => setReviseWriteMode(e.target.value as "replace" | "append")}
-                      className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
-                    >
-                      <option value="replace">Ganti seluruh baris</option>
-                      <option value="append">Tambahkan di akhir (append)</option>
-                    </select>
-                  </label>
+                      options={[
+                        { value: "replace", label: "Ganti seluruh baris" },
+                        { value: "append", label: "Tambahkan di akhir (append)" },
+                      ]}
+                      onChange={setReviseWriteMode}
+                      portal
+                      size="sm"
+                      minMenuWidth={200}
+                      triggerClassName="rounded-xl border-[#EAE6E0] px-3 py-2 text-xs"
+                    />
+                  </div>
                 </div>
               ) : null}
 
