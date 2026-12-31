@@ -313,7 +313,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
         if (!item.url.startsWith("/api/media/") || seen.has(item.url)) continue;
         seen.add(item.url);
         out.push(item);
-        if (out.length >= 12) return out;
+        if (out.length >= 40) return out;
       }
     }
     return out;

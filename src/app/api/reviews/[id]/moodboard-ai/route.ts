@@ -27,6 +27,7 @@ function checkMoodboardRateLimit(profileId: string): boolean {
 const requestSchema = z.object({
   prompt: z.string().trim().max(500).optional(),
   targetCount: z.number().int().min(1).max(30).optional(),
+  replaceExisting: z.boolean().optional(),
 });
 
 export async function POST(
@@ -85,6 +86,7 @@ export async function POST(
         profile: activeProfile,
         prompt: parsed.data.prompt,
         targetCount: parsed.data.targetCount,
+        replaceExisting: parsed.data.replaceExisting,
         signal: req.signal,
       });
 

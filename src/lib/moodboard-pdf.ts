@@ -365,11 +365,18 @@ export function buildMoodboardHtmlFromItems(params: {
   items: MoodboardItem[];
 }): string {
   const { project, profile, items } = params;
+  const seenHex = new Set<string>();
   const palettes = items
     .filter((i) => i.kind === "palette" && i.hex)
+    .filter((i) => {
+      const h = i.hex!.trim().toUpperCase();
+      if (seenHex.has(h)) return false;
+      seenHex.add(h);
+      return true;
+    })
     .map((i) => ({
       name: i.title,
-      hex: i.hex!,
+      hex: i.hex!.trim().toUpperCase(),
       note: i.note || "",
     }));
 

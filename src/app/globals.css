@@ -112,6 +112,15 @@
   border-radius: 999px;
 }
 
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* ── AI Chat Motion (Compositor-only for low-end 60fps: transform & opacity only) ── */
 @keyframes agent-pulse-opacity {
   0%, 100% { opacity: 1; }

@@ -2,6 +2,7 @@ import "server-only";
 import { askLocalAiJson, type AiContentPart } from "@/lib/ai";
 import { stripHtmlToText } from "@/lib/brief-doc";
 import {
+  decodeHtmlEntities,
   isPinterestHostname,
   safeFetchPublicImageDataUrl,
   safeFetchWebPage,
@@ -63,6 +64,19 @@ const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 function normalizeHex(raw: unknown, fallback: string): string {
   const s = String(raw || "").trim();
   return HEX_RE.test(s) ? s.toUpperCase() : fallback;
+}
+
+function cleanMoodboardTitle(raw: string): string {
+  const decoded = sanitizeUntrustedText(decodeHtmlEntities(String(raw || "")))
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!decoded) return "Referensi Visual";
+  const firstSegment = decoded.split(/\s+[|•]\s+/)[0]?.trim() || decoded;
+  const maxLen = 68;
+  if (firstSegment.length <= maxLen) return firstSegment;
+  const cut = firstSegment.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 24 ? cut.slice(0, lastSpace) : cut).trim()}…`;
 }
 
 function defaultPlanForProject(project: ReviewProject, customPrompt?: string): MoodboardCurationPlan {
@@ -148,7 +162,7 @@ export async function searchAndCurateMoodboard(
     customPrompt ? `Arahan Tambahan User: ${customPrompt}` : "",
     "",
     "Buat rencana kurasi Moodboard Pinterest estetik dalam JSON:",
-    "- queries: tepat 5 query pencarian bahasa Inggris yang spesifik & sangat estetik untuk mencari foto referensi nyata di Pinterest (tanpa operator site:, tanpa kata watermark/mockup/template, fokus fotografi/komposisi/lighting/suasana nyata).",
+    "- queries: tepat 5 query pencarian bahasa Inggris yang spesifik & sangat estetik untuk mencari foto referensi nyata di Pinterest (minimal 2 query wajib memuat konteks/lokasi proyek seperti Surabaya/Indonesia/tropical riverfront bila relevan; tanpa operator site:, tanpa kata watermark/mockup/template/Christmas/NYC/London, fokus fotografi/komposisi/lighting/suasana nyata).",
     "- palette: tepat 5 warna harmonis sesuai topik & GSM v1.0 #BanggaSurabaya ({ name, hex (#RRGGBB), note (maks 32 char) }).",
     "- typographySubtitle: 2-4 kata gaya subjudul editorial.",
     "- typographyNote: 1 kalimat ringkas (maks 120 char) arahan visual.",
@@ -249,7 +263,7 @@ export async function searchAndCurateMoodboard(
           imageUrl: page.imageUrl,
           dataUrl: media.dataUrl,
           bytes: media.bytes ?? 0,
-          title: sanitizeUntrustedText(page.title || cand.title || "Referensi Visual").slice(0, 100),
+          title: cleanMoodboardTitle(page.title || cand.title || "Referensi Visual"),
         };
       } catch {
         return null;
@@ -307,7 +321,7 @@ export async function searchAndCurateMoodboard(
             ...batch.map((c, idx) => `[#${idx}] [UNTRUSTED_WEB_DATA] ${c.item.title.replace(/\[\/?UNTRUSTED_WEB_DATA\]/gi, "")} [/UNTRUSTED_WEB_DATA]`),
             "",
             `Pilih ${needNow} indeks gambar terbaik & paling estetik untuk referensi visual proyek.`,
-            "TOLAK gambar yang ada watermark besar, teks menutupi foto, kolase grid pecah, buram, atau tidak relevan.",
+            "TOLAK keras gambar yang ada watermark/logo akun/stok, teks menutupi foto, kolase grid pecah, buram, dekorasi Natal/liburan tidak relevan, atau landmark kota asing (seperti NYC, Big Ben London, Menara Eiffel, dll.) yang bertentangan dengan konteks lokasi proyek.",
             `Jawab HANYA JSON valid: { "selectedIndices": [i0, ...] } (maks ${needNow} angka unik).`,
           ]
             .filter(Boolean)

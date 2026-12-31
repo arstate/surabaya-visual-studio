@@ -14,7 +14,7 @@ export function extractTraceMediaLinks(links?: ChatTraceLink[]): Array<{ url: st
     if (!thumb || seen.has(thumb)) continue;
     seen.add(thumb);
     out.push({ url: thumb, title: l.title || "Pratinjau gambar", meta: l.meta });
-    if (out.length >= 12) break;
+    if (out.length >= 40) break;
   }
   return out;
 }

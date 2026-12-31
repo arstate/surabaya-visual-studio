@@ -45,6 +45,7 @@ export const PROJECT_STUDIO_TOOL_DEFINITIONS: AiToolDefinition[] = [
           projectId: { type: "string", description: "ID proyek target (opsional jika activeProjectId sudah terkunci)." },
           prompt: { type: "string", description: "Arahan vibe/gaya tambahan untuk kurasi moodboard." },
           targetCount: { type: "number", description: "Jumlah foto referensi (1–30). Kosongkan agar otomatis mengikuti jumlah scene." },
+          replaceExisting: { type: "boolean", description: "Jika true, ganti item non-PDF lama setelah kurasi baru selesai." },
         },
       },
     },
@@ -105,6 +106,44 @@ export const PROJECT_STUDIO_TOOL_DEFINITIONS: AiToolDefinition[] = [
           },
         },
         required: ["sceneId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "generate_storyboard_frames_batch",
+      description:
+        "Generate visual frame AI secara batch untuk SELURUH shot yang belum punya frameUrl (atau daftar sceneIds tertentu). Wajib dipakai saat user meminta 'lengkapi storyboard', 'lengkapi semua', atau 'generate semua frame storyboard' agar tidak berhenti di 2–3 shot kunci saja.",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "ID proyek target (opsional jika activeProjectId sudah terkunci)." },
+          sceneIds: {
+            type: "array",
+            items: { type: "string" },
+            description: "Opsional daftar ID asli scene/shot (`sb_...`). Kosongkan untuk men-generate semua shot yang belum punya frame.",
+          },
+          prompt: { type: "string", description: "Arahan visual global tambahan untuk semua shot (opsional)." },
+          style: {
+            type: "string",
+            enum: ["storyboard", "editorial", "flat", "free"],
+            description: "Gaya visual frame (bawaan storyboard sketsa hitam-putih).",
+          },
+          aspect: {
+            type: "string",
+            enum: ["4:5", "9:16", "1:1", "16:9"],
+            description: "Rasio aspek gambar (opsional, bawaan ikut format proyek).",
+          },
+          overwrite: {
+            type: "boolean",
+            description: "Jika true, timpa shot yang sudah punya frame (bawaan false).",
+          },
+          limit: {
+            type: "number",
+            description: "Maksimum shot yang di-generate dalam 1 batch (bawaan 20, maks 40).",
+          },
+        },
       },
     },
   },
@@ -178,11 +217,13 @@ export async function executeProjectStudioTool(
           ? Math.min(30, Math.floor(rawCount))
           : undefined;
 
+      const replaceExisting = Boolean(args.replaceExisting);
       const { curated, createdItems } = await curateAndSaveMoodboardWeb({
         project,
         profile: options.activeProfile,
         prompt,
         targetCount,
+        replaceExisting,
         signal: options.signal,
       });
 
@@ -368,7 +409,7 @@ export async function executeProjectStudioTool(
   }
 
   if (name === "generate_storyboard_frame") {
-    if (!consumeToolQuota(`frm:${profileId}`, 12)) {
+    if (!consumeToolQuota(`frm:${profileId}`, 30)) {
       throw new Error("Terlalu banyak generate frame dalam 1 menit. Tunggu sebentar lalu coba lagi.");
     }
     const sceneId = typeof args.sceneId === "string" ? args.sceneId.trim() : "";
@@ -427,6 +468,164 @@ export async function executeProjectStudioTool(
         durationMs: Date.now() - started,
       },
     };
+  }
+
+  if (name === "generate_storyboard_frames_batch") {
+    if (!consumeToolQuota(`frmb:${profileId}`, 4)) {
+      throw new Error("Terlalu banyak batch generate frame dalam 1 menit. Tunggu sebentar lalu coba lagi.");
+    }
+    const lockKey = `frmb:${profileId}:${project.id}`;
+    if (activeProfileLocks.has(lockKey)) {
+      throw new Error("Batch generate frame untuk proyek ini sedang berjalan.");
+    }
+    activeProfileLocks.add(lockKey);
+    try {
+      const { listStoryboardScenes } = await import("@/lib/sqlite");
+      const allScenes = listStoryboardScenes(project.id).filter((s) => s.kind !== "pdf");
+      const overwrite = Boolean(args.overwrite);
+      const limit = Math.min(40, Math.max(1, Math.floor(Number(args.limit) || 20)));
+      const style =
+        args.style === "editorial" || args.style === "flat" || args.style === "free"
+          ? args.style
+          : "storyboard";
+      const aspect =
+        args.aspect === "4:5" || args.aspect === "9:16" || args.aspect === "1:1" || args.aspect === "16:9"
+          ? args.aspect
+          : undefined;
+      const globalPrompt =
+        typeof args.prompt === "string" && args.prompt.trim()
+          ? args.prompt.trim().slice(0, 1200)
+          : undefined;
+
+      const requestedIds = Array.isArray(args.sceneIds)
+        ? Array.from(
+            new Set(
+              args.sceneIds
+                .map((x) => (typeof x === "string" ? x.trim() : ""))
+                .filter((id) => id && /^[a-z0-9_-]+$/i.test(id)),
+            ),
+          )
+        : [];
+
+      const candidates = requestedIds.length > 0
+        ? allScenes.filter((s) => requestedIds.includes(s.id) && (overwrite || !s.frameUrl))
+        : allScenes.filter((s) => overwrite || !s.frameUrl);
+
+      const targets = candidates.slice(0, limit);
+      if (targets.length === 0) {
+        return {
+          result: {
+            ok: true,
+            projectId: project.id,
+            projectCode: project.code,
+            totalTargets: 0,
+            generatedCount: 0,
+            failedCount: 0,
+            remainingWithoutFrame: allScenes.filter((s) => !s.frameUrl).length,
+            note: "Semua shot target sudah memiliki frameUrl. Set overwrite=true jika ingin mengganti.",
+          },
+          suggestedAction: {
+            type: "navigate",
+            target: "review",
+            payload: `${project.id}?tab=storyboard`,
+            label: `Lihat Frame ${project.code}`,
+          },
+          traceNode: {
+            id: `tool-frmb-${Date.now()}`,
+            type: "tool",
+            label: `Batch Frame ${project.code}`,
+            detail: "0 shot baru · semua sudah ada",
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+
+      const generated: Array<{ sceneId: string; title: string; frameUrl: string; model: string }> = [];
+      const failed: Array<{ sceneId: string; title: string; error: string }> = [];
+      let cursor = 0;
+      const concurrency = Math.min(3, targets.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (cursor < targets.length) {
+          if (options.signal?.aborted) break;
+          const scene = targets[cursor++];
+          try {
+            const perPrompt = globalPrompt
+              ? [scene.visual || scene.title, globalPrompt].filter(Boolean).join(". ")
+              : undefined;
+            const out = await generateProjectStoryboardFrame({
+              project,
+              sceneId: scene.id,
+              prompt: perPrompt,
+              style,
+              aspect,
+              signal: options.signal,
+            });
+            if (out.scene.frameUrl) {
+              generated.push({
+                sceneId: out.scene.id,
+                title: out.scene.title,
+                frameUrl: out.scene.frameUrl,
+                model: out.model,
+              });
+            }
+          } catch (err) {
+            failed.push({
+              sceneId: scene.id,
+              title: scene.title,
+              error: err instanceof Error ? err.message : "Gagal generate frame.",
+            });
+          }
+        }
+      });
+      await Promise.all(workers);
+
+      const refreshed = listStoryboardScenes(project.id).filter((s) => s.kind !== "pdf");
+      const remainingWithoutFrame = refreshed.filter((s) => !s.frameUrl).length;
+      const frameLinks = compactTraceLinks(
+        generated.map((g) =>
+          makeTraceLink(g.title, g.frameUrl, {
+            source: project.code,
+            kind: "data",
+            meta: `${style} · ${g.model}`,
+            thumb: g.frameUrl,
+            allowInternal: true,
+          }),
+        ),
+        40,
+      );
+
+      return {
+        result: {
+          ok: generated.length > 0 || failed.length === 0,
+          projectId: project.id,
+          projectCode: project.code,
+          totalTargets: targets.length,
+          generatedCount: generated.length,
+          failedCount: failed.length,
+          remainingWithoutFrame,
+          generated,
+          failed,
+        },
+        suggestedAction: {
+          type: "navigate",
+          target: "review",
+          payload: `${project.id}?tab=storyboard`,
+          label: `Lihat Frame ${project.code}`,
+        },
+        traceNode: {
+          id: `tool-frmb-${Date.now()}`,
+          type: "tool",
+          label: `Batch Frame ${project.code}`,
+          detail: `${generated.length}/${targets.length} dibuat${failed.length > 0 ? ` · ${failed.length} gagal` : ""}`,
+          links: frameLinks.length > 0 ? frameLinks : undefined,
+          status: generated.length === 0 && failed.length > 0 ? "error" : "done",
+          durationMs: Date.now() - started,
+        },
+      };
+    } finally {
+      activeProfileLocks.delete(lockKey);
+    }
   }
 
   throw new Error(`Project studio tool tidak dikenal: ${name}`);

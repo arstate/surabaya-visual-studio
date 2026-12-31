@@ -512,7 +512,7 @@ export function ReviewDetailClient({
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white lg:[contain:layout_size]">
         {/* Top bar */}
-        <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-t-[24px] border-b border-[#EAE6E0] bg-white px-4 py-3.5 sm:px-6 sm:py-4">
+        <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-t-[24px] border-b border-[#EAE6E0] bg-white px-4 py-3 sm:px-6 sm:py-3">
           <div className="flex items-center gap-2.5 min-w-0 sm:gap-3">
             <button
               type="button"
@@ -649,11 +649,11 @@ export function ReviewDetailClient({
         </header>
 
         {/* Pinned production stepper: 01 Brief -> 02 Moodboard -> 03 Storyboard -> 04 Proyek Final */}
-        <div className="shrink-0 border-b border-[#EAE6E0] bg-white px-4 py-2.5 sm:px-6">
+        <div className="shrink-0 border-b border-[#EAE6E0] bg-white px-4 py-2 sm:px-6">
           <div
             role="tablist"
             aria-label="Tahap produksi proyek"
-            className="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-[#EAE6E0] bg-[#F7F5F2] p-1.5 sm:gap-1.5"
+            className="scrollbar-none flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-[#EAE6E0] bg-[#F7F5F2] p-1 sm:gap-1.5"
           >
             {(
               [

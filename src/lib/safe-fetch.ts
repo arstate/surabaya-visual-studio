@@ -1,6 +1,7 @@
 import "server-only";
 
 export {
+  decodeHtmlEntities,
   isPrivateOrReservedIp,
   isBlockedHostname,
   isPinterestHostname,

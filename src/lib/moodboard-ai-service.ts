@@ -10,6 +10,30 @@ import type { MoodboardItem, PublicUserProfile, ReviewProject } from "@/types/st
 
 const MEDIA_ROOT = path.join(process.cwd(), "data", "media");
 
+function hexDistance(a: string, b: string): number {
+  const pa = a.replace("#", "");
+  const pb = b.replace("#", "");
+  if (pa.length !== 6 || pb.length !== 6) return 999;
+  const dr = parseInt(pa.slice(0, 2), 16) - parseInt(pb.slice(0, 2), 16);
+  const dg = parseInt(pa.slice(2, 4), 16) - parseInt(pb.slice(2, 4), 16);
+  const db = parseInt(pa.slice(4, 6), 16) - parseInt(pb.slice(4, 6), 16);
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function safeUnlinkMoodboardMedia(projectId: string, rawUrl?: string): void {
+  if (!rawUrl || !isValidProjectId(projectId)) return;
+  const prefix = `/api/media/${encodeURIComponent(projectId)}/`;
+  const cleanUrl = rawUrl.split("?")[0].split("#")[0];
+  if (!cleanUrl.startsWith(prefix)) return;
+  const filename = cleanUrl.slice(prefix.length);
+  if (!/^mb-img-[a-z0-9-]+\.(png|jpg|jpeg|webp|gif)$/i.test(filename)) return;
+  try {
+    unlinkSync(path.join(MEDIA_ROOT, path.basename(projectId), filename));
+  } catch {
+    // ignore missing file
+  }
+}
+
 function persistDataUrlToMedia(projectId: string, dataUrl: string): { url: string; diskPath: string } | null {
   if (!isValidProjectId(projectId)) return null;
   const m = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
@@ -32,13 +56,14 @@ export async function curateAndSaveMoodboardWeb(params: {
   profile: PublicUserProfile;
   prompt?: string;
   targetCount?: number;
+  replaceExisting?: boolean;
   signal?: AbortSignal;
 }): Promise<{
   curated: MoodboardCurationResult;
   createdItems: MoodboardItem[];
   moodboard: MoodboardItem[];
 }> {
-  const { project, profile, prompt, signal } = params;
+  const { project, profile, prompt, replaceExisting = false, signal } = params;
   // Auto-scale photo count to unique scenes when user didn't pass an explicit targetCount
   const scenes = listStoryboardScenes(project.id).filter((s) => s.kind !== "pdf");
   const uniqueSceneCount = new Set(scenes.map((s) => s.sceneNumber ?? s.order)).size;
@@ -48,16 +73,29 @@ export async function curateAndSaveMoodboardWeb(params: {
       : Math.min(18, Math.max(5, uniqueSceneCount));
 
   const curated = await searchAndCurateMoodboard(project, prompt, resolvedTarget, signal);
+  const existingItems = listMoodboardItems(project.id);
+  const previousToRemove = replaceExisting
+    ? existingItems.filter((it) => it.kind !== "pdf")
+    : [];
+  const existingPaletteHexes = (replaceExisting ? [] : existingItems)
+    .filter((it) => it.kind === "palette" && it.hex)
+    .map((it) => String(it.hex).toUpperCase());
+
   const createdItems: MoodboardItem[] = [];
   const writtenFiles: string[] = [];
 
   try {
+    const addedHexes: string[] = [...existingPaletteHexes];
     for (const sw of curated.plan.palette) {
+      const upperHex = sw.hex.trim().toUpperCase();
+      // Skip duplicate or near-identical hexes (e.g. #F6BA42 vs #F5B800, #FFFFFF vs #F4F6F9)
+      if (addedHexes.some((h) => h === upperHex || hexDistance(h, upperHex) < 28)) continue;
+      addedHexes.push(upperHex);
       createdItems.push(
         insertMoodboardItem(project.id, {
           kind: "palette",
           title: sw.name.slice(0, 120),
-          hex: sw.hex,
+          hex: upperHex,
           note: sw.note.slice(0, 800),
           createdById: profile.id,
           createdBy: profile.name,
@@ -119,6 +157,18 @@ export async function curateAndSaveMoodboardWeb(params: {
       }
     }
     throw err;
+  }
+
+  // Delete old non-PDF items only after all new curated items are safely saved
+  if (previousToRemove.length > 0 && createdItems.length > 0) {
+    for (const old of previousToRemove) {
+      try {
+        deleteMoodboardItem(project.id, old.id);
+        safeUnlinkMoodboardMedia(project.id, old.url);
+      } catch {
+        // ignore cleanup error
+      }
+    }
   }
 
   return {

@@ -308,6 +308,14 @@ export function decodeHtmlEntities(s: string): string {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&lsquo;/gi, "‘")
+    .replace(/&rsquo;/gi, "’")
+    .replace(/&ldquo;/gi, "“")
+    .replace(/&rdquo;/gi, "”")
     .replace(/&#(\d+);/g, (_, n) => {
       const code = Number(n);
       return isSafeUnicodeScalar(code) ? String.fromCodePoint(code) : "";

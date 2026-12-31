@@ -271,7 +271,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "get_project_detail",
       description:
-        "Baca detail lengkap satu proyek review (judul, kode, brief, storyboard beserta scene.id/hasFrame/frameUrl, moodboard beserta url gambar, status, skor, PIC, OPD, & komentar). Wajib dipanggil sebelum generate_storyboard_frame jika belum tahu sceneId asli.",
+        "Baca detail lengkap satu proyek review (judul, kode, brief, storyboard beserta scene.id/hasFrame/frameUrl, moodboard beserta url gambar, status, skor, PIC, OPD, & komentar). Wajib dipanggil sebelum generate_storyboard_frame / generate_storyboard_frames_batch jika belum tahu sceneId asli.",
       parameters: {
         type: "object",
         properties: {
@@ -516,7 +516,7 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "ask_user_questions",
       description:
-        "Tampilkan popup pertanyaan interaktif ala OpenCode kepada user sebelum menyusun skrip/shotlist/brief/konsep produksi lengkap atau sebelum memanggil tool mutasi proyek (`create_project`, `curate_moodboard`, `update_project_brief_storyboard`, `generate_storyboard_frame`). Gunakan saat detail penting belum jelas (durasi, audio/VO, sumber visual, tujuan/CTA, rasio, target editing, simpan ke proyek vs teks chat). Setelah memanggil tool ini, tunggu jawaban user dan jangan mengarang skrip penuh.",
+        "Tampilkan popup pertanyaan interaktif ala OpenCode kepada user sebelum menyusun skrip/shotlist/brief/konsep produksi lengkap atau sebelum memanggil tool mutasi proyek (`create_project`, `curate_moodboard`, `update_project_brief_storyboard`, `generate_storyboard_frame`, `generate_storyboard_frames_batch`). Gunakan saat detail penting belum jelas (durasi, audio/VO, sumber visual, tujuan/CTA, rasio, target editing, simpan ke proyek vs teks chat). Setelah memanggil tool ini, tunggu jawaban user dan jangan mengarang skrip penuh.",
       parameters: {
         type: "object",
         properties: {

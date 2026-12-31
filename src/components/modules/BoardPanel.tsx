@@ -249,7 +249,11 @@ export function BoardPanel({
     return ok;
   };
 
-  const curateMoodboard = async (prompt?: string, targetCount?: number): Promise<boolean> => {
+  const curateMoodboard = async (
+    prompt?: string,
+    targetCount?: number,
+    replaceExisting?: boolean,
+  ): Promise<boolean> => {
     const targetProjId = project.id;
     setGeneratingMoodboard(true);
     onError("");
@@ -260,6 +264,7 @@ export function BoardPanel({
         body: JSON.stringify({
           prompt: prompt?.trim() || undefined,
           targetCount,
+          replaceExisting: Boolean(replaceExisting),
         }),
       });
       const json = await res.json().catch(() => ({}));
