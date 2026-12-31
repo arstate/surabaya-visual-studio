@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+
 import {
   CheckCircle2,
   CircleDashed,
@@ -77,14 +80,29 @@ export function PerformaSyncModal(props: PerformaSyncModalProps) {
     onStopSync,
   } = props;
 
-  if (!open) return null;
+  const [mounted, setMounted] = useState(false);
 
-  return (
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!open || syncing) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [open, syncing, onClose]);
+
+  if (!open || !mounted || typeof document === "undefined") return null;
+
+  return createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget && !syncing) onClose();
           }}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/50 p-4"
+          className="ai-backdrop-in fixed inset-0 z-[120] flex items-center justify-center bg-[#141414]/50 p-4"
         >
         <section
           role="dialog"
@@ -333,6 +351,7 @@ export function PerformaSyncModal(props: PerformaSyncModalProps) {
             </div>
           ) : null}
         </section>
-        </div>
+        </div>,
+    document.body,
   );
 }
