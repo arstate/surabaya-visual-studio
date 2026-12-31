@@ -1,6 +1,5 @@
 import "server-only";
 import {
-  isPinterestHostname,
   safeBrowserIgProfile,
   safeFetchIgEmbed,
   safeFetchWebPage,
@@ -15,12 +14,7 @@ import {
   compactTraceLinks,
   extractIgShortcode,
   fetchUrlRateBucket,
-  igEmbedRateBucket,
-  isPinterestUrl,
   makeTraceLink,
-  safeTraceThumb,
-  safeTraceUrl,
-  stripUntrustedTag,
   trimTraceQuery,
   webSearchRateBucket,
 } from "./helpers";

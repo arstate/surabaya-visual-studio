@@ -346,8 +346,10 @@ export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> 
         const resolvedImg = new URL(rawImg, pageRes.url);
         if (
           (resolvedImg.protocol === "https:" || resolvedImg.protocol === "http:") &&
+          ALLOWED_PORTS.has(resolvedImg.port) &&
           !resolvedImg.username &&
-          !resolvedImg.password
+          !resolvedImg.password &&
+          !isBlockedHostname(resolvedImg.hostname)
         ) {
           imageUrl = resolvedImg.toString();
         }
@@ -392,7 +394,13 @@ export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> 
         if (rendered.imageUrl && !imageUrl) {
           try {
             const imgU = new URL(rendered.imageUrl);
-            if ((imgU.protocol === "http:" || imgU.protocol === "https:") && !imgU.username && !imgU.password) {
+            if (
+              (imgU.protocol === "http:" || imgU.protocol === "https:") &&
+              ALLOWED_PORTS.has(imgU.port) &&
+              !imgU.username &&
+              !imgU.password &&
+              !isBlockedHostname(imgU.hostname)
+            ) {
               imageUrl = imgU.toString();
             }
           } catch {

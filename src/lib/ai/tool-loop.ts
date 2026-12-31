@@ -20,7 +20,6 @@ import {
   type AiThinkingLevel,
   type AiToolCall,
   type AiToolDef,
-  type LocalAiModelId,
   type LocalAiModelOption,
 } from "./config";
 import {
@@ -30,7 +29,6 @@ import {
   resolveAiProviders,
   resolveCandidateModels,
   resolveEffectiveThinking,
-  resolveThinkingForModel,
 } from "./providers";
 import {
   buildConversationMessages,

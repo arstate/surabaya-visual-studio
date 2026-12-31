@@ -1,16 +1,15 @@
 import "server-only";
 import { isValidProjectId } from "@/lib/format";
-import { listStoryboardScenes } from "@/lib/sqlite";
+import { listStoryboardScenes, MAX_SAFE_DURATION_SEC } from "@/lib/sqlite";
 import { curateAndSaveMoodboardWeb } from "@/lib/moodboard-ai-service";
 import {
   generateProjectStoryboardFrame,
   reviseProjectBrief,
   reviseProjectStoryboardOrShotlist,
 } from "@/lib/storyboard-ai-service";
-import { MAX_SAFE_DURATION_SEC } from "@/lib/sqlite";
 import { getProjectById } from "@/lib/store";
 import type { ChatTraceNode, PublicUserProfile, StudioUiCommand } from "@/types/studio";
-import type { AiToolDefinition } from "@/lib/ai-tools";
+import type { AiToolDefinition } from "./types";
 
 const RATE_WINDOW_MS = 60_000;
 const studioToolRateBuckets = new Map<string, number[]>();

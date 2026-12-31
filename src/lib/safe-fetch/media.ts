@@ -1,5 +1,4 @@
 import "server-only";
-import net from "node:net";
 import {
   ALLOWED_PORTS,
   DEFAULT_TIMEOUT_MS,

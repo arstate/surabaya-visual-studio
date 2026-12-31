@@ -2,7 +2,6 @@ import "server-only";
 import {
   ALLOWED_PORTS,
   decodeHtmlEntities,
-  extractMetaTag,
   isBlockedHostname,
   isSafeUnicodeScalar,
   sanitizeUntrustedText,

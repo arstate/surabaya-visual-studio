@@ -1,5 +1,5 @@
 import "server-only";
-import { isPinterestHostname, sanitizeUntrustedText } from "@/lib/safe-fetch";
+import { isBlockedHostname, isPinterestHostname, sanitizeUntrustedText } from "@/lib/safe-fetch";
 import type { ArchivePost, ChatTraceLink, ChatTraceLinkKind } from "@/types/studio";
 
 export function extractIgShortcode(input: string): string | null {
@@ -135,7 +135,15 @@ export function safeTraceThumb(raw: unknown): string | undefined {
   }
   try {
     const u = new URL(v);
-    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return undefined;
+    if (
+      (u.protocol !== "https:" && u.protocol !== "http:") ||
+      (u.port && u.port !== "80" && u.port !== "443") ||
+      u.username ||
+      u.password ||
+      isBlockedHostname(u.hostname)
+    ) {
+      return undefined;
+    }
     const host = u.hostname.toLowerCase();
     // Avoid broken hotlinks / proxy-only Instagram CDN URLs unless proxied by caller
     if (host.includes("cdninstagram.com") || host.includes("fbcdn.net")) {

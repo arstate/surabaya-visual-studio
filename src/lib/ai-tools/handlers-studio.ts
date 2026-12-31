@@ -14,7 +14,6 @@ import {
   compactTraceLinks,
   makeTraceLink,
   projectCreateRateBucket,
-  safeTraceUrl,
 } from "./helpers";
 import type { ContentCategory, ProjectKind, SlideFormat, StudioModule, StudioUiCommand } from "@/types/studio";
 import type { AiToolExecOptions, ToolExecResult } from "./types";

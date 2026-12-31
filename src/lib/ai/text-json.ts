@@ -5,12 +5,9 @@ import {
   clearTextModelCooldown,
   markTextModelCooldown,
   sortByCooldown,
-  type AiChatMessage,
   type AiContentPart,
-  type AiProviderKind,
   type AiTaskTier,
   type AiThinkingLevel,
-  type LocalAiModelId,
   type LocalAiModelOption,
 } from "./config";
 import {
@@ -20,7 +17,6 @@ import {
   resolveAiProviders,
   resolveCandidateModels,
   resolveEffectiveThinking,
-  resolveThinkingForModel,
 } from "./providers";
 
 export async function askLocalAiText(

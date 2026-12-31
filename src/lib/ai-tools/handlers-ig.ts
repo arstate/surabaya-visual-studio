@@ -10,7 +10,7 @@ import {
   saveReferenceItem,
 } from "@/lib/sqlite";
 import {
-  isPinterestHostname,
+  isBlockedHostname,
   safeFetchIgEmbed,
   safeFetchWebPage,
   safeWebSearchGeneral,
@@ -18,19 +18,13 @@ import {
 } from "@/lib/safe-fetch";
 import {
   allowIgEmbedLookup,
-  allowWebFetchLookup,
   checkProfileRateLimit,
   compactTraceLinks,
   extractIgShortcode,
   formatPostBrief,
-  isPinterestUrl,
   makeTraceLink,
   refSaveRateBucket,
-  safeTraceThumb,
-  safeTraceUrl,
-  trimTraceQuery,
 } from "./helpers";
-import type { ChatTraceLink } from "@/types/studio";
 import type { AiToolExecOptions, ToolExecResult } from "./types";
 
 export async function executeIgTool(
@@ -594,7 +588,13 @@ export async function executeIgTool(
           if (v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\")) return v;
           try {
             const u = new URL(v);
-            return u.protocol === "https:" && !u.username && !u.password ? u.toString() : undefined;
+            return u.protocol === "https:" &&
+              (!u.port || u.port === "443") &&
+              !u.username &&
+              !u.password &&
+              !isBlockedHostname(u.hostname)
+              ? u.toString()
+              : undefined;
           } catch {
             return undefined;
           }
@@ -605,7 +605,11 @@ export async function executeIgTool(
           if (!v) return undefined;
           try {
             const u = new URL(v);
-            return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password
+            return (u.protocol === "https:" || u.protocol === "http:") &&
+              (!u.port || u.port === "80" || u.port === "443") &&
+              !u.username &&
+              !u.password &&
+              !isBlockedHostname(u.hostname)
               ? u.toString()
               : undefined;
           } catch {

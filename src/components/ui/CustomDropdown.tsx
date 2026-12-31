@@ -25,6 +25,7 @@ interface CustomDropdownProps<T extends string> {
   portal?: boolean;
   size?: "default" | "sm";
   minMenuWidth?: number;
+  portalZIndex?: number;
 }
 
 export function CustomDropdown<T extends string>({
@@ -42,6 +43,7 @@ export function CustomDropdown<T extends string>({
   portal = false,
   size = "default",
   minMenuWidth,
+  portalZIndex = 150,
 }: CustomDropdownProps<T>) {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
@@ -174,7 +176,7 @@ export function CustomDropdown<T extends string>({
               bottom: portalPos.bottom,
               width: portalPos.width,
               maxHeight: portalPos.maxHeight,
-              zIndex: 70,
+              zIndex: portalZIndex,
             }
           : undefined
       }

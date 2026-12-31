@@ -60,7 +60,6 @@ export interface AiProviderConfig {
   extraHeaders?: Record<string, string>;
 }
 
-let localKeyCache: { envPath: string; value: string; expiresAt: number } | null = null;
 export const textModelCooldown = new Map<string, number>();
 export const tierCursor: Record<AiTaskTier, number> = { lite: 0, balanced: 0, heavy: 0 };
 
