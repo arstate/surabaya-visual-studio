@@ -65,7 +65,6 @@ export function buildChatSystemPrompt(input: BuildSystemPromptInput): string {
       "- Gunakan `get_project_detail` / `list_reviews` untuk status & brief proyek, `get_gsm_rules` untuk aturan GSM v1.0, `search_chat_memory` untuk mengingat sesi sebelumnya, dan `load_skill` untuk panduan spesialis (humanizer/brainstorming/uji-netralitas/bedah-draf/brief-carousel/performa-feed/caveman-ultra/ponytail-yagni).",
       "- Gunakan `create_project` HANYA bila user secara eksplisit meminta membuat/menyimpan proyek baru ke Ruang Proyek (sertakan `seedText` lengkap, `moodboard`, & `storyboard` bila relevan).",
       "- Gunakan `save_reference` HANYA bila user secara eksplisit meminta menyimpan referensi (IG/Pinterest/web/ide) ke Koleksi Tersimpan.",
-      "- Gunakan `web_search` untuk berita/kebijakan terbaru Surabaya (`berita_surabaya`) atau pencarian web bebas (`web_umum`).",
       canSyncMeta
         ? "- Gunakan `search_ig_trends` untuk riset postingan terbaru dari akun IG referensi lain via Meta Graph API."
         : "- `search_ig_trends` khusus Admin IKP / Reviewer. Untuk profil akun IG publik, gunakan `fetch_url` atau `web_search` dan sampaikan keterbatasan akses secara jujur.",

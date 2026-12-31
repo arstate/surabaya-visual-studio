@@ -1,17 +1,8 @@
 import { z } from "zod";
-import { ALLOWED_MODULES } from "@/lib/ui-control";
-import type { ArchivePost, StudioModule, StudioUiCommand } from "@/types/studio";
+import type { StudioModule, StudioUiCommand } from "@/types/studio";
 
 export const ALLOWED_TOOL_IDS = ["feed", "brief", "idea", "sync", "ui"] as const;
 export const MAX_VISION_MEDIA = 4;
-
-export interface ResolvedContextPost {
-  post: ArchivePost;
-  refSource: "surabaya" | "koleksi" | "tren_ig" | "meta-live" | "ig-embed";
-  accountLabel?: string;
-  ideaNote?: string;
-  slidesNote?: string;
-}
 
 export const attachmentSchema = z.object({
   id: z.string().trim().min(1).max(80),
@@ -198,8 +189,13 @@ export function buildContextSuggestions(
 
 export function isInstagramHost(rawUrl: string): boolean {
   try {
-    const h = new URL(rawUrl).hostname.toLowerCase();
-    return h.endsWith("instagram.com") || h.endsWith("instagr.am");
+    const h = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, "");
+    return (
+      h === "instagram.com" ||
+      h.endsWith(".instagram.com") ||
+      h === "instagr.am" ||
+      h.endsWith(".instagr.am")
+    );
   } catch {
     return false;
   }

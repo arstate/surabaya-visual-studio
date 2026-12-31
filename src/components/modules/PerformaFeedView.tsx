@@ -1,67 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  RefreshCw,
-  Download,
-  Database,
-  CheckCircle2,
-  CircleDashed,
-  Clock,
-  Square,
-  Play,
-  SlidersHorizontal,
-  X,
-} from "lucide-react";
+import { RefreshCw, Download, Database, SlidersHorizontal } from "lucide-react";
 import { formatIdNumber, formatShortDateId } from "@/lib/format";
-import {
-  computeFeedAnalytics,
-  formatMonthLabel,
-  listAvailableMonths,
-} from "@/lib/feed-analytics";
-import { MonthDropdown } from "./performa/PerformaWidgets";
+import { computeFeedAnalytics, formatMonthLabel, listAvailableMonths } from "@/lib/feed-analytics";
+import { buildYearMonthOptions, enumerateMonths, shiftMonthsBack } from "./performa/date-utils";
+import { PerformaSyncModal } from "./performa/PerformaSyncModal";
+import { PerformaFilterBar } from "./performa/PerformaFilterBar";
 import { PerformaChartsAndPosts, PerformaKpiGrid } from "./performa/PerformaChartsAndPosts";
 import { IgPostInsightModal } from "./performa/IgPostInsightModal";
 import type { ArchivePost, FeedSyncPayload, MonthSyncStatus } from "@/types/studio";
-
-function buildYearMonthOptions(year: string): Array<{ key: string; label: string; shortLabel: string }> {
-  const out: Array<{ key: string; label: string; shortLabel: string }> = [];
-  for (let m = 1; m <= 12; m++) {
-    const key = `${year}-${String(m).padStart(2, "0")}`;
-    out.push({
-      key,
-      label: formatMonthLabel(key, false),
-      shortLabel: formatMonthLabel(key, true),
-    });
-  }
-  return out;
-}
-
-function shiftMonthsBack(ym: string, monthsBack: number): string {
-  const [y, m] = ym.split("-").map(Number);
-  const d = new Date(y, (m - 1) - monthsBack, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function enumerateMonths(fromMonth: string, toMonth: string): string[] {
-  const start = fromMonth <= toMonth ? fromMonth : toMonth;
-  const end = fromMonth <= toMonth ? toMonth : fromMonth;
-  const [sy, sm] = start.split("-").map(Number);
-  const [ey, em] = end.split("-").map(Number);
-  const list: string[] = [];
-  let y = sy;
-  let m = sm;
-  while (y < ey || (y === ey && m <= em)) {
-    list.push(`${y}-${String(m).padStart(2, "0")}`);
-    m += 1;
-    if (m > 12) {
-      m = 1;
-      y += 1;
-    }
-    if (list.length >= 24) break;
-  }
-  return list;
-}
 
 export function PerformaFeedView({
   feed,
@@ -565,401 +513,56 @@ export function PerformaFeedView({
         </div>
       </section>
 
-      {/* Staged Month-by-Month Sync Modal */}
-      {syncPanelOpen ? (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !syncing) setSyncPanelOpen(false);
-          }}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/50 p-4"
-        >
-        <section
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sinkronisasi Data Instagram"
-          className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[24px] border border-[#EAE6E0] bg-[#FCFBF9] p-5 shadow-2xl"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-[#141414]">
-                Sinkronisasi Data Instagram Bertahap (Per Bulan / 1 Tahun)
-              </h3>
-              <p className="mt-0.5 text-xs text-[#5C5752]">
-                Data ditarik per bulan dengan jeda aman. Bulan yang sudah lengkap dilewati otomatis.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSync(true)}
-                disabled={loading || syncing}
-                title="Segarkan cepat 200 post terbaru"
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3 text-[11px] font-semibold text-[#141414] hover:bg-[#F7F5F2] disabled:opacity-60 cursor-pointer"
-              >
-                <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-                <span>{loading ? "Menarik..." : "Tarik Cepat 200 Post"}</span>
-              </button>
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={() => setSyncPanelOpen(false)}
-                aria-label="Tutup panel tarik data"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#EAE6E0] bg-white text-[#5C5752] hover:text-[#141414] disabled:opacity-40 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
 
-          {/* Preset Buttons */}
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] font-semibold text-[#5C5752]">Preset cepat:</span>
-            {[
-              { label: "Bulan Ini", year: String(currentYearNum), from: currentMonthKey, to: currentMonthKey },
-              {
-                label: "3 Bulan Terakhir",
-                year: shiftMonthsBack(currentMonthKey, 2).slice(0, 4),
-                from: shiftMonthsBack(currentMonthKey, 2),
-                to: currentMonthKey,
-              },
-              {
-                label: "6 Bulan Terakhir",
-                year: shiftMonthsBack(currentMonthKey, 5).slice(0, 4),
-                from: shiftMonthsBack(currentMonthKey, 5),
-                to: currentMonthKey,
-              },
-              {
-                label: `1 Tahun Penuh (${syncYear})`,
-                year: syncYear,
-                from: `${syncYear}-01`,
-                to: syncYear === String(currentYearNum) ? currentMonthKey : `${syncYear}-12`,
-              },
-              {
-                label: `Jan–Jun ${syncYear}`,
-                year: syncYear,
-                from: `${syncYear}-01`,
-                to: `${syncYear}-06`,
-              },
-              {
-                label: `Jul–Des ${syncYear}`,
-                year: syncYear,
-                from: `${syncYear}-07`,
-                to: `${syncYear}-12`,
-              },
-            ].map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                disabled={syncing}
-                onClick={() => {
-                  setSyncYear(p.year);
-                  setSyncFrom(p.from);
-                  setSyncTo(p.to);
-                }}
-                className="rounded-full border border-[#EAE6E0] bg-white px-3 py-1 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930]/50 disabled:opacity-50 cursor-pointer"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+      <PerformaSyncModal
+        open={syncPanelOpen}
+        loading={loading}
+        syncing={syncing}
+        currentYearNum={currentYearNum}
+        currentMonthKey={currentMonthKey}
+        syncYear={syncYear}
+        syncFrom={syncFrom}
+        syncTo={syncTo}
+        skipComplete={skipComplete}
+        syncYearOptions={syncYearOptions}
+        syncMonthDropdownOptions={syncMonthDropdownOptions}
+        syncTargets={syncTargets}
+        syncProgress={syncProgress}
+        yearMonths={yearMonths}
+        syncSelectedMonths={syncSelectedMonths}
+        statusMap={statusMap}
+        onSync={onSync}
+        onClose={() => setSyncPanelOpen(false)}
+        onSelectSyncYear={handleSelectSyncYear}
+        onSetSyncYear={setSyncYear}
+        onSetSyncFrom={setSyncFrom}
+        onSetSyncTo={setSyncTo}
+        onSetSkipComplete={setSkipComplete}
+        onStartStagedSync={handleStartStagedSync}
+        onStopSync={() => {
+          stopRef.current = true;
+        }}
+      />
 
-          {/* Year + From / To Dropdowns + Skip Toggle + Start Button */}
-          <div className="mt-4 flex flex-wrap items-end gap-3">
-            <MonthDropdown
-              label="Tahun Arsip"
-              value={syncYear}
-              options={syncYearOptions}
-              onChange={handleSelectSyncYear}
-            />
-            <MonthDropdown
-              label="Dari Bulan"
-              value={syncFrom}
-              options={syncMonthDropdownOptions}
-              onChange={setSyncFrom}
-            />
-            <MonthDropdown
-              label="Sampai Bulan"
-              value={syncTo}
-              options={syncMonthDropdownOptions}
-              onChange={setSyncTo}
-            />
-            <label className="flex h-10 items-center gap-2 rounded-full border border-[#EAE6E0] bg-white px-3.5 text-xs font-medium text-[#141414] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={skipComplete}
-                onChange={(e) => setSkipComplete(e.target.checked)}
-                disabled={syncing}
-                className="h-3.5 w-3.5 accent-[#BE2930]"
-              />
-              <span>Lewati bulan yang sudah lengkap</span>
-            </label>
-            <div className="ml-auto flex items-center gap-2">
-              {syncing ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopRef.current = true;
-                  }}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#141414] px-4 text-xs font-semibold text-white hover:bg-[#333333] cursor-pointer"
-                >
-                  <Square className="h-3 w-3 fill-current" />
-                  <span>Berhenti</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleStartStagedSync()}
-                  disabled={syncTargets.length === 0}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#BE2930] px-4 text-xs font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-50 cursor-pointer"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>
-                    Mulai Tarik {syncTargets.length} Bulan
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <p className="mt-2.5 text-[11px] text-[#5C5752]">
-            Perkiraan kuota penarikan:{" "}
-            <strong className="font-mono text-[#141414]">
-              {syncTargets.length}–{syncTargets.length * 2}
-            </strong>{" "}
-            dari ~200/jam.
-            {syncProgress?.usagePct !== undefined
-              ? ` Pemakaian saat ini: ${syncProgress.usagePct}%.`
-              : ""}
-          </p>
-
-          {/* 12-Month SQLite Status Grid */}
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-            {yearMonths.map((m) => {
-              const st = statusMap.get(m.key);
-              const inRange = syncSelectedMonths.includes(m.key);
-              const isComplete = Boolean(st?.complete);
-              const hasPosts = (st?.postCount ?? 0) > 0;
-              return (
-                <button
-                  key={m.key}
-                  type="button"
-                  disabled={syncing}
-                  onClick={() => {
-                    setSyncFrom(m.key);
-                    setSyncTo(m.key);
-                  }}
-                  className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
-                    inRange
-                      ? "border-[#BE2930] bg-[#FCECEC]/70"
-                      : "border-[#EAE6E0] bg-white hover:bg-[#F7F5F2]"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span className="text-[11px] font-bold text-[#141414]">{m.shortLabel}</span>
-                    {isComplete ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#6DA06F]" />
-                    ) : hasPosts ? (
-                      <Clock className="h-3.5 w-3.5 text-[#F6BA42]" />
-                    ) : (
-                      <CircleDashed className="h-3.5 w-3.5 text-[#5C5752]/60" />
-                    )}
-                  </div>
-                  <span className="mt-1 text-[10px] text-[#5C5752]">
-                    {isComplete
-                      ? `Lengkap · ${st?.postCount ?? 0} post`
-                      : hasPosts
-                        ? `Parsial · ${st?.postCount ?? 0} post`
-                        : "Belum ditarik"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Live Progress Bar & Log */}
-          {syncProgress ? (
-            <div className="mt-4 rounded-xl border border-[#EAE6E0] bg-white p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#141414]">
-                  {syncing
-                    ? `Menarik ${formatMonthLabel(syncProgress.month, false)} (${syncProgress.current}/${syncProgress.total})`
-                    : `Selesai (${syncProgress.logs.length} bulan diproses)`}
-                </span>
-                <span className="font-mono text-[11px] text-[#5C5752] tabular-nums">
-                  {Math.round((syncProgress.current / Math.max(1, syncProgress.total)) * 100)}%
-                </span>
-              </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F2EFEA]">
-                <div
-                  className="h-full rounded-full bg-[#BE2930] transition-all"
-                  style={{
-                    width: `${Math.round((syncProgress.current / Math.max(1, syncProgress.total)) * 100)}%`,
-                  }}
-                />
-              </div>
-              {syncProgress.logs.length > 0 ? (
-                <div className="mt-3 max-h-36 space-y-1 overflow-y-auto text-[11px]">
-                  {syncProgress.logs.map((l, idx) => (
-                    <div
-                      key={`${l.month}-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F2EFEA] pb-1 last:border-b-0"
-                    >
-                      <span className="font-semibold text-[#141414]">
-                        {formatMonthLabel(l.month, true)}
-                        <span
-                          className={`ml-2 rounded-full px-2 py-0.5 text-[10px] ${
-                            l.ok ? "bg-[#EEF9F4] text-[#141414]" : "bg-[#FCECEC] text-[#8E1E24]"
-                          }`}
-                        >
-                          {l.status}
-                        </span>
-                      </span>
-                      <span className="text-[#5C5752]">{l.detail}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </section>
-        </div>
-      ) : null}
-
-      {/* Local Display Range Filter Bar (0 Meta API calls) */}
-      <section className="space-y-3 rounded-2xl border border-[#EAE6E0] bg-[#FCFBF9] p-3.5">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <MonthDropdown
-            label="Pilih Tahun"
-            value={displayYear}
-            options={displayYearOptions}
-            onChange={handleSelectDisplayYear}
-          />
-          <MonthDropdown
-            label="Dari Bulan"
-            value={rangeFrom}
-            options={displayOptions}
-            onChange={(val) => {
-              setRangeFrom(val);
-              if (val === "semua") {
-                setRangeTo("semua");
-                setDisplayYear("semua");
-              } else {
-                setDisplayYear(val.slice(0, 4));
-                if (rangeTo === "semua" || rangeTo.slice(0, 4) !== val.slice(0, 4)) setRangeTo(val);
-              }
-            }}
-          />
-          <MonthDropdown
-            label="Sampai Bulan"
-            value={rangeTo}
-            options={displayOptions}
-            onChange={(val) => {
-              setRangeTo(val);
-              if (val === "semua") {
-                setRangeFrom("semua");
-                setDisplayYear("semua");
-              } else {
-                if (rangeFrom === "semua") setRangeFrom(val);
-              }
-            }}
-          />
-          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
-            {[
-              { label: "Semua Data", action: applyDisplayAll, active: isAllPeriod },
-              {
-                label: `1 Tahun (${activeShortcutYear})`,
-                action: () => applyDisplayRange(`${activeShortcutYear}-01`, `${activeShortcutYear}-12`),
-                active:
-                  !isAllPeriod &&
-                  effFrom === `${activeShortcutYear}-01` &&
-                  effTo === `${activeShortcutYear}-12`,
-              },
-              {
-                label: "Jan–Mar",
-                title: "Triwulan 1 (Januari – Maret)",
-                action: () => applyDisplayRange(`${activeShortcutYear}-01`, `${activeShortcutYear}-03`),
-                active:
-                  !isAllPeriod &&
-                  effFrom === `${activeShortcutYear}-01` &&
-                  effTo === `${activeShortcutYear}-03`,
-              },
-              {
-                label: "Apr–Jun",
-                title: "Triwulan 2 (April – Juni)",
-                action: () => applyDisplayRange(`${activeShortcutYear}-04`, `${activeShortcutYear}-06`),
-                active:
-                  !isAllPeriod &&
-                  effFrom === `${activeShortcutYear}-04` &&
-                  effTo === `${activeShortcutYear}-06`,
-              },
-              {
-                label: "Jul–Sep",
-                title: "Triwulan 3 (Juli – September)",
-                action: () => applyDisplayRange(`${activeShortcutYear}-07`, `${activeShortcutYear}-09`),
-                active:
-                  !isAllPeriod &&
-                  effFrom === `${activeShortcutYear}-07` &&
-                  effTo === `${activeShortcutYear}-09`,
-              },
-              {
-                label: "Okt–Des",
-                title: "Triwulan 4 (Oktober – Desember)",
-                action: () => applyDisplayRange(`${activeShortcutYear}-10`, `${activeShortcutYear}-12`),
-                active:
-                  !isAllPeriod &&
-                  effFrom === `${activeShortcutYear}-10` &&
-                  effTo === `${activeShortcutYear}-12`,
-              },
-            ].map((q) => (
-              <button
-                key={q.label}
-                type="button"
-                title={q.title}
-                onClick={q.action}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-semibold cursor-pointer ${
-                  q.active
-                    ? "bg-[#141414] text-white"
-                    : "border border-[#EAE6E0] bg-white text-[#5C5752] hover:text-[#141414]"
-                }`}
-              >
-                {q.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Quick Pills for months already stored in SQLite */}
-        {visibleQuickMonths.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EAE6E0]/70 pt-2.5">
-            <span className="mr-1 text-[10.5px] font-semibold text-[#5C5752]">
-              Bulan tersimpan{displayYear !== "semua" ? ` (${displayYear})` : ""}:
-            </span>
-            {visibleQuickMonths.map((m) => {
-              const isActive = !isAllPeriod && effFrom === m.key && effTo === m.key;
-              return (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => (isActive ? applyDisplayAll() : applyDisplaySingleMonth(m.key))}
-                  className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold cursor-pointer ${
-                    isActive
-                      ? "bg-[#BE2930] text-white"
-                      : "border border-[#EAE6E0] bg-white text-[#5C5752] hover:border-[#BE2930]/40 hover:text-[#141414]"
-                  }`}
-                >
-                  {m.shortLabel} ({m.count})
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="border-t border-[#EAE6E0]/70 pt-2.5 text-[11px] text-[#5C5752]">
-            Belum ada data tersimpan untuk tahun {displayYear}. Klik{" "}
-            <strong className="text-[#141414]">Sinkron IG</strong> di atas lalu pilih{" "}
-            <strong className="text-[#141414]">Tahun {displayYear}</strong> untuk memuat datanya dari Instagram.
-          </p>
-        )}
-      </section>
+      <PerformaFilterBar
+        displayYear={displayYear}
+        displayYearOptions={displayYearOptions}
+        displayOptions={displayOptions}
+        rangeFrom={rangeFrom}
+        rangeTo={rangeTo}
+        effFrom={effFrom}
+        effTo={effTo}
+        isAllPeriod={isAllPeriod}
+        activeShortcutYear={activeShortcutYear}
+        visibleQuickMonths={visibleQuickMonths}
+        onSelectDisplayYear={handleSelectDisplayYear}
+        onSetDisplayYear={setDisplayYear}
+        onSetRangeFrom={setRangeFrom}
+        onSetRangeTo={setRangeTo}
+        onApplyAll={applyDisplayAll}
+        onApplyRange={applyDisplayRange}
+        onApplySingleMonth={applyDisplaySingleMonth}
+      />
 
       <PerformaKpiGrid
         analytics={analytics}

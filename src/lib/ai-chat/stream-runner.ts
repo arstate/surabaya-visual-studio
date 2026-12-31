@@ -129,10 +129,11 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
       } else {
         req.signal.addEventListener("abort", onReqAbort, { once: true });
       }
-        const cancelStream = () => {
-          closed = true;
-          streamCancelCtrl.abort();
-        };
+      const cancelStream = () => {
+        closed = true;
+        req.signal.removeEventListener("abort", onReqAbort);
+        streamCancelCtrl.abort();
+      };
         const streamBody = new ReadableStream<Uint8Array>({
           cancel() {
             cancelStream();
@@ -314,6 +315,11 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
                   durationMs: aiRes.durationMs,
                 });
               }
+            }
+            const lingeringReasoning = trace.find((t) => t.id === "reasoning" && t.status === "running");
+            if (lingeringReasoning) {
+              lingeringReasoning.status = "done";
+              lingeringReasoning.durationMs = aiRes.durationMs;
             }
 
             const rawActions = Array.isArray(aiRes.data?.actions) ? aiRes.data.actions : [];
