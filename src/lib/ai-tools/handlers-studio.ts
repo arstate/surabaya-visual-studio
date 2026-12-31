@@ -15,7 +15,7 @@ import {
   makeTraceLink,
   projectCreateRateBucket,
 } from "./helpers";
-import type { ContentCategory, ProjectKind, SlideFormat, StudioModule, StudioUiCommand } from "@/types/studio";
+import type { ChatQuestionItem, ContentCategory, ProjectKind, SlideFormat, StudioModule, StudioUiCommand } from "@/types/studio";
 import type { AiToolExecOptions, ToolExecResult } from "./types";
 
 export async function executeStudioTool(
@@ -489,6 +489,78 @@ export async function executeStudioTool(
               proj.moodboard?.length ? `Moodboard: ${proj.moodboard.length} item` : "",
               proj.storyboard?.length ? `Storyboard: ${proj.storyboard.length} scene` : "",
             ].filter(Boolean),
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+      case "ask_user_questions": {
+        const rawList = Array.isArray(args.questions) ? args.questions : [];
+        const questions: ChatQuestionItem[] = rawList
+          .slice(0, 5)
+          .map((item, idx) => {
+            if (!item || typeof item !== "object") return null;
+            const rec = item as Record<string, unknown>;
+            const header = String(rec.header || `Tanya ${idx + 1}`).trim().slice(0, 32);
+            const question = String(rec.question || "").trim().slice(0, 260);
+            const rawOpts = Array.isArray(rec.options) ? rec.options : [];
+            const optionsList = rawOpts
+              .slice(0, 5)
+              .map((opt) => {
+                if (!opt || typeof opt !== "object") return null;
+                const o = opt as Record<string, unknown>;
+                const label = String(o.label || "").trim().slice(0, 80);
+                if (!label) return null;
+                const description =
+                  typeof o.description === "string" && o.description.trim()
+                    ? o.description.trim().slice(0, 180)
+                    : undefined;
+                return { label, description };
+              })
+              .filter((x): x is NonNullable<typeof x> => x !== null);
+            if (!question || optionsList.length < 2) return null;
+            return {
+              id: `q_${idx + 1}`,
+              header: header || `Tanya ${idx + 1}`,
+              question,
+              options: optionsList,
+              multiple: Boolean(rec.multiple),
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+
+        if (questions.length === 0) {
+          return {
+            result: { ok: false, error: "Minimal 1 pertanyaan valid dengan minimal 2 opsi diperlukan." },
+            traceNode: {
+              id: `tool-ask-${Date.now()}`,
+              type: "action",
+              label: "Pertanyaan interaktif tidak valid",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+
+        const intro =
+          typeof args.intro === "string" && args.intro.trim()
+            ? args.intro.trim().slice(0, 280)
+            : "Sebelum lanjut menyusun konsep, bantu kunci beberapa detail dulu:";
+        return {
+          result: {
+            ok: true,
+            waitingForUser: true,
+            intro,
+            questionCount: questions.length,
+            message:
+              "Popup pertanyaan interaktif sudah ditampilkan ke user. BERHENTI sekarang dan tunggu jawaban user sebelum menulis skrip/shotlist/brief penuh.",
+          },
+          pendingQuestions: questions,
+          traceNode: {
+            id: `tool-ask-${Date.now()}`,
+            type: "action",
+            label: `Tanya user (${questions.length} pertanyaan)`,
+            detail: questions.map((q) => q.header).join(" · ").slice(0, 80),
             status: "done",
             durationMs: Date.now() - started,
           },

@@ -366,4 +366,5 @@ export function withDeadlineAndAbort<T>(
 export interface AiToolCallResult {
   output: unknown;
   attachImages?: Array<{ label: string; part: AiContentPart }>;
+  stopLoop?: boolean;
 }

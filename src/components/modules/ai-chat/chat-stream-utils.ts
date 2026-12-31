@@ -128,6 +128,10 @@ export function consumeSseChatStream(
       durationMs?: number;
       model?: string;
     }) => void;
+    onQuestionPrompt?: (ev: {
+      questions: NonNullable<ChatMessage["questions"]>;
+      intro?: string;
+    }) => void;
     onError?: (err: Record<string, unknown>) => void;
   },
 ): Promise<{ finalData: Record<string, unknown> | null; errorData: Record<string, unknown> | null }> {
@@ -170,6 +174,11 @@ export function consumeSseChatStream(
           ok: typeof payload.ok === "boolean" ? payload.ok : undefined,
           durationMs: typeof payload.durationMs === "number" ? payload.durationMs : undefined,
           model: typeof payload.model === "string" ? payload.model : undefined,
+        });
+      } else if (eventName === "question_prompt" && Array.isArray(payload.questions)) {
+        handlers.onQuestionPrompt?.({
+          questions: payload.questions as NonNullable<ChatMessage["questions"]>,
+          intro: typeof payload.intro === "string" ? payload.intro : undefined,
         });
       } else if (eventName === "error") {
         errorData = payload;

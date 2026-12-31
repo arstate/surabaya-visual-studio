@@ -272,6 +272,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
             options.signal?.addEventListener("abort", onOuterAbort, { once: true });
             let toolResponses: Array<{ role: "tool"; tool_call_id: string; name: string; content: string }>;
             const injectedImages: Array<{ label: string; part: AiContentPart }> = [];
+            let shouldStopLoop = false;
             try {
               toolResponses = await withDeadlineAndAbort(
                 Promise.all(
@@ -296,11 +297,15 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                       const isWrapped =
                         rawResult &&
                         typeof rawResult === "object" &&
-                        "output" in (rawResult as Record<string, unknown>) &&
-                        "attachImages" in (rawResult as Record<string, unknown>);
+                        ("attachImages" in (rawResult as Record<string, unknown>) ||
+                          "stopLoop" in (rawResult as Record<string, unknown>)) &&
+                        "output" in (rawResult as Record<string, unknown>);
                       const result = isWrapped
                         ? (rawResult as AiToolCallResult).output
                         : rawResult;
+                      if (isWrapped && (rawResult as AiToolCallResult).stopLoop) {
+                        shouldStopLoop = true;
+                      }
                       if (isWrapped && Array.isArray((rawResult as AiToolCallResult).attachImages)) {
                         for (const img of (rawResult as AiToolCallResult).attachImages ?? []) {
                           if (img?.part && injectedImages.length < 4) injectedImages.push(img);
@@ -362,6 +367,20 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
 
             if (options.signal?.aborted) return null;
             toolCallCount += executedCalls.length;
+            if (shouldStopLoop) {
+              clearTextModelCooldown(provider.kind, model);
+              if (mode === "auto") advanceModelCursor(model, tier);
+              return {
+                data: null,
+                rawText: accumulatedContent.trim(),
+                model,
+                provider: provider.kind,
+                reasoning: lastReasoning || undefined,
+                durationMs: Date.now() - startedAt,
+                thinking: effectiveThinking,
+                toolCallCount,
+              };
+            }
             messages.push(...toolResponses);
             if (injectedImages.length > 0) {
               messages.push({

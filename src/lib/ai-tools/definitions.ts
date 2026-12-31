@@ -500,4 +500,64 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "ask_user_questions",
+      description:
+        "Tampilkan popup pertanyaan interaktif ala OpenCode kepada user sebelum menyusun skrip/shotlist/brief/konsep produksi lengkap atau sebelum memanggil tool mutasi proyek (`create_project`, `curate_moodboard`, `update_project_brief_storyboard`, `generate_storyboard_frame`). Gunakan saat detail penting belum jelas (durasi, audio/VO, sumber visual, tujuan/CTA, rasio, target editing, simpan ke proyek vs teks chat). Setelah memanggil tool ini, tunggu jawaban user dan jangan mengarang skrip penuh.",
+      parameters: {
+        type: "object",
+        properties: {
+          intro: {
+            type: "string",
+            description: "1 kalimat singkat pembuka sebelum popup (opsional).",
+          },
+          questions: {
+            type: "array",
+            minItems: 1,
+            maxItems: 5,
+            items: {
+              type: "object",
+              properties: {
+                header: {
+                  type: "string",
+                  description: "Label tab pendek maks 24 karakter (mis. Durasi, Audio, Visual, Tujuan, Simpan).",
+                },
+                question: {
+                  type: "string",
+                  description: "Pertanyaan spesifik dan ringkas dalam Bahasa Indonesia.",
+                },
+                multiple: {
+                  type: "boolean",
+                  description: "true jika user boleh memilih lebih dari satu opsi.",
+                },
+                options: {
+                  type: "array",
+                  minItems: 2,
+                  maxItems: 5,
+                  items: {
+                    type: "object",
+                    properties: {
+                      label: {
+                        type: "string",
+                        description: "Teks opsi singkat (1–5 kata). Taruh '(Disarankan)' pada opsi terbaik.",
+                      },
+                      description: {
+                        type: "string",
+                        description: "Penjelasan ringkas konsekuensi opsi.",
+                      },
+                    },
+                    required: ["label"],
+                  },
+                },
+              },
+              required: ["header", "question", "options"],
+            },
+          },
+        },
+        required: ["questions"],
+      },
+    },
+  },
 ];

@@ -25,6 +25,7 @@ import { ChatSessionSidebar } from "./ai-chat/ChatSessionSidebar";
 import { ChatConversationStream } from "./ai-chat/ChatConversationStream";
 import { ChatComposer } from "./ai-chat/ChatComposer";
 import { LocalMcpDrawer } from "./ai-chat/LocalMcpDrawer";
+import { QuestionPopupCard } from "./ai-chat/QuestionPopupCard";
 import { useChatAttachments } from "./ai-chat/useChatAttachments";
 import { useSmoothStream } from "./ai-chat/useSmoothStream";
 import { useChatSessions } from "./ai-chat/useChatSessions";
@@ -399,6 +400,14 @@ export function AiChatView({
   });
 
   const activeSessionMeta = sessions.find((s) => s.id === activeSessionId);
+  const lastMessage = messages[messages.length - 1];
+  const pendingQuestions =
+    lastMessage &&
+    lastMessage.role === "assistant" &&
+    Array.isArray(lastMessage.questions) &&
+    lastMessage.questions.length > 0
+      ? lastMessage.questions
+      : null;
 
   const sessionSidebarContent = (
     <ChatSessionSidebar
@@ -736,6 +745,14 @@ export function AiChatView({
                     alignComposerLeft ? "xl:max-w-[calc(100%-356px)]" : "mx-auto max-w-[740px]"
                   }`}
                 >
+                  {pendingQuestions ? (
+                    <QuestionPopupCard
+                      questions={pendingQuestions}
+                      disabled={loading || Boolean(streamingMsgId)}
+                      onSubmit={(formatted) => void sendMessage(formatted)}
+                      onSkip={() => void sendMessage("Skip tanya, langsung pakai asumsi terbaikmu.")}
+                    />
+                  ) : null}
                   {composer}
                 </div>
               </div>

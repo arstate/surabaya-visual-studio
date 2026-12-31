@@ -4,6 +4,7 @@ import { getDb } from "./connection";
 import type {
   ChatAttachment,
   ChatMessage,
+  ChatQuestionItem,
   ChatReferencedPost,
   ChatSessionDetail,
   ChatSessionSummary,
@@ -103,6 +104,24 @@ function toChatMessage(r: RawAiMessageRow): ChatMessage {
     r.referenced_posts_json || "[]",
     undefined,
   );
+  const parsedActionsRaw = safeJsonParse<unknown>(r.actions_json, undefined);
+  const parsedActions = Array.isArray(parsedActionsRaw)
+    ? (parsedActionsRaw as ChatMessage["actions"])
+    : undefined;
+  const parsedQuestions =
+    parsedActionsRaw &&
+    typeof parsedActionsRaw === "object" &&
+    !Array.isArray(parsedActionsRaw) &&
+    Array.isArray((parsedActionsRaw as { questions?: unknown }).questions)
+      ? ((parsedActionsRaw as { questions: ChatQuestionItem[] }).questions)
+      : undefined;
+  const wrappedActions =
+    parsedActionsRaw &&
+    typeof parsedActionsRaw === "object" &&
+    !Array.isArray(parsedActionsRaw) &&
+    Array.isArray((parsedActionsRaw as { actions?: unknown }).actions)
+      ? ((parsedActionsRaw as { actions: ChatMessage["actions"] }).actions)
+      : undefined;
   return {
     id: r.id,
     role: r.role === "user" ? "user" : "assistant",
@@ -114,7 +133,8 @@ function toChatMessage(r: RawAiMessageRow): ChatMessage {
         : undefined,
     referencedPosts:
       Array.isArray(parsedRefs) && parsedRefs.length > 0 ? parsedRefs : undefined,
-    actions: safeJsonParse<ChatMessage["actions"]>(r.actions_json, undefined),
+    actions: parsedActions ?? wrappedActions,
+    questions: parsedQuestions && parsedQuestions.length > 0 ? parsedQuestions : undefined,
     trace: safeJsonParse<ChatMessage["trace"]>(r.trace_json, undefined),
     model: r.model || undefined,
     createdAt: r.created_at,
@@ -306,7 +326,11 @@ export function appendAiMessage(
       msg.tool || "",
       JSON.stringify(msg.attachments ?? []),
       JSON.stringify(msg.referencedPosts ?? []),
-      JSON.stringify(msg.actions ?? []),
+      JSON.stringify(
+        msg.questions && msg.questions.length > 0
+          ? { actions: msg.actions ?? [], questions: msg.questions }
+          : (msg.actions ?? []),
+      ),
       JSON.stringify(msg.trace ?? []),
       msg.model || "",
       createdAt,
@@ -339,6 +363,7 @@ export function appendAiMessage(
         referencedPosts:
           msg.referencedPosts && msg.referencedPosts.length > 0 ? msg.referencedPosts : undefined,
         actions: msg.actions,
+        questions: msg.questions && msg.questions.length > 0 ? msg.questions : undefined,
         trace: msg.trace,
         model: msg.model,
         createdAt,

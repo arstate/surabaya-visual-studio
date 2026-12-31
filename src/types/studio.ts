@@ -358,6 +358,19 @@ export interface ChatReferencedPost {
   accountLabel?: string;
 }
 
+export interface ChatQuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface ChatQuestionItem {
+  id: string;
+  header: string;
+  question: string;
+  options: ChatQuestionOption[];
+  multiple?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -371,6 +384,7 @@ export interface ChatMessage {
     payload?: string;
     label: string;
   }>;
+  questions?: ChatQuestionItem[];
   trace?: ChatTraceNode[];
   model?: string;
   createdAt: string;

@@ -292,18 +292,34 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
     }
 
     // Blockquote
-    if (trimmed.startsWith("> ")) {
+    if (trimmed === ">" || trimmed.startsWith("> ")) {
       const qLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith("> ")) {
-        qLines.push(lines[i].trim().slice(2));
+      while (i < lines.length && (lines[i].trim() === ">" || lines[i].trim().startsWith("> "))) {
+        const rawLine = lines[i].trim();
+        qLines.push(rawLine === ">" ? "" : rawLine.slice(2));
         i += 1;
       }
+      const paragraphs: string[] = [];
+      let buf: string[] = [];
+      for (const ql of qLines) {
+        if (!ql.trim()) {
+          if (buf.length > 0) {
+            paragraphs.push(buf.join(" "));
+            buf = [];
+          }
+        } else {
+          buf.push(ql);
+        }
+      }
+      if (buf.length > 0) paragraphs.push(buf.join(" "));
       blocks.push(
         <blockquote
           key={`${keyPrefix}-q${key++}`}
-          className="rounded-r-xl border-l-2 border-[#BE2930]/65 bg-[#F7F5F2] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#5C5752]"
+          className="space-y-2 rounded-r-xl border-l-2 border-[#BE2930]/65 bg-[#F7F5F2] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#5C5752]"
         >
-          {renderInline(qLines.join(" "))}
+          {paragraphs.map((p, pi) => (
+            <p key={pi}>{renderInline(p)}</p>
+          ))}
         </blockquote>,
       );
       continue;
@@ -445,6 +461,7 @@ function parseMarkdownBlocks(text: string, keyPrefix: string, animateTail = fals
       if (
         !next ||
         next.startsWith("```") ||
+        next === ">" ||
         next.startsWith("> ") ||
         /^(-{3,}|\*{3,}|_{3,})$/.test(next) ||
         /^(#{1,3})\s+/.test(next) ||

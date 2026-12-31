@@ -366,6 +366,7 @@ export async function POST(req: Request) {
       model: string;
       actions: ActionItem[];
       suggestions: Array<{ text: string; tool?: (typeof ALLOWED_TOOL_IDS)[number] }>;
+      questions?: import("@/types/studio").ChatQuestionItem[];
     }) => {
       if (activeSkills.length > 0) {
         trace.push({
@@ -404,6 +405,7 @@ export async function POST(req: Request) {
           content: params.reply,
           referencedPosts: referencedPostsForSave.length > 0 ? referencedPostsForSave : undefined,
           actions: params.actions,
+          questions: params.questions && params.questions.length > 0 ? params.questions : undefined,
           trace,
           model: params.model,
         });
@@ -431,6 +433,7 @@ export async function POST(req: Request) {
         referencedPosts: referencedPostsForSave,
         reply: params.reply,
         actions: params.actions,
+        questions: params.questions && params.questions.length > 0 ? params.questions : undefined,
         suggestions: params.suggestions,
         model: params.model,
         trace,
@@ -467,7 +470,12 @@ export async function POST(req: Request) {
     const executeChatTool = async (
       name: string,
       args: Record<string, unknown>,
-      state: { toolActions: ActionItem[]; fetchedNewFeedRef: { value: boolean } },
+      state: {
+        toolActions: ActionItem[];
+        fetchedNewFeedRef: { value: boolean };
+        pendingQuestionsRef: { value: import("@/types/studio").ChatQuestionItem[] };
+        questionIntroRef: { value: string };
+      },
       signal?: AbortSignal,
       onWaitingApproval?: (label: string) => void,
     ) => {
@@ -492,6 +500,11 @@ export async function POST(req: Request) {
       trace.push(exec.traceNode);
       if (exec.suggestedAction) state.toolActions.push(exec.suggestedAction);
       if (exec.fetchedNewFeed) state.fetchedNewFeedRef.value = true;
+      if (exec.pendingQuestions && exec.pendingQuestions.length > 0) {
+        state.pendingQuestionsRef.value = exec.pendingQuestions;
+        const r = exec.result as { intro?: unknown } | null;
+        if (r && typeof r.intro === "string") state.questionIntroRef.value = r.intro;
+      }
       return exec;
     };
 

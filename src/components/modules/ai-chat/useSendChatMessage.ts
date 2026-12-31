@@ -253,6 +253,7 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
           label: string;
         }>;
         suggestions?: Array<{ text: string; tool?: ToolId }>;
+        questions?: ChatMessage["questions"];
         trace?: ChatTraceNode[];
         context?: { compactSummary: string };
         error?: string;
@@ -312,6 +313,19 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
               pumpStreamBuffer();
             }
           },
+          onQuestionPrompt: (ev) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === streamBotId
+                  ? {
+                      ...m,
+                      questions: ev.questions,
+                      content: m.content || ev.intro || "",
+                    }
+                  : m,
+              ),
+            );
+          },
           onToolProgress: (ev) => {
             const friendlyToolLabels: Record<string, string> = {
               web_search: "Mencari di web",
@@ -337,6 +351,7 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
               update_project_brief_storyboard: "Memperbarui brief/shotlist",
               generate_storyboard_frame: "Membuat frame storyboard",
               save_reference: "Menyimpan ke koleksi",
+              ask_user_questions: "Menyiapkan pertanyaan klarifikasi",
               emit_ui_action: "Menyiapkan aksi UI",
             };
             const niceLabel = (ev.toolName && friendlyToolLabels[ev.toolName]) || ev.toolName || "Memproses alat";
@@ -538,6 +553,7 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
                   ? finalData.referencedPosts
                   : undefined,
               actions: finalData?.actions,
+              questions: finalData?.questions,
               trace: mergedFinalTrace,
               model: finalData?.model,
               createdAt: new Date().toISOString(),

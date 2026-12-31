@@ -26,6 +26,7 @@ export interface ToolExecResult {
     payload?: string;
     label: string;
   };
+  pendingQuestions?: import("@/types/studio").ChatQuestionItem[];
   fetchedNewFeed?: boolean;
 }
 

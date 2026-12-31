@@ -85,15 +85,25 @@ export interface RunLiveChatStreamInput {
   executeChatTool: (
     name: string,
     args: Record<string, unknown>,
-    state: { toolActions: ActionItem[]; fetchedNewFeedRef: { value: boolean } },
+    state: {
+      toolActions: ActionItem[];
+      fetchedNewFeedRef: { value: boolean };
+      pendingQuestionsRef: { value: import("@/types/studio").ChatQuestionItem[] };
+      questionIntroRef: { value: string };
+    },
     signal?: AbortSignal,
     onWaitingApproval?: (label: string) => void,
-  ) => Promise<{ result: unknown; attachImages?: Array<{ label: string; part: AiContentPart }> }>;
+  ) => Promise<{
+    result: unknown;
+    attachImages?: Array<{ label: string; part: AiContentPart }>;
+    pendingQuestions?: import("@/types/studio").ChatQuestionItem[];
+  }>;
   finalizeAndSave: (params: {
     reply: string;
     model: string;
     actions: ActionItem[];
     suggestions: Array<{ text: string; tool?: (typeof ALLOWED_TOOL_IDS)[number] }>;
+    questions?: import("@/types/studio").ChatQuestionItem[];
   }) => unknown;
 }
 
@@ -165,6 +175,8 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
 
           const toolActions: ActionItem[] = [];
           const fetchedNewFeedRef = { value: false };
+          const pendingQuestionsRef = { value: [] as import("@/types/studio").ChatQuestionItem[] };
+          const questionIntroRef = { value: "" };
           const runningLabels = new Map<string, string>();
           let liveReasoningRaw = "";
           let streamedChars = 0;
@@ -246,6 +258,8 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
                   {
                     toolActions,
                     fetchedNewFeedRef,
+                    pendingQuestionsRef,
+                    questionIntroRef,
                   },
                   signal,
                   (waitLabel) => {
@@ -256,8 +270,17 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
                     });
                   },
                 );
-                if (exec.attachImages && exec.attachImages.length > 0) {
-                  return { output: exec.result, attachImages: exec.attachImages };
+                const hasQuestions =
+                  Array.isArray(exec.pendingQuestions) && exec.pendingQuestions.length > 0;
+                if (hasQuestions) {
+                  emit("question_prompt", { questions: exec.pendingQuestions, intro: questionIntroRef.value });
+                }
+                if ((exec.attachImages && exec.attachImages.length > 0) || hasQuestions) {
+                  return {
+                    output: exec.result,
+                    attachImages: exec.attachImages,
+                    stopLoop: hasQuestions,
+                  };
                 }
                 return exec.result;
               },
@@ -268,7 +291,8 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
               return;
             }
 
-            if (!aiRes || (!aiRes.rawText && !aiRes.data?.reply)) {
+            const hasPendingQuestions = pendingQuestionsRef.value.length > 0;
+            if (!aiRes || (!aiRes.rawText && !aiRes.data?.reply && !hasPendingQuestions)) {
               // Honest error — DO NOT save fake offline reply into SQLite
               emit("error", {
                 ok: false,
@@ -283,7 +307,12 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
               return;
             }
 
-            const finalReply = String(aiRes.data?.reply || aiRes.rawText).trim();
+            const finalReply = (
+              String(aiRes.data?.reply || aiRes.rawText).trim() ||
+              (hasPendingQuestions
+                ? questionIntroRef.value || "Sebelum lanjut menyusun konsep, bantu kunci beberapa detail dulu:"
+                : "")
+            ).trim();
             if (streamedChars === 0 && finalReply) {
               emit("delta", { text: finalReply });
             }
@@ -342,7 +371,8 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
               reply: finalReply,
               model: aiRes.model,
               actions,
-              suggestions,
+              suggestions: hasPendingQuestions ? [] : suggestions,
+              questions: hasPendingQuestions ? pendingQuestionsRef.value : undefined,
             });
             emit("done", payload);
             closeSafe();
@@ -373,6 +403,8 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
 
     const toolActions: ActionItem[] = [];
     const fetchedNewFeedRef = { value: false };
+    const pendingQuestionsRef = { value: [] as import("@/types/studio").ChatQuestionItem[] };
+    const questionIntroRef = { value: "" };
     const aiRes = await streamLocalAiWithTools<AiChatOutput>({
       systemPrompt,
       historyMessages: keptPrior,
@@ -392,17 +424,26 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
           {
             toolActions,
             fetchedNewFeedRef,
+            pendingQuestionsRef,
+            questionIntroRef,
           },
           signal,
         );
-        if (exec.attachImages && exec.attachImages.length > 0) {
-          return { output: exec.result, attachImages: exec.attachImages };
+        const hasQuestions =
+          Array.isArray(exec.pendingQuestions) && exec.pendingQuestions.length > 0;
+        if ((exec.attachImages && exec.attachImages.length > 0) || hasQuestions) {
+          return {
+            output: exec.result,
+            attachImages: exec.attachImages,
+            stopLoop: hasQuestions,
+          };
         }
         return exec.result;
       },
     });
 
-    if (!aiRes || (!aiRes.rawText && !aiRes.data?.reply)) {
+    const hasPendingQuestions = pendingQuestionsRef.value.length > 0;
+    if (!aiRes || (!aiRes.rawText && !aiRes.data?.reply && !hasPendingQuestions)) {
       return NextResponse.json(
         {
           ok: false,
@@ -416,7 +457,12 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
       );
     }
 
-    const finalReply = String(aiRes.data?.reply || aiRes.rawText).trim();
+    const finalReply = (
+      String(aiRes.data?.reply || aiRes.rawText).trim() ||
+      (hasPendingQuestions
+        ? questionIntroRef.value || "Sebelum lanjut menyusun konsep, bantu kunci beberapa detail dulu:"
+        : "")
+    ).trim();
     const thoughtText = (aiRes.reasoning || aiRes.data?.thought || "").trim();
     if (thoughtText) {
       trace.push({
@@ -454,7 +500,8 @@ export async function runLiveChatResponse(input: RunLiveChatStreamInput): Promis
       reply: finalReply,
       model: aiRes.model,
       actions,
-      suggestions,
+      suggestions: hasPendingQuestions ? [] : suggestions,
+      questions: hasPendingQuestions ? pendingQuestionsRef.value : undefined,
     });
     return NextResponse.json(payload);
 }
