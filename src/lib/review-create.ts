@@ -248,11 +248,11 @@ export async function createReviewProject(
             frameUrl: undefined,
           }))
         : []);
-    for (const sb of sbList.slice(0, 20)) {
+    for (const sb of sbList) {
       savedStoryboard.push(
         insertStoryboardScene(project.id, {
           title: sb.title,
-          durationSec: Math.max(0.5, Math.min(300, Number(sb.durationSec || 3))),
+          durationSec: Math.max(0.5, Math.min(86_400, Number(sb.durationSec) || 3)),
           visual: sb.visual,
           onScreenText: sb.onScreenText,
           voiceover: sb.voiceover,

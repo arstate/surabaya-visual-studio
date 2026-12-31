@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { PostPickerPopover } from "@/components/ui/PostPickerPopover";
+import { ProjectPickerPopover, type ProjectPickerItem } from "./ProjectPickerPopover";
 import {
   ACCEPTED_FILE_TYPES,
   CHAT_SKILLS,
@@ -48,6 +49,7 @@ export function ChatComposer({
   activeModelMeta,
   availableThinkingLevels,
   selectedPosts,
+  activeProjectId,
   pendingAttachments,
   uploadNotice,
   postPickerOpen,
@@ -74,6 +76,7 @@ export function ChatComposer({
   onSelectTool,
   onSelectModel,
   onSelectThinking,
+  onSelectProject,
   onSendMessage,
   onStopRequest,
 }: {
@@ -90,6 +93,7 @@ export function ChatComposer({
   activeModelMeta: { id: ModelOption; label: string; short: string };
   availableThinkingLevels: ThinkingLevel[];
   selectedPosts: ArchivePost[];
+  activeProjectId: string | null;
   pendingAttachments: PendingAttachment[];
   uploadNotice: string;
   postPickerOpen: boolean;
@@ -116,6 +120,7 @@ export function ChatComposer({
   onSelectTool: (id: ToolId | null) => void;
   onSelectModel: (id: ModelOption) => void;
   onSelectThinking: (lvl: ThinkingLevel) => void;
+  onSelectProject: (project: ProjectPickerItem | null) => void;
   onSendMessage: (text?: string, tool?: ToolId | null) => void;
   onStopRequest: () => void;
 }) {
@@ -164,6 +169,11 @@ export function ChatComposer({
 
   return (
     <div className="mx-auto w-full max-w-[740px]">
+      <ProjectPickerPopover
+        selectedProjectId={activeProjectId}
+        onSelectProject={onSelectProject}
+        disabled={loading}
+      />
       <div
         ref={composerCardRef}
         className="ai-composer-card rounded-[22px] border border-[#EAE6E0] bg-white shadow-[0_12px_32px_-20px_rgba(20,20,20,0.18)] hover:border-[#D6CFC5] focus-within:border-[#BE2930]/60"

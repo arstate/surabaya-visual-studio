@@ -15,6 +15,7 @@ import {
   insertStoryboardScene,
   listMoodboardItems,
   listStoryboardScenes,
+  MAX_SAFE_DURATION_SEC,
   moveStoryboardScene,
   updateMoodboardItem,
   updateStoryboardScene,
@@ -207,12 +208,21 @@ const createMoodboardSchema = z.object({
 const createStoryboardSchema = z.object({
   board: z.literal("storyboard"),
   title: z.string().trim().min(1, "Judul scene wajib diisi.").max(120),
-  durationSec: z.number().min(0.5).max(300).default(3),
+  durationSec: z.number().finite().min(0.5).max(MAX_SAFE_DURATION_SEC).default(3),
   visual: z.string().trim().min(1, "Deskripsi visual wajib diisi.").max(1000),
   onScreenText: z.string().trim().max(400).optional(),
   voiceover: z.string().trim().max(1000).optional(),
   frameUrl: z.string().trim().max(1000).optional(),
   kind: z.enum(["scene", "pdf"]).default("scene"),
+  sceneNumber: z.number().int().min(1).optional(),
+  shotNumber: z.number().int().min(1).optional(),
+  shotSize: z.string().trim().max(60).optional(),
+  movement: z.string().trim().max(80).optional(),
+  gear: z.string().trim().max(100).optional(),
+  location: z.string().trim().max(160).optional(),
+  extInt: z.enum(["EXT", "INT"]).optional(),
+  sound: z.boolean().optional(),
+  preferred: z.boolean().optional(),
   status: z.enum(["draft", "siap", "revisi"]).default("draft"),
 });
 
@@ -229,12 +239,22 @@ const patchSchema = z.discriminatedUnion("board", [
     board: z.literal("storyboard"),
     id: itemIdSchema,
     move: z.enum(["up", "down"]).optional(),
+    nonPdfOnly: z.boolean().optional(),
     title: z.string().trim().min(1).max(120).optional(),
-    durationSec: z.number().min(0.5).max(300).optional(),
+    durationSec: z.number().finite().min(0.5).max(MAX_SAFE_DURATION_SEC).optional(),
     visual: z.string().trim().min(1).max(1000).optional(),
     onScreenText: z.string().trim().max(400).optional(),
     voiceover: z.string().trim().max(1000).optional(),
     frameUrl: z.string().trim().max(1000).optional(),
+    sceneNumber: z.number().int().min(1).optional(),
+    shotNumber: z.number().int().min(1).optional(),
+    shotSize: z.string().trim().max(60).optional(),
+    movement: z.string().trim().max(80).optional(),
+    gear: z.string().trim().max(100).optional(),
+    location: z.string().trim().max(160).optional(),
+    extInt: z.enum(["EXT", "INT", ""]).optional(),
+    sound: z.boolean().optional(),
+    preferred: z.boolean().optional(),
     status: z.enum(["draft", "siap", "revisi"]).optional(),
   }),
 ]);
@@ -298,6 +318,9 @@ export async function POST(
         return NextResponse.json({ ok: false, error: "File tidak ditemukan." }, { status: 400 });
       }
       const sceneId = String(form.get("sceneId") || "").trim();
+      if (board === "storyboard" && sceneId && !itemIdSchema.safeParse(sceneId).success) {
+        return NextResponse.json({ ok: false, error: "ID scene tidak valid." }, { status: 400 });
+      }
       const isSceneFrameReplace = board === "storyboard" && Boolean(sceneId);
       const saved = await saveBoardFile(id, file, !isSceneFrameReplace);
       if (!saved.ok) {
@@ -305,7 +328,7 @@ export async function POST(
       }
 
       if (board === "storyboard") {
-        if (sceneId && itemIdSchema.safeParse(sceneId).success) {
+        if (sceneId) {
           const existing = getStoryboardSceneById(id, sceneId);
           if (!existing) {
             safeUnlinkLocalMedia(id, saved.url);
@@ -339,7 +362,25 @@ export async function POST(
           rawVisual ||
           rawNote ||
           (isPdf ? "Dokumen storyboard lengkap dalam format PDF." : "Referensi frame dari gambar.");
-        const durationSec = Math.max(0.5, Math.min(300, Number(form.get("durationSec") || (isPdf ? 1 : 3)) || 3));
+        const rawDurationStr = String(form.get("durationSec") ?? "").trim();
+        let durationSec = isPdf ? 1 : 3;
+        if (rawDurationStr !== "") {
+          const parsedDur = Number(rawDurationStr);
+          if (!Number.isFinite(parsedDur) || parsedDur < 0 || parsedDur > MAX_SAFE_DURATION_SEC) {
+            safeUnlinkLocalMedia(id, saved.url);
+            return NextResponse.json({ ok: false, error: "Durasi tidak valid." }, { status: 400 });
+          }
+          durationSec = Math.max(0.5, parsedDur);
+        }
+        const parseBoolField = (name: string): boolean | undefined => {
+          const v = String(form.get(name) ?? "").trim().toLowerCase();
+          if (v === "true" || v === "1") return true;
+          if (v === "false" || v === "0") return false;
+          return undefined;
+        };
+        const rawSceneNum = Number(form.get("sceneNumber"));
+        const rawShotNum = Number(form.get("shotNumber"));
+        const rawExtInt = String(form.get("extInt") || "").toUpperCase();
         const scene = insertStoryboardScene(id, {
           title,
           durationSec,
@@ -348,6 +389,15 @@ export async function POST(
           voiceover: String(form.get("voiceover") || "").trim().slice(0, 1000) || undefined,
           frameUrl: saved.url,
           kind: isPdf ? "pdf" : "scene",
+          sceneNumber: Number.isFinite(rawSceneNum) && rawSceneNum >= 1 ? Math.floor(rawSceneNum) : undefined,
+          shotNumber: Number.isFinite(rawShotNum) && rawShotNum >= 1 ? Math.floor(rawShotNum) : undefined,
+          shotSize: String(form.get("shotSize") || "").trim().slice(0, 60) || undefined,
+          movement: String(form.get("movement") || "").trim().slice(0, 80) || undefined,
+          gear: String(form.get("gear") || "").trim().slice(0, 100) || undefined,
+          location: String(form.get("location") || "").trim().slice(0, 160) || undefined,
+          extInt: rawExtInt === "EXT" || rawExtInt === "INT" ? rawExtInt : undefined,
+          sound: parseBoolField("sound"),
+          preferred: parseBoolField("preferred"),
           status: "draft",
           createdById: activeProfile.id,
           createdBy: activeProfile.name,
@@ -450,6 +500,15 @@ export async function POST(
         voiceover: d.voiceover,
         frameUrl,
         kind: d.kind,
+        sceneNumber: d.sceneNumber,
+        shotNumber: d.shotNumber,
+        shotSize: d.shotSize,
+        movement: d.movement,
+        gear: d.gear,
+        location: d.location,
+        extInt: d.extInt,
+        sound: d.sound,
+        preferred: d.preferred,
         status: d.status,
         createdById: activeProfile.id,
         createdBy: activeProfile.name,
@@ -545,8 +604,28 @@ export async function PATCH(
     }
     // ponytail: unlocked temporarily for team bulk-input even after ACC.
     if (parsed.data.move) {
-      const next = moveStoryboardScene(id, parsed.data.id, parsed.data.move);
-      return NextResponse.json({ ok: true, storyboard: next });
+      const next = moveStoryboardScene(id, parsed.data.id, parsed.data.move, Boolean(parsed.data.nonPdfOnly));
+      // Apply any accompanying field edits in the same PATCH instead of silently dropping them
+      const hasFieldEdit =
+        parsed.data.title !== undefined ||
+        parsed.data.durationSec !== undefined ||
+        parsed.data.visual !== undefined ||
+        parsed.data.onScreenText !== undefined ||
+        parsed.data.voiceover !== undefined ||
+        parsed.data.frameUrl !== undefined ||
+        parsed.data.sceneNumber !== undefined ||
+        parsed.data.shotNumber !== undefined ||
+        parsed.data.shotSize !== undefined ||
+        parsed.data.movement !== undefined ||
+        parsed.data.gear !== undefined ||
+        parsed.data.location !== undefined ||
+        parsed.data.extInt !== undefined ||
+        parsed.data.sound !== undefined ||
+        parsed.data.preferred !== undefined ||
+        parsed.data.status !== undefined;
+      if (!hasFieldEdit) {
+        return NextResponse.json({ ok: true, storyboard: next });
+      }
     }
     const nextFrameUrl =
       parsed.data.frameUrl !== undefined
@@ -564,6 +643,15 @@ export async function PATCH(
       onScreenText: parsed.data.onScreenText,
       voiceover: parsed.data.voiceover,
       frameUrl: nextFrameUrl,
+      sceneNumber: parsed.data.sceneNumber,
+      shotNumber: parsed.data.shotNumber,
+      shotSize: parsed.data.shotSize,
+      movement: parsed.data.movement,
+      gear: parsed.data.gear,
+      location: parsed.data.location,
+      extInt: parsed.data.extInt,
+      sound: parsed.data.sound,
+      preferred: parsed.data.preferred,
       status: parsed.data.status,
     });
     if (nextFrameUrl === "" && existing.frameUrl) {

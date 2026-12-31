@@ -212,6 +212,19 @@ export function getDb(): DatabaseSync {
   if (!sbCols.some((c) => c.name === "kind")) {
     db.exec("ALTER TABLE storyboard_scenes ADD COLUMN kind TEXT NOT NULL DEFAULT 'scene';");
   }
+  if (!sbCols.some((c) => c.name === "scene_number")) {
+    db.exec("ALTER TABLE storyboard_scenes ADD COLUMN scene_number INTEGER;");
+  }
+  if (!sbCols.some((c) => c.name === "shot_number")) {
+    db.exec("ALTER TABLE storyboard_scenes ADD COLUMN shot_number INTEGER;");
+  }
+  if (!sbCols.some((c) => c.name === "shot_meta_json")) {
+    db.exec("ALTER TABLE storyboard_scenes ADD COLUMN shot_meta_json TEXT NOT NULL DEFAULT '{}';");
+  }
+  const sesCols = db.prepare("PRAGMA table_info(ai_sessions)").all() as Array<{ name: string }>;
+  if (!sesCols.some((c) => c.name === "active_project_id")) {
+    db.exec("ALTER TABLE ai_sessions ADD COLUMN active_project_id TEXT;");
+  }
   dbInstance = db;
   return db;
 }

@@ -221,6 +221,15 @@ export interface StoryboardScene {
   voiceover?: string;
   frameUrl?: string;
   kind?: "scene" | "pdf";
+  sceneNumber?: number;
+  shotNumber?: number;
+  shotSize?: string;
+  movement?: string;
+  gear?: string;
+  location?: string;
+  extInt?: "EXT" | "INT";
+  sound?: boolean;
+  preferred?: boolean;
   status: "draft" | "siap" | "revisi";
   createdById?: string;
   createdBy: string;
@@ -315,6 +324,7 @@ export interface ChatSessionSummary {
   profileId: string;
   title: string;
   model: string;
+  activeProjectId?: string | null;
   tokenEstimate: number;
   compactSummary: string;
   messageCount: number;

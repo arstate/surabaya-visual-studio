@@ -2,18 +2,22 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveProfile } from "@/lib/auth";
 import { isValidProjectId } from "@/lib/format";
-import { searchAndCurateMoodboard } from "@/lib/moodboard-search";
-import { renderMoodboardPdfToMedia } from "@/lib/moodboard-pdf";
-import { insertMoodboardItem, listMoodboardItems } from "@/lib/sqlite";
+import { curateAndSaveMoodboardWeb } from "@/lib/moodboard-ai-service";
 import { getProjectById } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 const moodboardRateBucket = new Map<string, number[]>();
+const activeCurations = new Set<string>();
 
 function checkMoodboardRateLimit(profileId: string): boolean {
   const now = Date.now();
-  const hits = (moodboardRateBucket.get(profileId) ?? []).filter((t) => now - t < 60_000);
+  for (const [k, v] of moodboardRateBucket) {
+    const alive = v.filter((t) => now - t < 60_000);
+    if (alive.length === 0) moodboardRateBucket.delete(k);
+    else moodboardRateBucket.set(k, alive);
+  }
+  const hits = moodboardRateBucket.get(profileId) ?? [];
   if (hits.length >= 6) return false;
   hits.push(now);
   moodboardRateBucket.set(profileId, hits);
@@ -22,6 +26,7 @@ function checkMoodboardRateLimit(profileId: string): boolean {
 
 const requestSchema = z.object({
   prompt: z.string().trim().max(500).optional(),
+  targetCount: z.number().int().min(1).max(30).optional(),
 });
 
 export async function POST(
@@ -48,7 +53,7 @@ export async function POST(
 
     if (!checkMoodboardRateLimit(activeProfile.id)) {
       return NextResponse.json(
-        { ok: false, error: "Batas pembuatan moodboard sementara tercapai (maks 6/menit)." },
+        { ok: false, error: "Batas kurasi moodboard sementara tercapai (maks 6/menit)." },
         { status: 429 },
       );
     }
@@ -67,50 +72,46 @@ export async function POST(
       );
     }
 
-    const curated = await searchAndCurateMoodboard(project, parsed.data.prompt);
-    const pdf = await renderMoodboardPdfToMedia({
-      project,
-      profile: activeProfile,
-      plan: curated.plan,
-      images: curated.images,
-    });
+    if (activeCurations.has(activeProfile.id)) {
+      return NextResponse.json(
+        { ok: false, error: "Kurasi moodboard Anda sedang berjalan. Tunggu sebentar." },
+        { status: 429 },
+      );
+    }
+    activeCurations.add(activeProfile.id);
+    try {
+      const { curated, createdItems, moodboard } = await curateAndSaveMoodboardWeb({
+        project,
+        profile: activeProfile,
+        prompt: parsed.data.prompt,
+        targetCount: parsed.data.targetCount,
+        signal: req.signal,
+      });
 
-    const sourcesText = curated.images
-      .map((img) => `${img.slot}: ${img.pinUrl}`)
-      .join("\n");
-
-    const item = insertMoodboardItem(id, {
-      kind: "pdf",
-      title: `Papan Moodboard — ${project.code}`,
-      url: pdf.url,
-      note: [
-        `${curated.images.length} foto referensi terpilih (dari ${curated.downloadedCount} foto / ${curated.searchedCount} halaman web & Pinterest).`,
-        sourcesText,
-      ].join("\n"),
-      createdById: activeProfile.id,
-      createdBy: activeProfile.name,
-      createdByAvatar: activeProfile.avatarPath,
-    });
-
-    return NextResponse.json(
-      {
-        ok: true,
-        item,
-        moodboard: listMoodboardItems(id),
-        stats: {
-          searchedCount: curated.searchedCount,
-          downloadedCount: curated.downloadedCount,
-          planModel: curated.plan.model,
-          curationModel: curated.curationModel,
+      return NextResponse.json(
+        {
+          ok: true,
+          plan: curated.plan,
+          createdCount: createdItems.length,
+          moodboard,
+          stats: {
+            searchedCount: curated.searchedCount,
+            downloadedCount: curated.downloadedCount,
+            selectedCount: curated.images.length,
+            planModel: curated.plan.model,
+            curationModel: curated.curationModel,
+          },
         },
-      },
-      { status: 201 },
-    );
+        { status: 201 },
+      );
+    } finally {
+      activeCurations.delete(activeProfile.id);
+    }
   } catch (err) {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Gagal membuat Moodboard PDF kurasi AI.",
+        error: err instanceof Error ? err.message : "Gagal mengkurasi Moodboard AI.",
       },
       { status: 500 },
     );

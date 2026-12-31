@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ClipboardPaste,
+  Download,
   ExternalLink,
   FileText,
   ImagePlus,
@@ -30,11 +31,13 @@ export function MoodboardSection({
   waSummary,
   busy,
   generatingPdf = false,
+  downloadingPdf = false,
   isLocked,
   canManage,
   onUploadFile,
   onAddItem,
-  onGenerateMoodboardPdf,
+  onCurateMoodboard,
+  onDownloadMoodboardPdf,
   onDeleteItem,
   onPaste,
   onError,
@@ -43,6 +46,7 @@ export function MoodboardSection({
   waSummary: string;
   busy: boolean;
   generatingPdf?: boolean;
+  downloadingPdf?: boolean;
   isLocked: boolean;
   canManage: (createdById?: string) => boolean;
   onUploadFile: (file: File, opts?: { title?: string; note?: string }) => Promise<void>;
@@ -53,7 +57,8 @@ export function MoodboardSection({
     hex?: string;
     note?: string;
   }) => Promise<boolean>;
-  onGenerateMoodboardPdf?: (prompt?: string) => Promise<boolean>;
+  onCurateMoodboard?: (prompt?: string, targetCount?: number) => Promise<boolean>;
+  onDownloadMoodboardPdf?: () => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
   onPaste: (e: React.ClipboardEvent) => void;
   onError: (msg: string) => void;
@@ -63,6 +68,16 @@ export function MoodboardSection({
   const [composerOpen, setComposerOpen] = useState(() => moodboard.length === 0);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
+  const [aiTargetCount, setAiTargetCount] = useState("");
+
+  useEffect(() => {
+    if (!aiModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !generatingPdf) setAiModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [aiModalOpen, generatingPdf]);
 
   const [mbKind, setMbKind] = useState<MoodboardItem["kind"]>("image");
   const [mbTitle, setMbTitle] = useState("");
@@ -107,7 +122,7 @@ export function MoodboardSection({
           <div className="flex flex-wrap items-center gap-2">
             {!isLocked ? (
               <>
-                {onGenerateMoodboardPdf ? (
+                {onCurateMoodboard ? (
                   <button
                     type="button"
                     disabled={busy || generatingPdf}
@@ -119,10 +134,31 @@ export function MoodboardSection({
                     ) : (
                       <Sparkles className="h-3.5 w-3.5 text-[#F6BA42]" />
                     )}
-                    <span>{generatingPdf ? "Mencari Referensi..." : "Buat Moodboard PDF"}</span>
+                    <span>{generatingPdf ? "Mengkurasi..." : "Kurasi Moodboard AI"}</span>
                   </button>
                 ) : null}
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930]">
+                {onDownloadMoodboardPdf ? (
+                  <button
+                    type="button"
+                    disabled={busy || downloadingPdf || moodboard.length === 0}
+                    onClick={() => void onDownloadMoodboardPdf()}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] hover:border-[#BE2930] hover:text-[#BE2930] disabled:opacity-50 cursor-pointer"
+                  >
+                    {downloadingPdf ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>{downloadingPdf ? "Membuat PDF..." : "Download PDF"}</span>
+                  </button>
+                ) : null}
+                <label
+                  className={`inline-flex items-center gap-1.5 rounded-full border border-[#EAE6E0] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#141414] ${
+                    busy
+                      ? "cursor-not-allowed opacity-50"
+                      : "cursor-pointer hover:border-[#BE2930] hover:text-[#BE2930]"
+                  }`}
+                >
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                   <span>Unggah PDF</span>
                   <input
@@ -132,7 +168,14 @@ export function MoodboardSection({
                     className="sr-only"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) void onUploadFile(f, { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined });
+                      if (f) {
+                        void onUploadFile(
+                          f,
+                          composerOpen
+                            ? { title: mbTitle.trim() || undefined, note: mbNote.trim() || undefined }
+                            : undefined,
+                        );
+                      }
                       e.target.value = "";
                     }}
                   />
@@ -322,14 +365,14 @@ export function MoodboardSection({
                     src={safeUrl}
                     title={item.title}
                     badge="PDF"
-                    heightClass="h-[78vh] min-h-[720px] max-h-[1040px]"
+                    heightClass="h-[70vh] min-h-[420px] sm:min-h-[720px] max-h-[1040px]"
                     actions={
                       canManage(item.createdById) ? (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => setConfirmDeleteId(item.id)}
-                          aria-label="Hapus PDF moodboard"
+                          aria-label={`Hapus PDF ${item.title}`}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#5C5752] hover:bg-[#FCECEC] hover:text-[#8E1E24] disabled:opacity-40 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -450,11 +493,12 @@ export function MoodboardSection({
         }}
       />
 
-      {aiModalOpen && onGenerateMoodboardPdf ? (
+      {aiModalOpen && onCurateMoodboard ? (
         <div
           className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="mb-ai-modal-title"
           onClick={() => {
             if (!generatingPdf) setAiModalOpen(false);
           }}
@@ -462,22 +506,32 @@ export function MoodboardSection({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const ok = await onGenerateMoodboardPdf(aiPrompt);
+              let targetCount: number | undefined;
+              if (aiTargetCount.trim()) {
+                const parsedCount = Number(aiTargetCount);
+                if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 30) {
+                  onError("Jumlah foto referensi harus bilangan bulat antara 1 sampai 30.");
+                  return;
+                }
+                targetCount = parsedCount;
+              }
+              const ok = await onCurateMoodboard(aiPrompt, targetCount);
               if (ok) {
                 setAiModalOpen(false);
                 setAiPrompt("");
+                setAiTargetCount("");
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className="ai-modal-in w-full max-w-lg rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-xl"
+            className="ai-modal-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-[#141414]">
-                  Buat Papan Moodboard PDF
+                <h3 id="mb-ai-modal-title" className="text-sm font-bold text-[#141414]">
+                  Kurasi Moodboard AI (Web-First)
                 </h3>
                 <p className="mt-0.5 text-[11px] text-[#5C5752]">
-                  Menghimpun foto referensi dari Pinterest dan web editorial, memilih 5 foto terbaik, lalu menyusunnya ke papan PDF 16:9.
+                  Mencari &amp; mengkurasi palet warna, tipografi, serta foto referensi langsung ke papan Moodboard proyek. Ekspor PDF kapan saja lewat tombol Download PDF.
                 </p>
               </div>
               <button
@@ -491,18 +545,35 @@ export function MoodboardSection({
               </button>
             </div>
 
-            <div className="mt-4 space-y-2">
-              <label className="block text-[11px] font-semibold text-[#141414]">
-                Arahan Vibe / Gaya Tambahan (Opsional)
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className="text-[11px] font-semibold text-[#141414]">
+                  Arahan Vibe / Gaya Tambahan (Opsional)
+                </span>
+                <textarea
+                  rows={3}
+                  value={aiPrompt}
+                  disabled={generatingPdf}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="Misal: tone hangat pagi hari, fotografi editorial jalanan, banyak pohon rindang, komposisi clean..."
+                  className="mt-1 w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
+                />
               </label>
-              <textarea
-                rows={3}
-                value={aiPrompt}
-                disabled={generatingPdf}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Misal: tone hangat pagi hari, fotografi editorial jalanan, banyak pohon rindang, komposisi clean..."
-                className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
-              />
+              <label className="block">
+                <span className="text-[11px] font-semibold text-[#141414]">
+                  Jumlah Foto Referensi (Opsional, 1–30)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={aiTargetCount}
+                  disabled={generatingPdf}
+                  onChange={(e) => setAiTargetCount(e.target.value)}
+                  placeholder="Otomatis mengikuti jumlah scene proyek (min 5)"
+                  className="mt-1 w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] px-3 py-2 text-xs text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none disabled:opacity-60"
+                />
+              </label>
             </div>
 
             <div className="mt-4 flex items-center justify-end gap-2">
@@ -524,7 +595,7 @@ export function MoodboardSection({
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                <span>{generatingPdf ? "Menyusun PDF..." : "Buat Moodboard PDF"}</span>
+                <span>{generatingPdf ? "Mengkurasi..." : "Mulai Kurasi"}</span>
               </button>
             </div>
           </form>

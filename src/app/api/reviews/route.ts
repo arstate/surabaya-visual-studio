@@ -51,14 +51,14 @@ const createSchema = z.object({
     .array(
       z.object({
         title: z.string().trim().min(1).max(120),
-        durationSec: z.number().min(0.5).max(300).default(3),
+        durationSec: z.number().finite().min(0.5).max(86_400).default(3),
         visual: z.string().trim().min(1).max(1000),
         onScreenText: z.string().trim().max(400).optional(),
         voiceover: z.string().trim().max(1000).optional(),
         frameUrl: z.string().trim().max(1000).optional(),
       }),
     )
-    .max(20)
+    .max(200)
     .optional(),
   designApp: z.string().trim().max(60).optional(),
   designLink: z

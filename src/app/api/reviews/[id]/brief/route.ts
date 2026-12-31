@@ -18,7 +18,7 @@ const sectionSchema = z.object({
   title: z.string().trim().max(160),
   accent: z.enum(["red", "yellow", "mint", "orange", "green"]),
   html: z.string().max(12000),
-  durationSec: z.number().min(0.5).max(300).optional(),
+  durationSec: z.number().finite().min(0.5).max(86_400).optional(),
 });
 
 const patchSchema = z.object({

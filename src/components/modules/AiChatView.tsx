@@ -100,6 +100,7 @@ export function AiChatView({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [postPickerOpen, setPostPickerOpen] = useState(false);
   const [selectedPosts, setSelectedPosts] = useState<ArchivePost[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [followUpPool, setFollowUpPool] = useState<Array<{ text: string; tool?: ToolId }>>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [alignComposerLeft, setAlignComposerLeft] = useState(false);
@@ -241,6 +242,7 @@ export function AiChatView({
       setStreamingMsgId(null);
       setSelectedPosts([]);
       setPostPickerOpen(false);
+      setActiveProjectId(data.session.activeProjectId ?? null);
       autoFollowRef.current = true;
       setShowJumpBottom(false);
       setCompactSummary(data.session.compactSummary || "");
@@ -641,6 +643,7 @@ export function AiChatView({
     });
     setSelectedPosts([]);
     setPostPickerOpen(false);
+    setActiveProjectId(null);
     setUploadNotice("");
     setMobileSessionsOpen(false);
     setToolMenuOpen(false);
@@ -846,6 +849,7 @@ export function AiChatView({
         signal: ctrl.signal,
         body: JSON.stringify({
           sessionId: activeSessionId ?? undefined,
+          activeProjectId,
           message: text,
           attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
           selectedPostCodes: postsToSend.length > 0 ? postsToSend.map((p) => p.code) : undefined,
@@ -892,6 +896,7 @@ export function AiChatView({
       type ChatJsonResp = {
         ok?: boolean;
         sessionId?: string;
+        activeProjectId?: string | null;
         userMessageId?: string;
         assistantMessageId?: string;
         referencedPosts?: ChatMessage["referencedPosts"];
@@ -984,6 +989,9 @@ export function AiChatView({
               evaluate_content_idea: "Menguji kelayakan ide",
               navigate_view: "Menyiapkan navigasi",
               create_project: "Membuat proyek baru",
+              curate_moodboard: "Mengkurasi moodboard",
+              update_project_brief_storyboard: "Memperbarui brief/shotlist",
+              generate_storyboard_frame: "Membuat frame storyboard",
               save_reference: "Menyimpan ke koleksi",
               emit_ui_action: "Menyiapkan aksi UI",
             };
@@ -1003,7 +1011,13 @@ export function AiChatView({
                     });
                   }
                 } else if (ev.phase === "done" && (ev.callId || ev.toolName)) {
-                  if (ev.toolName === "create_project" && !didNotifyProjectsChanged) {
+                  if (
+                    (ev.toolName === "create_project" ||
+                      ev.toolName === "curate_moodboard" ||
+                      ev.toolName === "update_project_brief_storyboard" ||
+                      ev.toolName === "generate_storyboard_frame") &&
+                    !didNotifyProjectsChanged
+                  ) {
                     didNotifyProjectsChanged = true;
                     onProjectsChanged?.();
                   }
@@ -1119,6 +1133,9 @@ export function AiChatView({
             // ignore
           }
         }
+        if (finalData.activeProjectId !== undefined) {
+          setActiveProjectId(finalData.activeProjectId);
+        }
         if (finalData.context) {
           setCompactSummary(finalData.context.compactSummary || "");
         }
@@ -1131,7 +1148,15 @@ export function AiChatView({
         const botContent = finalData.reply || finalData.error || "Maaf, pesan belum bisa diproses.";
         if (
           !didNotifyProjectsChanged &&
-          finalData.trace?.some((t) => t.id.startsWith("tool-create-proj-") && t.status === "done")
+          finalData.trace?.some(
+            (t) =>
+              t.status === "done" &&
+              (t.id.startsWith("tool-create-proj-") ||
+                t.id.startsWith("tool-mb-") ||
+                t.id.startsWith("tool-brf-") ||
+                t.id.startsWith("tool-sl-") ||
+                t.id.startsWith("tool-frm-")),
+          )
         ) {
           didNotifyProjectsChanged = true;
           onProjectsChanged?.();
@@ -1319,6 +1344,7 @@ export function AiChatView({
       activeModelMeta={activeModelMeta}
       availableThinkingLevels={availableThinkingLevels}
       selectedPosts={selectedPosts}
+      activeProjectId={activeProjectId}
       pendingAttachments={pendingAttachments}
       uploadNotice={uploadNotice}
       postPickerOpen={postPickerOpen}
@@ -1354,6 +1380,30 @@ export function AiChatView({
           window.localStorage.setItem("svs_ai_thinking", lvl);
         } catch {
           // ignore
+        }
+      }}
+      onSelectProject={(proj) => {
+        const nextId = proj ? proj.id : null;
+        const targetSession = activeSessionId;
+        setActiveProjectId(nextId);
+        if (targetSession) {
+          void fetch(`/api/ai/sessions/${encodeURIComponent(targetSession)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ activeProjectId: nextId }),
+          })
+            .then((r) => {
+              if (r.ok && activeSessionId === targetSession) {
+                setSessions((prev) =>
+                  prev.map((s) =>
+                    s.id === targetSession ? { ...s, activeProjectId: nextId } : s,
+                  ),
+                );
+              }
+            })
+            .catch(() => {
+              // Transient PATCH failure; next chat send also persists activeProjectId
+            });
         }
       }}
       onSendMessage={(text, tool) => void sendMessage(text, tool)}

@@ -1,13 +1,42 @@
 import type { StoryboardScene } from "@/types/studio";
 
+export function formatSingleDuration(seconds: number): string {
+  const safe = Math.max(0, Number(seconds || 0));
+  if (safe < 60) {
+    return `${safe % 1 === 0 ? safe.toFixed(0) : safe.toFixed(1)} dtk`;
+  }
+  const rounded = Math.round(safe);
+  if (rounded < 3600) {
+    const m = Math.floor(rounded / 60);
+    const s = rounded % 60;
+    return `${m} mnt ${s} dtk`;
+  }
+  const h = Math.floor(rounded / 3600);
+  const m = Math.floor((rounded % 3600) / 60);
+  const s = rounded % 60;
+  return `${h} jam ${m} mnt ${s} dtk`;
+}
+
 export function formatDurationTotal(scenes: StoryboardScene[]): string {
   const total = scenes
     .filter((s) => s.kind !== "pdf")
     .reduce((acc, s) => acc + Math.max(0, Number(s.durationSec || 0)), 0);
-  if (total < 60) return `${total.toFixed(total % 1 === 0 ? 0 : 1)} dtk`;
-  const m = Math.floor(total / 60);
-  const s = Math.round(total % 60);
-  return `${m} mnt ${s} dtk`;
+  return formatSingleDuration(total);
+}
+
+export function formatDurationHms(scenes: StoryboardScene[]): string {
+  const safe = Math.max(
+    0,
+    Math.round(
+      scenes
+        .filter((s) => s.kind !== "pdf")
+        .reduce((acc, s) => acc + Math.max(0, Number(s.durationSec || 0)), 0),
+    ),
+  );
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 export function pdfDownloadUrl(rawUrl: string, title: string): string {
@@ -18,8 +47,11 @@ export function pdfDownloadUrl(rawUrl: string, title: string): string {
       .replace(/^-|-$/g, "")
       .slice(0, 48) || "dokumen";
   if (rawUrl.startsWith("/api/media/")) {
-    const sep = rawUrl.includes("?") ? "&" : "?";
-    return `${rawUrl}${sep}download=1&name=${encodeURIComponent(`${slug}.pdf`)}`;
+    const hashIdx = rawUrl.indexOf("#");
+    const base = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+    const hash = hashIdx >= 0 ? rawUrl.slice(hashIdx) : "";
+    const sep = base.includes("?") ? "&" : "?";
+    return `${base}${sep}download=1&name=${encodeURIComponent(`${slug}.pdf`)}${hash}`;
   }
   return rawUrl;
 }

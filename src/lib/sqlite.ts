@@ -55,6 +55,7 @@ export {
   listAiSessions,
   registerAiAttachmentOwner,
   renameAiSession,
+  setAiSessionActiveProject,
   searchAiMessagesByProfile,
   truncateAiMessagesFrom,
   updateAiSessionContext,
@@ -78,6 +79,8 @@ export {
 } from "./db/client-mcp";
 
 export {
+  appendStoryboardNonPdfScenes,
+  clearStoryboardNonPdfScenes,
   deleteMoodboardItem,
   deleteProjectBoard,
   deleteStoryboardScene,
@@ -88,7 +91,9 @@ export {
   listAllProjectBoards,
   listMoodboardItems,
   listStoryboardScenes,
+  MAX_SAFE_DURATION_SEC,
   moveStoryboardScene,
+  replaceStoryboardNonPdfScenes,
   updateMoodboardItem,
   updateStoryboardScene,
 } from "./db/boards";

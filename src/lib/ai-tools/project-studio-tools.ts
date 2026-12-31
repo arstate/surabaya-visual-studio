@@ -1,0 +1,393 @@
+import "server-only";
+import { isValidProjectId } from "@/lib/format";
+import { listStoryboardScenes } from "@/lib/sqlite";
+import { curateAndSaveMoodboardWeb } from "@/lib/moodboard-ai-service";
+import {
+  generateProjectStoryboardFrame,
+  reviseProjectBrief,
+  reviseProjectStoryboardOrShotlist,
+} from "@/lib/storyboard-ai-service";
+import { MAX_SAFE_DURATION_SEC } from "@/lib/sqlite";
+import { getProjectById } from "@/lib/store";
+import type { ChatTraceNode, PublicUserProfile, StudioUiCommand } from "@/types/studio";
+import type { AiToolDefinition } from "@/lib/ai-tools";
+
+const RATE_WINDOW_MS = 60_000;
+const studioToolRateBuckets = new Map<string, number[]>();
+const activeProfileLocks = new Set<string>();
+
+function consumeToolQuota(key: string, maxPerMin: number): boolean {
+  const now = Date.now();
+  if (studioToolRateBuckets.size > 200) {
+    for (const [k, ts] of studioToolRateBuckets) {
+      const kept = ts.filter((t) => now - t < RATE_WINDOW_MS);
+      if (kept.length === 0) studioToolRateBuckets.delete(k);
+      else studioToolRateBuckets.set(k, kept);
+    }
+  }
+  const recent = (studioToolRateBuckets.get(key) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= maxPerMin) return false;
+  recent.push(now);
+  studioToolRateBuckets.set(key, recent);
+  return true;
+}
+
+export const PROJECT_STUDIO_TOOL_DEFINITIONS: AiToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "curate_moodboard",
+      description:
+        "Kurasi moodboard web-first untuk proyek (palet warna, tipografi/catatan, dan foto referensi Pinterest/web) langsung ke database proyek tanpa render PDF otomatis. Jika proyek terkunci (`activeProjectId`), hanya bisa menarget proyek itu.",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "ID proyek target (opsional jika activeProjectId sudah terkunci)." },
+          prompt: { type: "string", description: "Arahan vibe/gaya tambahan untuk kurasi moodboard." },
+          targetCount: { type: "number", description: "Jumlah foto referensi (1–30). Kosongkan agar otomatis mengikuti jumlah scene." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_project_brief_storyboard",
+      description:
+        "Perbarui brief, storyboard, atau susun shotlist hierarkis Scene → Shot untuk proyek (tanpa batas durasi pendek; mendukung writeMode replace/append). Untuk menimpa seluruh baris (replace), wajib set confirmReplace=true hanya bila user sudah setuju.",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "ID proyek target (opsional jika activeProjectId sudah terkunci)." },
+          target: {
+            type: "string",
+            enum: ["brief", "storyboard", "shotlist"],
+            description: "Bagian yang diperbarui: brief, storyboard, atau shotlist (hierarki Scene → Shot).",
+          },
+          prompt: { type: "string", description: "Instruksi rinci pembaruan brief/storyboard/shotlist." },
+          syncStoryboard: { type: "boolean", description: "Jika target=brief, sinkronkan ke scene storyboard." },
+          targetDurationSec: { type: "number", description: "Target total durasi video dalam detik (opsional, bebas s/d 86400)." },
+          writeMode: {
+            type: "string",
+            enum: ["replace", "append"],
+            description: "replace untuk ganti semua baris (destruktif), append untuk tambah batch lanjutan di akhir.",
+          },
+          confirmReplace: {
+            type: "boolean",
+            description: "Wajib true jika writeMode=replace dan user sudah eksplisit menyetujui penggantian baris lama.",
+          },
+        },
+        required: ["target", "prompt"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "generate_storyboard_frame",
+      description:
+        "Generate visual frame AI (sketsa storyboard, editorial, flat GSM, atau free style) untuk satu scene/shot pada proyek. Hanya panggil bila projectId dan sceneId jelas.",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "ID proyek target (opsional jika activeProjectId sudah terkunci)." },
+          sceneId: { type: "string", description: "ID scene/shot target di proyek." },
+          prompt: { type: "string", description: "Prompt visual tambahan (opsional)." },
+          style: {
+            type: "string",
+            enum: ["storyboard", "editorial", "flat", "free"],
+            description: "Gaya visual frame (bawaan storyboard sketsa hitam-putih).",
+          },
+          aspect: {
+            type: "string",
+            enum: ["4:5", "9:16", "1:1", "16:9"],
+            description: "Rasio aspek gambar (opsional).",
+          },
+        },
+        required: ["sceneId"],
+      },
+    },
+  },
+];
+
+export const PROJECT_STUDIO_TOOL_NAMES = new Set(
+  PROJECT_STUDIO_TOOL_DEFINITIONS.map((d) => d.function.name),
+);
+
+export interface ProjectStudioToolResult {
+  result: unknown;
+  traceNode: ChatTraceNode;
+  suggestedAction?: {
+    type: StudioUiCommand["action"];
+    target?: StudioUiCommand["target"];
+    payload?: string;
+    label: string;
+  };
+}
+
+export async function executeProjectStudioTool(
+  name: string,
+  args: Record<string, unknown>,
+  options: {
+    activeProfile?: PublicUserProfile;
+    activeProjectId?: string;
+    signal?: AbortSignal;
+  },
+): Promise<ProjectStudioToolResult> {
+  const started = Date.now();
+  if (!options.activeProfile) {
+    throw new Error("Profil aktif tidak ditemukan. Silakan masuk terlebih dahulu.");
+  }
+
+  const argProjectId =
+    typeof args.projectId === "string" && args.projectId.trim() ? args.projectId.trim() : "";
+
+  // Enforce strict scope lock: never allow silent cross-project override when a session locks a project
+  if (options.activeProjectId && argProjectId && argProjectId !== options.activeProjectId) {
+    throw new Error(
+      `Sesi ini terkunci pada proyek ${options.activeProjectId}. Lepas atau ganti pilihan proyek di tombol "Pilih Proyek" untuk mengubah proyek lain.`,
+    );
+  }
+
+  const rawProjectId = options.activeProjectId || argProjectId;
+  if (!rawProjectId || !isValidProjectId(rawProjectId)) {
+    throw new Error("projectId wajib ditentukan atau kunci proyek lewat pemilih Pilih Proyek terlebih dahulu.");
+  }
+
+  const project = await getProjectById(rawProjectId);
+  if (!project) {
+    throw new Error("Proyek tidak ditemukan.");
+  }
+
+  const profileId = options.activeProfile.id;
+
+  if (name === "curate_moodboard") {
+    if (!consumeToolQuota(`mb:${profileId}`, 6)) {
+      throw new Error("Terlalu banyak kurasi moodboard dalam 1 menit. Tunggu sebentar lalu coba lagi.");
+    }
+    const lockKey = `mb:${profileId}:${project.id}`;
+    if (activeProfileLocks.has(lockKey)) {
+      throw new Error("Kurasi moodboard untuk proyek ini sedang berjalan.");
+    }
+    activeProfileLocks.add(lockKey);
+    try {
+      const prompt = typeof args.prompt === "string" ? args.prompt.trim().slice(0, 500) : undefined;
+      const rawCount = args.targetCount !== undefined ? Number(args.targetCount) : undefined;
+      const targetCount =
+        rawCount !== undefined && Number.isFinite(rawCount) && rawCount >= 1
+          ? Math.min(30, Math.floor(rawCount))
+          : undefined;
+
+      const { curated, createdItems } = await curateAndSaveMoodboardWeb({
+        project,
+        profile: options.activeProfile,
+        prompt,
+        targetCount,
+        signal: options.signal,
+      });
+
+      return {
+        result: {
+          ok: true,
+          projectId: project.id,
+          projectCode: project.code,
+          createdCount: createdItems.length,
+          selectedImages: curated.images.length,
+          paletteCount: curated.plan.palette.length,
+          typographySubtitle: curated.plan.typographySubtitle,
+          note: "Moodboard disimpan web-first (tanpa auto-PDF). User bisa klik Download PDF kapan saja di tab Moodboard.",
+        },
+        suggestedAction: {
+          type: "navigate",
+          target: "review",
+          payload: project.id,
+          label: `Buka Moodboard ${project.code}`,
+        },
+        traceNode: {
+          id: `tool-mb-${Date.now()}`,
+          type: "tool",
+          label: `Kurasi Moodboard ${project.code}`,
+          detail: `${curated.images.length} foto · ${curated.plan.palette.length} warna`,
+          status: "done",
+          durationMs: Date.now() - started,
+        },
+      };
+    } finally {
+      activeProfileLocks.delete(lockKey);
+    }
+  }
+
+  if (name === "update_project_brief_storyboard") {
+    const target = String(args.target || "").trim();
+    const prompt = typeof args.prompt === "string" ? args.prompt.trim().slice(0, 1500) : "";
+    if (prompt.length < 3) {
+      throw new Error("Instruksi prompt minimal 3 karakter.");
+    }
+    if (!consumeToolQuota(`sb:${profileId}`, 10)) {
+      throw new Error("Terlalu banyak pembaruan brief/storyboard dalam 1 menit. Tunggu sebentar.");
+    }
+
+    if (target === "brief") {
+      const out = await reviseProjectBrief({
+        project,
+        activeProfile: options.activeProfile,
+        prompt,
+        syncStoryboard: Boolean(args.syncStoryboard),
+        signal: options.signal,
+      });
+      return {
+        result: {
+          ok: true,
+          projectId: project.id,
+          projectCode: project.code,
+          target: "brief",
+          model: out.model,
+          sectionCount: out.project.briefDoc?.sections.length ?? 0,
+          storyboardCount: out.storyboard.filter((s) => s.kind !== "pdf").length,
+        },
+        suggestedAction: {
+          type: "navigate",
+          target: "review",
+          payload: project.id,
+          label: `Buka Brief ${project.code}`,
+        },
+        traceNode: {
+          id: `tool-brf-${Date.now()}`,
+          type: "tool",
+          label: `Perbarui Brief ${project.code}`,
+          detail: `${out.project.briefDoc?.sections.length ?? 0} bagian · ${out.model}`,
+          status: "done",
+          durationMs: Date.now() - started,
+        },
+      };
+    }
+
+    if (target === "storyboard" || target === "shotlist") {
+      const writeMode = args.writeMode === "append" ? "append" : "replace";
+      const existingRows = listStoryboardScenes(project.id).filter((s) => s.kind !== "pdf").length;
+      if (writeMode === "replace" && existingRows > 0 && args.confirmReplace !== true) {
+        return {
+          result: {
+            ok: false,
+            requiresConfirmation: true,
+            projectId: project.id,
+            projectCode: project.code,
+            existingRows,
+            message: `Proyek ${project.code} sudah memiliki ${existingRows} baris storyboard/shotlist. Minta konfirmasi user dulu apakah ingin menimpa (replace) semua baris lama atau menambah di akhir (append).`,
+          },
+          suggestedAction: {
+            type: "navigate",
+            target: "review",
+            payload: project.id,
+            label: `Tinjau ${project.code}`,
+          },
+          traceNode: {
+            id: `tool-sl-${Date.now()}`,
+            type: "tool",
+            label: `Konfirmasi ${project.code}`,
+            detail: `${existingRows} baris ada (replace ditahan)`,
+            status: "done",
+            durationMs: Date.now() - started,
+          },
+        };
+      }
+
+      const rawDur = args.targetDurationSec !== undefined ? Number(args.targetDurationSec) : null;
+      const targetDurationSec =
+        rawDur !== null && Number.isFinite(rawDur) && rawDur >= 1
+          ? Math.min(MAX_SAFE_DURATION_SEC, rawDur)
+          : null;
+
+      const out = await reviseProjectStoryboardOrShotlist({
+        project,
+        activeProfile: options.activeProfile,
+        mode: target === "shotlist" ? "generate_shotlist" : "revise_storyboard",
+        prompt,
+        targetDurationSec,
+        writeMode,
+        signal: options.signal,
+      });
+      return {
+        result: {
+          ok: true,
+          projectId: project.id,
+          projectCode: project.code,
+          target,
+          writeMode,
+          model: out.model,
+          countWritten: out.countWritten,
+          totalDurationSec: out.totalDurationSec,
+          totalRows: out.storyboard.filter((s) => s.kind !== "pdf").length,
+        },
+        suggestedAction: {
+          type: "navigate",
+          target: "review",
+          payload: project.id,
+          label: `Buka ${target === "shotlist" ? "Shotlist" : "Storyboard"} ${project.code}`,
+        },
+        traceNode: {
+          id: `tool-sl-${Date.now()}`,
+          type: "tool",
+          label: `${target === "shotlist" ? "Shotlist" : "Storyboard"} ${project.code}`,
+          detail: `${out.countWritten} baris (${writeMode}) · ${out.totalDurationSec}s`,
+          status: "done",
+          durationMs: Date.now() - started,
+        },
+      };
+    }
+
+    throw new Error("Target harus salah satu dari: brief, storyboard, shotlist.");
+  }
+
+  if (name === "generate_storyboard_frame") {
+    if (!consumeToolQuota(`frm:${profileId}`, 12)) {
+      throw new Error("Terlalu banyak generate frame dalam 1 menit. Tunggu sebentar lalu coba lagi.");
+    }
+    const sceneId = typeof args.sceneId === "string" ? args.sceneId.trim() : "";
+    if (!sceneId || !/^[a-z0-9_-]+$/i.test(sceneId)) {
+      throw new Error("sceneId tidak valid.");
+    }
+    const style =
+      args.style === "editorial" || args.style === "flat" || args.style === "free"
+        ? args.style
+        : "storyboard";
+    const aspect =
+      args.aspect === "4:5" || args.aspect === "9:16" || args.aspect === "1:1" || args.aspect === "16:9"
+        ? args.aspect
+        : undefined;
+    const out = await generateProjectStoryboardFrame({
+      project,
+      sceneId,
+      prompt: typeof args.prompt === "string" ? args.prompt.trim().slice(0, 1500) : undefined,
+      style,
+      aspect,
+      signal: options.signal,
+    });
+    return {
+      result: {
+        ok: true,
+        projectId: project.id,
+        projectCode: project.code,
+        sceneId: out.scene.id,
+        frameUrl: out.scene.frameUrl,
+        model: out.model,
+      },
+      suggestedAction: {
+        type: "navigate",
+        target: "review",
+        payload: project.id,
+        label: `Lihat Frame ${project.code}`,
+      },
+      traceNode: {
+        id: `tool-frm-${Date.now()}`,
+        type: "tool",
+        label: `Frame ${out.scene.title.slice(0, 28)}`,
+        detail: out.model,
+        status: "done",
+        durationMs: Date.now() - started,
+      },
+    };
+  }
+
+  throw new Error(`Project studio tool tidak dikenal: ${name}`);
+}

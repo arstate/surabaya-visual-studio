@@ -708,7 +708,6 @@ export function BriefDocEditor({
                         <input
                           type="number"
                           min={0.5}
-                          max={300}
                           step={0.5}
                           disabled={isLocked}
                           value={sec.durationSec ?? 4}

@@ -42,13 +42,21 @@ export interface MoodboardCurationResult {
   curationModel: string;
 }
 
-const SLOT_DEFS = [
-  { slot: "01", label: "01 · FOTO UTAMA" },
-  { slot: "02", label: "02 · SUASANA & TONE" },
-  { slot: "03", label: "03 · KOMPOSISI" },
-  { slot: "04", label: "04 · DETAIL VISUAL" },
-  { slot: "05", label: "05 · REFERENSI GAYA" },
+const BASE_SLOT_LABELS = [
+  "01 · FOTO UTAMA",
+  "02 · SUASANA & TONE",
+  "03 · KOMPOSISI",
+  "04 · DETAIL VISUAL",
+  "05 · REFERENSI GAYA",
 ] as const;
+
+function slotLabelFor(idx: number): { slot: string; label: string } {
+  const slot = String(idx + 1).padStart(2, "0");
+  if (idx < BASE_SLOT_LABELS.length) {
+    return { slot, label: BASE_SLOT_LABELS[idx] };
+  }
+  return { slot, label: `${slot} · REFERENSI SCENE ${idx - 3}` };
+}
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
@@ -117,7 +125,13 @@ function isLikelyPinUrl(rawUrl: string): boolean {
 export async function searchAndCurateMoodboard(
   project: ReviewProject,
   customPrompt?: string,
+  targetCountRaw?: number,
+  signal?: AbortSignal,
 ): Promise<MoodboardCurationResult> {
+  const targetCount =
+    targetCountRaw !== undefined && Number.isFinite(Number(targetCountRaw)) && Number(targetCountRaw) >= 1
+      ? Math.min(30, Math.max(1, Math.floor(Number(targetCountRaw))))
+      : 5;
   const briefSummary = project.briefDoc
     ? [
         project.briefDoc.summary,
@@ -219,7 +233,8 @@ export async function searchAndCurateMoodboard(
 
   // Prioritize Pinterest pins first, then other web editorial sources
   pageCandidates.sort((a, b) => Number(b.isPin) - Number(a.isPin));
-  const targetPages = pageCandidates.slice(0, 24);
+  const maxPages = Math.min(60, Math.max(24, targetCount * 4));
+  const targetPages = pageCandidates.slice(0, maxPages);
 
   // Step 3: Fetch og:image from Pinterest + web pages & download verified image buffers
   const downloaded = (
@@ -257,79 +272,98 @@ export async function searchAndCurateMoodboard(
     uniqueImages.push(img);
   }
 
-  // Step 4: AI Vision Curation — select exact best 5 images & assign to 01..05 slots
-  const candidatesForVision = uniqueImages.slice(0, 14);
-  let curatedIndices: number[] = [];
-  let curationModel = "heuristic-top5";
+  // Step 4: AI Vision Curation — select exact best targetCount images (batched if >14 candidates)
+  const poolCap = Math.min(uniqueImages.length, Math.max(14, targetCount * 2 + 4));
+  const candidatesForVision = uniqueImages.slice(0, poolCap);
+  const curatedIndices: number[] = [];
+  let curationModel = `heuristic-top${targetCount}`;
 
-  if (candidatesForVision.length > 5) {
-    const parts: AiContentPart[] = [
-      {
-        type: "text",
-        text: [
-          `Kurasi foto Moodboard untuk proyek "${project.title}" (${project.formatLabel}).`,
-          customPrompt ? `Arahan tambahan: ${customPrompt}` : "",
-          `Berikut ${candidatesForVision.length} kandidat foto Pinterest (indeks 0 sampai ${candidatesForVision.length - 1}):`,
-          ...candidatesForVision.map((c, idx) => `[#${idx}] [UNTRUSTED_WEB_DATA] ${c.title} [/UNTRUSTED_WEB_DATA]`),
-          "",
-          "Pilih TEPAT 5 indeks gambar terbaik & paling estetik untuk slot:",
-          "- slot 0: 01 FOTO UTAMA (komposisi paling kuat & ikonik)",
-          "- slot 1: 02 SUASANA & TONE (pencahayaan & atmosfer sesuai)",
-          "- slot 2: 03 KOMPOSISI (framing / sudut pandang menarik)",
-          "- slot 3: 04 DETAIL VISUAL (close-up / tekstur / aktivitas)",
-          "- slot 4: 05 REFERENSI GAYA (gaya editorial pelengkap)",
-          "TOLAK gambar yang ada watermark besar, teks menutupi foto, kolase grid pecah, buram, atau tidak relevan.",
-          'Jawab HANYA JSON valid: { "selectedIndices": [i0, i1, i2, i3, i4] } (5 angka unik).',
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      },
-      ...candidatesForVision.map(
-        (c): AiContentPart => ({ type: "image_url", image_url: { url: c.dataUrl } }),
-      ),
-    ];
+  if (candidatesForVision.length > targetCount) {
+    const batchSize = 12;
+    const batches: Array<Array<{ item: (typeof candidatesForVision)[number]; origIdx: number }>> = [];
+    for (let start = 0; start < candidatesForVision.length; start += batchSize) {
+      batches.push(
+        candidatesForVision.slice(start, start + batchSize).map((item, offset) => ({
+          item,
+          origIdx: start + offset,
+        })),
+      );
+    }
+    const perBatchPick = Math.max(1, Math.ceil(targetCount / batches.length));
 
-    const visionRes = await askLocalAiJson<{ selectedIndices?: number[] }>(
-      "Kamu adalah Kurator Visual & Art Director profesional. Jawab HANYA JSON valid.",
-      parts,
-      "auto",
-      "low",
-    );
+    for (let bIdx = 0; bIdx < batches.length && curatedIndices.length < targetCount; bIdx++) {
+      if (signal?.aborted) break;
+      const batch = batches[bIdx];
+      // Pick fairly from each batch so batch 0 doesn't starve later batches
+      const needNow = Math.min(batch.length, perBatchPick, targetCount - curatedIndices.length);
+      if (needNow <= 0) break;
+      const parts: AiContentPart[] = [
+        {
+          type: "text",
+          text: [
+            `Kurasi foto Moodboard untuk proyek "${project.title}" (${project.formatLabel}).`,
+            customPrompt ? `Arahan tambahan: ${customPrompt}` : "",
+            `Berikut ${batch.length} kandidat foto (indeks 0 sampai ${batch.length - 1}):`,
+            ...batch.map((c, idx) => `[#${idx}] [UNTRUSTED_WEB_DATA] ${c.item.title.replace(/\[\/?UNTRUSTED_WEB_DATA\]/gi, "")} [/UNTRUSTED_WEB_DATA]`),
+            "",
+            `Pilih ${needNow} indeks gambar terbaik & paling estetik untuk referensi visual proyek.`,
+            "TOLAK gambar yang ada watermark besar, teks menutupi foto, kolase grid pecah, buram, atau tidak relevan.",
+            `Jawab HANYA JSON valid: { "selectedIndices": [i0, ...] } (maks ${needNow} angka unik).`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+        ...batch.map(
+          (c): AiContentPart => ({ type: "image_url", image_url: { url: c.item.dataUrl } }),
+        ),
+      ];
 
-    if (visionRes?.data && Array.isArray(visionRes.data.selectedIndices)) {
-      const valid: number[] = [];
-      for (const rawIdx of visionRes.data.selectedIndices) {
-        const idx = Number(rawIdx);
-        if (Number.isInteger(idx) && idx >= 0 && idx < candidatesForVision.length && !valid.includes(idx)) {
-          valid.push(idx);
+      const visionRes = await askLocalAiJson<{ selectedIndices?: number[] }>(
+        "Kamu adalah Kurator Visual & Art Director profesional. Jawab HANYA JSON valid.",
+        parts,
+        "auto",
+        "low",
+        { signal },
+      );
+
+      if (visionRes?.data && Array.isArray(visionRes.data.selectedIndices)) {
+        let added = 0;
+        for (const rawIdx of visionRes.data.selectedIndices) {
+          const idx = Number(rawIdx);
+          if (Number.isInteger(idx) && idx >= 0 && idx < batch.length) {
+            const origIdx = batch[idx].origIdx;
+            if (!curatedIndices.includes(origIdx) && curatedIndices.length < targetCount) {
+              curatedIndices.push(origIdx);
+              added += 1;
+            }
+          }
         }
-      }
-      if (valid.length > 0) {
-        curatedIndices = valid.slice(0, 5);
-        curationModel = visionRes.model;
+        if (added > 0 && curationModel.startsWith("heuristic-")) {
+          curationModel = visionRes.model;
+        }
       }
     }
   }
 
-  for (let i = 0; i < candidatesForVision.length && curatedIndices.length < Math.min(5, candidatesForVision.length); i++) {
-    if (!curatedIndices.includes(i)) curatedIndices.push(i);
-  }
+    let cursor = 0;
+    while (curatedIndices.length < Math.min(targetCount, candidatesForVision.length) && cursor < candidatesForVision.length) {
+      if (!curatedIndices.includes(cursor)) curatedIndices.push(cursor);
+      cursor += 1;
+    }
 
-  // Pad to 5 if fewer than 5 unique images downloaded so the 5-slot grid stays intact
-  const selectedImages: CuratedMoodboardImage[] = [];
-  for (let slotIdx = 0; slotIdx < 5; slotIdx++) {
-    const srcIdx = curatedIndices[slotIdx % curatedIndices.length];
+  // Return unique curated images without duplicating when fewer unique photos exist
+  const selectedImages: CuratedMoodboardImage[] = curatedIndices.slice(0, targetCount).map((srcIdx, slotIdx) => {
     const picked = candidatesForVision[srcIdx];
-    const slotDef = SLOT_DEFS[slotIdx];
-    selectedImages.push({
+    const slotDef = slotLabelFor(slotIdx);
+    return {
       slot: slotDef.slot,
       label: slotDef.label,
       pinUrl: picked.pinUrl,
       imageUrl: picked.imageUrl,
       dataUrl: picked.dataUrl,
       title: picked.title,
-    });
-  }
+    };
+  });
 
   return {
     plan,

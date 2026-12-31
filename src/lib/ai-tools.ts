@@ -10,6 +10,11 @@ import {
   saveReferenceItem,
   searchAiMessagesByProfile,
 } from "@/lib/sqlite";
+import {
+  executeProjectStudioTool,
+  PROJECT_STUDIO_TOOL_DEFINITIONS,
+  PROJECT_STUDIO_TOOL_NAMES,
+} from "@/lib/ai-tools/project-studio-tools";
 import { createReviewProject } from "@/lib/review-create";
 import {
   isPinterestHostname,
@@ -58,6 +63,7 @@ export interface AiToolDefinition {
 }
 
 export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
+  ...PROJECT_STUDIO_TOOL_DEFINITIONS,
   {
     type: "function",
     function: {
@@ -755,6 +761,7 @@ export async function executeAiTool(
     canSyncMeta?: boolean;
     profileId?: string;
     activeProfile?: PublicUserProfile;
+    activeProjectId?: string;
     sessionId?: string;
     signal?: AbortSignal;
     onWaitingApproval?: (label: string) => void;
@@ -2145,7 +2152,7 @@ export async function executeAiTool(
               .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
               .map((s) => ({
                 title: String(s.title || "").trim().slice(0, 120) || "Scene",
-                durationSec: Math.max(0.5, Math.min(300, Number(s.durationSec || 3) || 3)),
+                durationSec: Math.max(0.5, Math.min(86_400, Number(s.durationSec) || 3)),
                 visual: String(s.visual || "").trim().slice(0, 1000) || "Arahan visual.",
                 onScreenText: typeof s.onScreenText === "string" ? s.onScreenText.trim().slice(0, 400) : undefined,
                 voiceover: typeof s.voiceover === "string" ? s.voiceover.trim().slice(0, 1000) : undefined,
@@ -2729,6 +2736,13 @@ export async function executeAiTool(
         };
       }
       default:
+        if (PROJECT_STUDIO_TOOL_NAMES.has(name)) {
+          return await executeProjectStudioTool(name, args, {
+            activeProfile: options.activeProfile,
+            activeProjectId: options.activeProjectId,
+            signal: options.signal,
+          });
+        }
         throw new Error(`Tool tidak dikenal: ${name}`);
     }
   } catch (err) {

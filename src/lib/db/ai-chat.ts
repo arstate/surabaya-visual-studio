@@ -47,6 +47,7 @@ interface RawAiSessionRow {
   profile_id: string;
   title: string;
   model: string;
+  active_project_id?: string | null;
   compact_summary: string;
   compacted_until_idx: number;
   token_estimate: number;
@@ -84,6 +85,7 @@ function toSessionSummary(r: RawAiSessionRow): ChatSessionSummary {
     profileId: r.profile_id,
     title: r.title,
     model: r.model || "auto",
+    activeProjectId: r.active_project_id || null,
     compactSummary: r.compact_summary || "",
     tokenEstimate: Number(r.token_estimate || 0),
     messageCount: Number(r.msg_count ?? 0),
@@ -155,7 +157,7 @@ export function listAiSessions(profileId: string): ChatSessionSummary[] {
   const db = getDb();
   const rows = db
     .prepare(`
-      SELECT s.id, s.profile_id, s.title, s.model, s.compact_summary, s.compacted_until_idx,
+      SELECT s.id, s.profile_id, s.title, s.model, s.active_project_id, s.compact_summary, s.compacted_until_idx,
              s.token_estimate, s.created_at, s.updated_at,
              (SELECT COUNT(*) FROM ai_messages m WHERE m.session_id = s.id) AS msg_count
       FROM ai_sessions s
@@ -174,7 +176,7 @@ export function getAiSessionRaw(
   const db = getDb();
   const row = db
     .prepare(`
-      SELECT s.id, s.profile_id, s.title, s.model, s.compact_summary, s.compacted_until_idx,
+      SELECT s.id, s.profile_id, s.title, s.model, s.active_project_id, s.compact_summary, s.compacted_until_idx,
              s.token_estimate, s.created_at, s.updated_at,
              (SELECT COUNT(*) FROM ai_messages m WHERE m.session_id = s.id) AS msg_count
       FROM ai_sessions s
@@ -233,6 +235,19 @@ export function renameAiSession(sessionId: string, profileId: string, title: str
   const res = db
     .prepare("UPDATE ai_sessions SET title = ?, updated_at = ? WHERE id = ? AND profile_id = ?")
     .run(title.trim().slice(0, 80) || "Sesi Baru", now, sessionId, profileId);
+  return Number(res.changes) > 0;
+}
+
+export function setAiSessionActiveProject(
+  sessionId: string,
+  profileId: string,
+  activeProjectId: string | null,
+): boolean {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const res = db
+    .prepare("UPDATE ai_sessions SET active_project_id = ?, updated_at = ? WHERE id = ? AND profile_id = ?")
+    .run(activeProjectId, now, sessionId, profileId);
   return Number(res.changes) > 0;
 }
 

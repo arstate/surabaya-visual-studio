@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MoodboardSection } from "./board/MoodboardSection";
 import { StoryboardSection } from "./board/StoryboardSection";
-import { formatDurationTotal } from "./board/board-utils";
+import { formatDurationTotal, formatSingleDuration } from "./board/board-utils";
 import type {
   MoodboardItem,
   PublicUserProfile,
@@ -38,11 +38,31 @@ export function BoardPanel({
 }) {
   const [busy, setBusy] = useState(false);
   const [generatingMoodboard, setGeneratingMoodboard] = useState(false);
+  const [downloadingMbPdf, setDownloadingMbPdf] = useState(false);
+  const [downloadingShotlistPdf, setDownloadingShotlistPdf] = useState(false);
   const [generatingIds, setGeneratingIds] = useState<Record<string, string>>({});
-  const [revisingMode, setRevisingMode] = useState<"storyboard" | "brief" | null>(null);
+  const [revisingMode, setRevisingMode] = useState<"storyboard" | "brief" | "shotlist" | null>(null);
 
+  const currentProjectIdRef = useRef(project.id);
+  currentProjectIdRef.current = project.id;
+  const patchSeqRef = useRef(0);
+  const patchQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  // ponytail: unlocked temporarily for team bulk-input even after ACC
   const isLocked = false;
   const canManage = (_createdById?: string) => true;
+
+  // Keep BoardPanel state aligned without firing cross-project updates
+  const safePatchStoryboard = async (
+    sceneId: string,
+    patch: Parameters<typeof patchStoryboard>[1],
+  ): Promise<boolean> => {
+    if (revisingMode) {
+      onError("Tunggu proses AI selesai sebelum mengubah shot.");
+      return false;
+    }
+    return patchStoryboard(sceneId, patch);
+  };
 
   const uploadBoardFile = async (
     file: File,
@@ -68,7 +88,7 @@ export function BoardPanel({
       if (opts?.title) fd.append("title", opts.title);
       if (opts?.note) fd.append("note", opts.note);
       if (mode === "storyboard" && !opts?.sceneId) {
-        fd.append("durationSec", String(isPdf ? 1 : opts?.durationSec || 4));
+        fd.append("durationSec", String(isPdf ? 1 : (opts?.durationSec ?? 4)));
         fd.append(
           "visual",
           opts?.visual?.trim() ||
@@ -79,11 +99,13 @@ export function BoardPanel({
         fd.append("onScreenText", opts?.onScreenText?.trim() || "");
         fd.append("voiceover", opts?.voiceover?.trim() || "");
       }
-      const res = await fetch(`/api/reviews/${project.id}/board`, {
+      const targetProjId = project.id;
+      const res = await fetch(`/api/reviews/${targetProjId}/board`, {
         method: "POST",
         body: fd,
       });
       const json = await res.json().catch(() => ({}));
+      if (currentProjectIdRef.current !== targetProjId) return;
       if (!res.ok || !json.ok) {
         throw new Error(json.error || "Gagal mengunggah file ke papan proyek.");
       }
@@ -142,6 +164,10 @@ export function BoardPanel({
     onScreenText?: string;
     voiceover?: string;
     frameUrl?: string;
+    sceneNumber?: number;
+    shotNumber?: number;
+    extInt?: "EXT" | "INT";
+    sound?: boolean;
   }): Promise<boolean> => {
     setBusy(true);
     onError("");
@@ -168,51 +194,150 @@ export function BoardPanel({
 
   const patchStoryboard = async (
     sceneId: string,
-    patch: { move?: "up" | "down"; status?: StoryboardScene["status"]; frameUrl?: string },
-  ) => {
-    setBusy(true);
+    patch: Partial<{
+      move: "up" | "down";
+      nonPdfOnly: boolean;
+      title: string;
+      durationSec: number;
+      visual: string;
+      onScreenText: string;
+      voiceover: string;
+      frameUrl: string;
+      sceneNumber: number;
+      shotNumber: number;
+      shotSize: string;
+      movement: string;
+      gear: string;
+      location: string;
+      extInt: "EXT" | "INT" | "";
+      sound: boolean;
+      preferred: boolean;
+      status: StoryboardScene["status"];
+    }>,
+  ): Promise<boolean> => {
+    const targetProjId = project.id;
+    const seq = ++patchSeqRef.current;
     onError("");
-    try {
-      const res = await fetch(`/api/reviews/${project.id}/board`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ board: "storyboard", id: sceneId, ...patch }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) throw new Error(json.error || "Gagal memperbarui scene.");
-      if (Array.isArray(json.storyboard)) onStoryboardChange(json.storyboard);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Gagal memperbarui scene.");
-    } finally {
-      setBusy(false);
-    }
+    let ok = false;
+    const run = async () => {
+      setBusy(true);
+      try {
+        const res = await fetch(`/api/reviews/${targetProjId}/board`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ board: "storyboard", id: sceneId, ...patch }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.ok) throw new Error(json.error || "Gagal memperbarui scene.");
+        if (currentProjectIdRef.current === targetProjId && seq >= patchSeqRef.current && Array.isArray(json.storyboard)) {
+          onStoryboardChange(json.storyboard);
+        } else if (currentProjectIdRef.current === targetProjId && Array.isArray(json.storyboard)) {
+          onStoryboardChange(json.storyboard);
+        }
+        ok = true;
+      } catch (e) {
+        if (currentProjectIdRef.current === targetProjId) {
+          onError(e instanceof Error ? e.message : "Gagal memperbarui scene.");
+        }
+      } finally {
+        setBusy(false);
+      }
+    };
+    const nextTask = patchQueueRef.current.then(run, run);
+    patchQueueRef.current = nextTask;
+    await nextTask;
+    return ok;
   };
 
-  const generateMoodboardPdf = async (prompt?: string): Promise<boolean> => {
+  const curateMoodboard = async (prompt?: string, targetCount?: number): Promise<boolean> => {
+    const targetProjId = project.id;
     setGeneratingMoodboard(true);
     onError("");
     try {
-      const res = await fetch(`/api/reviews/${project.id}/moodboard-ai`, {
+      const res = await fetch(`/api/reviews/${targetProjId}/moodboard-ai`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt?.trim() || undefined }),
+        body: JSON.stringify({
+          prompt: prompt?.trim() || undefined,
+          targetCount,
+        }),
       });
       const json = await res.json().catch(() => ({}));
+      if (currentProjectIdRef.current !== targetProjId) return false;
       if (!res.ok || !json.ok) {
-        throw new Error(json.error || "Gagal membuat Moodboard PDF.");
+        throw new Error(json.error || "Gagal mengkurasi Moodboard AI.");
       }
       if (Array.isArray(json.moodboard)) onMoodboardChange(json.moodboard);
       const statsInfo =
-        json.stats && typeof json.stats.searchedCount === "number"
-          ? ` (${json.stats.downloadedCount ?? 5} foto dipilih dari ${json.stats.searchedCount} referensi)`
+        json.stats && typeof json.stats.selectedCount === "number"
+          ? ` (${json.stats.selectedCount} foto dipilih dari ${json.stats.searchedCount ?? 0} referensi)`
           : "";
-      onFeedback(`Papan Moodboard PDF tersimpan${statsInfo}.`);
+      onFeedback(`Kurasi Moodboard tersimpan ke web${statsInfo}.`);
       return true;
     } catch (e) {
-      onError(e instanceof Error ? e.message : "Gagal membuat Moodboard PDF.");
+      onError(e instanceof Error ? e.message : "Gagal mengkurasi Moodboard AI.");
       return false;
     } finally {
       setGeneratingMoodboard(false);
+    }
+  };
+
+  const triggerPdfDownload = async (endpoint: string, fallbackFilename: string, label: string) => {
+    const res = await fetch(endpoint, { method: "POST" });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json.error || `Gagal mengunduh PDF ${label}.`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const dispo = res.headers.get("Content-Disposition") || "";
+    const matchUtf8 = dispo.match(/filename\*=UTF-8''([^;]+)/i);
+    const matchQuoted = dispo.match(/filename="([^"]+)"/i);
+    const matchPlain = dispo.match(/filename=([^;\s]+)/i);
+    a.download =
+      (matchUtf8?.[1] ? decodeURIComponent(matchUtf8[1]) : "") ||
+      matchQuoted?.[1] ||
+      matchPlain?.[1] ||
+      fallbackFilename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const downloadMoodboardPdf = async () => {
+    setDownloadingMbPdf(true);
+    onError("");
+    try {
+      await triggerPdfDownload(
+        `/api/reviews/${project.id}/moodboard-pdf`,
+        `moodboard-${project.code.toLowerCase()}.pdf`,
+        "moodboard",
+      );
+      onFeedback("PDF Moodboard berhasil diunduh.");
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Gagal mengunduh PDF moodboard.");
+    } finally {
+      setDownloadingMbPdf(false);
+    }
+  };
+
+  const downloadShotlistPdf = async () => {
+    setDownloadingShotlistPdf(true);
+    onError("");
+    try {
+      await triggerPdfDownload(
+        `/api/reviews/${project.id}/shotlist-pdf`,
+        `shotlist-${project.code.toLowerCase()}.pdf`,
+        "shotlist",
+      );
+      onFeedback("PDF Shotlist (A4 Landscape) berhasil diunduh.");
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Gagal mengunduh PDF shotlist.");
+    } finally {
+      setDownloadingShotlistPdf(false);
     }
   };
 
@@ -223,10 +348,11 @@ export function BoardPanel({
     style: "free" | "storyboard" | "editorial" | "flat";
     aspect: "4:5" | "9:16" | "1:1" | "16:9";
   }): Promise<boolean> => {
+    const targetProjId = project.id;
     setGeneratingIds((prev) => ({ ...prev, [payload.sceneId]: payload.model }));
     onError("");
     try {
-      const res = await fetch(`/api/reviews/${project.id}/storyboard-ai`, {
+      const res = await fetch(`/api/reviews/${targetProjId}/storyboard-ai`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -235,6 +361,7 @@ export function BoardPanel({
         }),
       });
       const json = await res.json().catch(() => ({}));
+      if (currentProjectIdRef.current !== targetProjId) return false;
       if (!res.ok || !json.ok) {
         throw new Error(json.error || "Gagal membuat visual scene.");
       }
@@ -258,23 +385,41 @@ export function BoardPanel({
   };
 
   const reviseWithAi = async (
-    target: "storyboard" | "brief",
+    target: "storyboard" | "brief" | "shotlist",
     prompt: string,
-    syncStoryboard = false,
+    opts?: { syncStoryboard?: boolean; targetDurationSec?: number | null; writeMode?: "replace" | "append" },
   ): Promise<boolean> => {
+    const targetProjId = project.id;
     setRevisingMode(target);
     onError("");
     try {
-      const res = await fetch(`/api/reviews/${project.id}/storyboard-ai`, {
+      const body =
+        target === "storyboard"
+          ? {
+              mode: "revise_storyboard",
+              prompt,
+              targetDurationSec: opts?.targetDurationSec ?? null,
+              writeMode: opts?.writeMode ?? "replace",
+            }
+          : target === "shotlist"
+            ? {
+                mode: "generate_shotlist",
+                prompt,
+                targetDurationSec: opts?.targetDurationSec ?? null,
+                writeMode: opts?.writeMode ?? "replace",
+              }
+            : {
+                mode: "revise_brief",
+                prompt,
+                syncStoryboard: Boolean(opts?.syncStoryboard),
+              };
+      const res = await fetch(`/api/reviews/${targetProjId}/storyboard-ai`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          target === "storyboard"
-            ? { mode: "revise_storyboard", prompt }
-            : { mode: "revise_brief", prompt, syncStoryboard },
-        ),
+        body: JSON.stringify(body),
       });
       const json = await res.json().catch(() => ({}));
+      if (currentProjectIdRef.current !== targetProjId) return false;
       if (!res.ok || !json.ok) {
         throw new Error(json.error || `Gagal merevisi ${target}.`);
       }
@@ -282,8 +427,10 @@ export function BoardPanel({
       if (json.project && onProjectUpdated) onProjectUpdated(json.project);
       onFeedback(
         target === "storyboard"
-          ? `Storyboard direvisi oleh ${json.model || "AI"}.`
-          : `Brief direvisi oleh ${json.model || "AI"}${syncStoryboard ? " & disinkronkan ke Storyboard" : ""}.`,
+          ? `Storyboard direvisi oleh ${json.model || "AI"} (${json.countWritten ?? ""} baris).`
+          : target === "shotlist"
+            ? `Shotlist dibuat oleh ${json.model || "AI"} (${json.countWritten ?? ""} shot · ${formatSingleDuration(Number(json.totalDurationSec ?? 0))}).`
+            : `Brief direvisi oleh ${json.model || "AI"}${opts?.syncStoryboard ? " & disinkronkan ke Storyboard" : ""}.`,
       );
       return true;
     } catch (e) {
@@ -319,6 +466,8 @@ export function BoardPanel({
 
   const handlePaste = async (e: React.ClipboardEvent) => {
     if (isLocked) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[role="dialog"]')) return;
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((it) => it.type.startsWith("image/"));
     if (imgItem) {
@@ -331,7 +480,6 @@ export function BoardPanel({
     }
     const text = e.clipboardData?.getData("text/plain")?.trim();
     if (text && /^https?:\/\//i.test(text) && IMAGE_URL_RE.test(text)) {
-      const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (mode === "moodboard") {
         e.preventDefault();
@@ -340,15 +488,16 @@ export function BoardPanel({
     }
   };
 
+  const sceneRows = storyboard.filter((s) => s.kind !== "pdf");
   const waSummary = [
     `*${project.title}* (${project.formatLabel})`,
     `Moodboard: ${moodboard.length} item`,
     ...moodboard.slice(0, 6).map((m, i) => `- ${i + 1}. [${m.kind.toUpperCase()}] ${m.title}${m.hex ? ` (${m.hex})` : ""}${m.url ? ` ${m.url}` : ""}`),
     ...(moodboard.length > 6 ? [`... (+${moodboard.length - 6} item lainnya)`] : []),
     "",
-    `Storyboard: ${storyboard.length} scene (${formatDurationTotal(storyboard)})`,
-    ...storyboard.slice(0, 8).map((s) => `- Scene ${s.order} (${s.durationSec}d): ${s.title} — ${s.visual}`),
-    ...(storyboard.length > 8 ? [`... (+${storyboard.length - 8} scene lainnya)`] : []),
+    `Shotlist/Storyboard: ${sceneRows.length} shot (${formatDurationTotal(sceneRows)})`,
+    ...sceneRows.slice(0, 8).map((s) => `- Sc ${s.sceneNumber ?? s.order} Sh ${s.shotNumber ?? 1} (${formatSingleDuration(s.durationSec)}): ${s.title} — ${s.visual}`),
+    ...(sceneRows.length > 8 ? [`... (+${sceneRows.length - 8} shot lainnya)`] : []),
   ].join("\n");
 
   void activeProfile;
@@ -360,11 +509,13 @@ export function BoardPanel({
         waSummary={waSummary}
         busy={busy}
         generatingPdf={generatingMoodboard}
+        downloadingPdf={downloadingMbPdf}
         isLocked={isLocked}
         canManage={canManage}
         onUploadFile={uploadBoardFile}
         onAddItem={addMoodboardJson}
-        onGenerateMoodboardPdf={generateMoodboardPdf}
+        onCurateMoodboard={curateMoodboard}
+        onDownloadMoodboardPdf={downloadMoodboardPdf}
         onDeleteItem={(id) => handleDelete("moodboard", id)}
         onPaste={(e) => void handlePaste(e)}
         onError={onError}
@@ -378,16 +529,18 @@ export function BoardPanel({
       projectFormat={project.format}
       waSummary={waSummary}
       busy={busy}
+      downloadingPdf={downloadingShotlistPdf}
       generatingIds={generatingIds}
       revisingMode={revisingMode}
       isLocked={isLocked}
       canManage={canManage}
       onUploadFile={uploadBoardFile}
       onAddScene={addSceneJson}
-      onPatchScene={patchStoryboard}
+      onPatchScene={safePatchStoryboard}
       onDeleteScene={(id) => handleDelete("storyboard", id)}
       onGenerateVisual={generateSceneVisual}
       onReviseWithAi={reviseWithAi}
+      onDownloadShotlistPdf={downloadShotlistPdf}
       onPaste={(e) => void handlePaste(e)}
       onError={onError}
     />
