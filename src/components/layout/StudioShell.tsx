@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import { Sidebar, NAV_ITEMS } from "@/components/layout/Sidebar";
 import { SettingsModal } from "@/components/ui/SettingsModal";
@@ -14,6 +15,7 @@ import { ReviewListView } from "@/components/modules/ReviewListView";
 import { AiChatView } from "@/components/modules/AiChatView";
 import { ProfileView } from "@/components/modules/ProfileView";
 import { formatUserRoles } from "@/lib/roles";
+import { isValidProjectId } from "@/lib/format";
 import type {
   ArchivePost,
   FeedSyncPayload,
@@ -27,6 +29,7 @@ import type {
 } from "@/types/studio";
 
 const VALID_MODULES = new Set<StudioModule>([...NAV_ITEMS.map((n) => n.id), "brief", "profil"]);
+const VALID_PROJECT_TABS = new Set(["brief", "moodboard", "storyboard", "final"]);
 
 const BROWSER_FEED_CACHE_KEY = "svs_feed_cache_v1";
 const BROWSER_FEED_TTL_MS = 6 * 60 * 60 * 1000;
@@ -76,6 +79,7 @@ export function StudioShell({
   initialRadarMeta?: { source: "live" | "cache" | "seed"; fetchedAt: string };
   initialAiStatus: { online: boolean; models: string[] };
 }) {
+  const router = useRouter();
   const [active, setActive] = useState<StudioModule>(initialTab);
   const [activeProfile, setActiveProfile] = useState<PublicUserProfile | null>(initialActiveProfile);
   const [allProfiles, setAllProfiles] = useState<PublicUserProfile[]>(initialProfiles);
@@ -189,6 +193,16 @@ export function StudioShell({
   const executeUiAction = useCallback(
     (action: { type: StudioUiCommand["action"]; target?: StudioModule; payload?: string }) => {
       if (action.type === "navigate" && action.target && VALID_MODULES.has(action.target)) {
+        if (action.target === "review" && action.payload) {
+          const rawPayload = action.payload.trim().replace(/^\/review\//i, "");
+          const [rawId, rawQuery = ""] = rawPayload.split("?");
+          if (isValidProjectId(rawId)) {
+            const tabParam = new URLSearchParams(rawQuery).get("tab") ?? "";
+            const suffix = VALID_PROJECT_TABS.has(tabParam) ? `?tab=${tabParam}` : "";
+            router.push(`/review/${encodeURIComponent(rawId)}${suffix}`);
+            return;
+          }
+        }
         navigate(action.target);
       } else if (action.type === "open_settings") {
         setSettingsOpen(true);
@@ -202,7 +216,7 @@ export function StudioShell({
         void loadLiveIg();
       }
     },
-    [loadFeedData, loadLiveIg, navigate],
+    [loadFeedData, loadLiveIg, navigate, router],
   );
 
   useEffect(() => {

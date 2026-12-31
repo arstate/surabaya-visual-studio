@@ -433,16 +433,34 @@ export async function executeStudioTool(
 
         const storyboard = Array.isArray(args.storyboard)
           ? args.storyboard
-              .slice(0, 20)
+              .slice(0, 40)
               .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
-              .map((s) => ({
-                title: String(s.title || "").trim().slice(0, 120) || "Scene",
-                durationSec: Math.max(0.5, Math.min(86_400, Number(s.durationSec) || 3)),
-                visual: String(s.visual || "").trim().slice(0, 1000) || "Arahan visual.",
-                onScreenText: typeof s.onScreenText === "string" ? s.onScreenText.trim().slice(0, 400) : undefined,
-                voiceover: typeof s.voiceover === "string" ? s.voiceover.trim().slice(0, 1000) : undefined,
-                frameUrl: typeof s.frameUrl === "string" ? s.frameUrl.trim().slice(0, 1000) : undefined,
-              }))
+              .map((s) => {
+                const extRaw = typeof s.extInt === "string" ? s.extInt.trim().toUpperCase() : "";
+                return {
+                  sceneNumber:
+                    s.sceneNumber !== undefined && Number.isFinite(Number(s.sceneNumber)) && Number(s.sceneNumber) >= 1
+                      ? Math.floor(Number(s.sceneNumber))
+                      : undefined,
+                  shotNumber:
+                    s.shotNumber !== undefined && Number.isFinite(Number(s.shotNumber)) && Number(s.shotNumber) >= 1
+                      ? Math.floor(Number(s.shotNumber))
+                      : undefined,
+                  title: String(s.title || "").trim().slice(0, 120) || "Scene",
+                  durationSec: Math.max(0.5, Math.min(86_400, Number(s.durationSec) || 3)),
+                  shotSize: typeof s.shotSize === "string" ? s.shotSize.trim().slice(0, 60) || undefined : undefined,
+                  movement: typeof s.movement === "string" ? s.movement.trim().slice(0, 80) || undefined : undefined,
+                  gear: typeof s.gear === "string" ? s.gear.trim().slice(0, 100) || undefined : undefined,
+                  location: typeof s.location === "string" ? s.location.trim().slice(0, 160) || undefined : undefined,
+                  extInt: extRaw === "EXT" || extRaw === "INT" ? (extRaw as "EXT" | "INT") : undefined,
+                  sound: typeof s.sound === "boolean" ? s.sound : undefined,
+                  preferred: typeof s.preferred === "boolean" ? s.preferred : undefined,
+                  visual: String(s.visual || "").trim().slice(0, 1000) || "Arahan visual.",
+                  onScreenText: typeof s.onScreenText === "string" ? s.onScreenText.trim().slice(0, 400) : undefined,
+                  voiceover: typeof s.voiceover === "string" ? s.voiceover.trim().slice(0, 1000) : undefined,
+                  frameUrl: typeof s.frameUrl === "string" ? s.frameUrl.trim().slice(0, 1000) : undefined,
+                };
+              })
           : undefined;
 
         const createdRes = await createReviewProject(options.activeProfile, {
@@ -489,7 +507,8 @@ export async function executeStudioTool(
           suggestedAction: {
             type: "navigate",
             target: "review",
-            label: "Buka Ruang Proyek",
+            payload: `${proj.id}?tab=brief`,
+            label: `Buka Proyek ${proj.code}`,
           },
           traceNode: {
             id: `tool-create-proj-${Date.now()}`,

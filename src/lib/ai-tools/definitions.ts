@@ -347,11 +347,22 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
           },
           storyboard: {
             type: "array",
+            description:
+              "Pecah setiap scene menjadi minimal 2–4 shot bervariasi (sceneNumber sama, shotNumber 1,2,3...) dengan variasi shotSize (WS/MS/CU/ECU/POV/OTS) & movement.",
             items: {
               type: "object",
               properties: {
+                sceneNumber: { type: "number" },
+                shotNumber: { type: "number" },
                 title: { type: "string" },
                 durationSec: { type: "number" },
+                shotSize: { type: "string" },
+                movement: { type: "string" },
+                gear: { type: "string" },
+                location: { type: "string" },
+                extInt: { type: "string", enum: ["EXT", "INT"] },
+                sound: { type: "boolean" },
+                preferred: { type: "boolean" },
                 visual: { type: "string" },
                 onScreenText: { type: "string" },
                 voiceover: { type: "string" },

@@ -44,8 +44,17 @@ export interface CreateReviewProjectInput {
     note?: string;
   }>;
   storyboard?: Array<{
+    sceneNumber?: number;
+    shotNumber?: number;
     title: string;
     durationSec: number;
+    shotSize?: string;
+    movement?: string;
+    gear?: string;
+    location?: string;
+    extInt?: "EXT" | "INT";
+    sound?: boolean;
+    preferred?: boolean;
     visual: string;
     onScreenText?: string;
     voiceover?: string;
@@ -239,9 +248,18 @@ export async function createReviewProject(
     const sbList =
       input.storyboard ??
       (project.projectKind === "reels" && project.briefDoc
-        ? project.briefDoc.sections.map((s) => ({
+        ? project.briefDoc.sections.map((s, idx) => ({
+            sceneNumber: idx + 1,
+            shotNumber: 1,
             title: s.title || s.label,
             durationSec: s.durationSec ?? 4,
+            shotSize: undefined,
+            movement: undefined,
+            gear: undefined,
+            location: undefined,
+            extInt: undefined,
+            sound: undefined,
+            preferred: undefined,
             visual: stripHtmlToText(s.html).slice(0, 500) || "Arahan visual scene.",
             onScreenText: undefined,
             voiceover: undefined,
@@ -251,8 +269,17 @@ export async function createReviewProject(
     for (const sb of sbList) {
       savedStoryboard.push(
         insertStoryboardScene(project.id, {
+          sceneNumber: sb.sceneNumber,
+          shotNumber: sb.shotNumber,
           title: sb.title,
           durationSec: Math.max(0.5, Math.min(86_400, Number(sb.durationSec) || 3)),
+          shotSize: sb.shotSize,
+          movement: sb.movement,
+          gear: sb.gear,
+          location: sb.location,
+          extInt: sb.extInt,
+          sound: sb.sound,
+          preferred: sb.preferred,
           visual: sb.visual,
           onScreenText: sb.onScreenText,
           voiceover: sb.voiceover,

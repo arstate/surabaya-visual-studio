@@ -245,8 +245,8 @@ export async function reviseProjectStoryboardOrShotlist(params: {
     "Balas HANYA JSON valid tanpa markdown fence, Bahasa Indonesia konkret & siap syuting.",
     'Skema wajib: {"scenes":[{"sceneNumber":1,"shotNumber":1,"title":"","durationSec":3,"shotSize":"WS|MS|CU|ECU|OTS|POV","movement":"Static|Handheld|Gimbal|Push-In|Pan|Tilt|Drone","gear":"","location":"","extInt":"EXT|INT","sound":true,"preferred":true,"visual":"","onScreenText":"","voiceover":""}]}',
     isShotlist
-      ? "Pecah produksi secara detail menjadi hierarki Scene → Shot (Scene 1 Shot 1, Scene 1 Shot 2, dst. lalu lanjut Scene 2 Shot 1, ...). Jangan membatasi diri hanya 5-10 shot; sesuaikan pacing alami (rata-rata 2-5 detik/shot untuk Reels cepat, 4-8 detik/shot untuk dokumenter/naratif)."
-      : "Susun/revisi scene & shot storyboard sesuai kebutuhan cerita. Sertakan sceneNumber & shotNumber berurutan serta detail kamera agar siap dipakai produksi maupun prompt gambar.",
+      ? "WAJIB pecah setiap scene menjadi 2–4 variasi shot (contoh: Scene 1 Shot 1 WS establishing, Scene 1 Shot 2 MS/OTS aksi, Scene 1 Shot 3 CU/ECU/POV detail atau reaksi, lalu lanjut Scene 2 Shot 1, dst.). DILARANG membuat 1 scene hanya 1 shot kecuali user minta tegas. Variasikan shotSize, angle, movement, dan pacing (1.5–4 detik/shot untuk Reels cepat, 3–7 detik/shot untuk naratif)."
+      : "WAJIB pecah setiap scene storyboard menjadi 2–4 variasi shot (sceneNumber sama, shotNumber naik 1, 2, 3...) agar dinamika visual kaya: kombinasikan WS establishing, MS/OTS aksi, CU/ECU detail, atau POV dengan variasi movement kamera (1.5–4 detik/shot untuk Reels). DILARANG 1 scene hanya 1 shot kecuali user minta tegas.",
     targetDur
       ? writeMode === "append" && currentScenes.length > 0
         ? `Target durasi khusus batch tambahan (append) ini mendekati ${targetDur} detik (±10%).`

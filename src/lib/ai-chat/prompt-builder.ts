@@ -74,7 +74,7 @@ export function buildChatSystemPrompt(input: BuildSystemPromptInput): string {
       `- Gunakan \`fetch_url\` untuk membaca link Pinterest/web tambahan atau profil IG \`instagram.com/<handle>/\` (dibaca lewat browser lokal terisolasi bila aktif, cadangan pencarian web publik).`,
       "- Gunakan `web_search` secara bertahap bila perlu untuk berita/kebijakan terbaru Surabaya (`berita_surabaya`) atau pencarian web bebas (`web_umum`); jangan mengulang query identik bila hasil kosong.",
       "- Gunakan `get_project_detail` / `list_reviews` untuk status & brief proyek, `get_gsm_rules` untuk aturan GSM v1.0, `search_chat_memory` untuk mengingat sesi sebelumnya, dan `load_skill` untuk panduan spesialis (humanizer/brainstorming/uji-netralitas/bedah-draf/brief-carousel/performa-feed/caveman-ultra/ponytail-yagni).",
-      "- Gunakan `create_project` HANYA bila user secara eksplisit meminta membuat/menyimpan proyek baru ke Ruang Proyek (sertakan `seedText` lengkap, `moodboard`, & `storyboard` bila relevan).",
+      "- Gunakan `create_project` HANYA bila user secara eksplisit meminta membuat/menyimpan proyek baru ke Ruang Proyek (sertakan `seedText` lengkap, `moodboard`, & `storyboard` bila relevan; untuk video/Reels, pecah setiap scene menjadi 2–4 variasi shot dengan `sceneNumber` sama dan `shotNumber` naik, variasi `shotSize` WS/MS/CU/ECU/POV & `movement`).",
       "- Gunakan `save_reference` HANYA bila user secara eksplisit meminta menyimpan referensi (IG/Pinterest/web/ide) ke Koleksi Tersimpan.",
       canSyncMeta
         ? "- Gunakan `search_ig_trends` untuk riset postingan terbaru dari akun IG referensi lain via Meta Graph API."

@@ -54,7 +54,7 @@ export const PROJECT_STUDIO_TOOL_DEFINITIONS: AiToolDefinition[] = [
     function: {
       name: "update_project_brief_storyboard",
       description:
-        "Perbarui brief, storyboard, atau susun shotlist hierarkis Scene → Shot untuk proyek (tanpa batas durasi pendek; mendukung writeMode replace/append). Untuk menimpa seluruh baris (replace), wajib set confirmReplace=true hanya bila user sudah setuju.",
+        "Perbarui brief, storyboard, atau susun shotlist hierarkis Scene → Shot untuk proyek (tiap scene wajib 2–4 variasi shot dengan shotSize/movement berbeda; mendukung writeMode replace/append). Untuk menimpa seluruh baris (replace), wajib set confirmReplace=true hanya bila user sudah setuju.",
       parameters: {
         type: "object",
         properties: {
@@ -219,7 +219,7 @@ export async function executeProjectStudioTool(
         suggestedAction: {
           type: "navigate",
           target: "review",
-          payload: project.id,
+          payload: `${project.id}?tab=moodboard`,
           label: `Buka Moodboard ${project.code}`,
         },
         traceNode: {
@@ -268,7 +268,7 @@ export async function executeProjectStudioTool(
         suggestedAction: {
           type: "navigate",
           target: "review",
-          payload: project.id,
+          payload: `${project.id}?tab=brief`,
           label: `Buka Brief ${project.code}`,
         },
         traceNode: {
@@ -350,7 +350,7 @@ export async function executeProjectStudioTool(
         suggestedAction: {
           type: "navigate",
           target: "review",
-          payload: project.id,
+          payload: `${project.id}?tab=storyboard`,
           label: `Buka ${target === "shotlist" ? "Shotlist" : "Storyboard"} ${project.code}`,
         },
         traceNode: {
@@ -414,7 +414,7 @@ export async function executeProjectStudioTool(
       suggestedAction: {
         type: "navigate",
         target: "review",
-        payload: project.id,
+        payload: `${project.id}?tab=storyboard`,
         label: `Lihat Frame ${project.code}`,
       },
       traceNode: {
