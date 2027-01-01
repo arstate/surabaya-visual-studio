@@ -42,6 +42,23 @@ import {
   type CompletionRoundResult,
 } from "./stream-helpers";
 
+const MUTATING_TOOLS = new Set([
+  "create_project",
+  "curate_moodboard",
+  "update_project_brief_storyboard",
+  "generate_storyboard_frame",
+  "generate_storyboard_frames_batch",
+  "save_reference",
+  "sync_meta_feed",
+]);
+
+const LONG_RUNNING_TOOLS = new Set([
+  "local_mcp_configure_server",
+  "local_mcp_call",
+  "curate_moodboard",
+  "generate_storyboard_frames_batch",
+]);
+
 export async function streamLocalAiWithTools<T = Record<string, unknown>>(options: {
   systemPrompt: string;
   historyMessages?: AiChatMessage[];
@@ -113,6 +130,7 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
       let accumulatedContent = "";
       let toolCallCount = 0;
       let emittedTextInAttempt = false;
+      let executedMutatingTool = false;
       let needsRoundSeparator = false;
 
       const appendRoundContent = (chunk: string) => {
@@ -313,6 +331,9 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                       }
                       const toolOk =
                         !(result && typeof result === "object" && (result as { ok?: unknown }).ok === false);
+                      if (toolOk && MUTATING_TOOLS.has(call.function.name)) {
+                        executedMutatingTool = true;
+                      }
                       if (!toolBatchSettled && !toolAbort.signal.aborted && !options.signal?.aborted) {
                         options.onEvent?.({
                           type: "tool_done",
@@ -349,13 +370,10 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
                   }),
                 ),
                 Math.min(
-                  executedCalls.some((c) =>
-                    c.function.name === "local_mcp_configure_server" ||
-                    c.function.name === "local_mcp_call",
-                  )
-                    ? 130_000
+                  executedCalls.some((c) => LONG_RUNNING_TOOLS.has(c.function.name))
+                    ? 150_000
                     : perRoundTimeoutMs,
-                  Math.max(toolRemainingMs, 10_000),
+                  Math.max(toolRemainingMs, 1_500),
                 ),
                 options.signal,
               );
@@ -427,7 +445,8 @@ export async function streamLocalAiWithTools<T = Record<string, unknown>>(option
           `[ai:tools] ${provider.kind}/${wireModel} attempt error:`,
           err instanceof Error ? err.message : err,
         );
-        if (emittedTextInAttempt) return null;
+        // Never replay non-idempotent mutating tools on a fallback model
+        if (emittedTextInAttempt || executedMutatingTool) return null;
         if (err && typeof err === "object" && (err as { switchProvider?: boolean }).switchProvider) {
           break;
         }

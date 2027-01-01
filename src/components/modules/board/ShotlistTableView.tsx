@@ -164,10 +164,12 @@ export function ShotlistTableView({
       return;
     }
     if (key === "durationSec" && num > 86_400) {
+      clearField(row.id, key);
       onError?.("Durasi maksimal per shot adalah 86.400 detik (24 jam).");
       return;
     }
     if ((key === "sceneNumber" || key === "shotNumber") && num > 999) {
+      clearField(row.id, key);
       onError?.("Nomor scene/shot maksimal 999.");
       return;
     }

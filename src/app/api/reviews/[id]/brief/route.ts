@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { assertCanMutateProject, getActiveProfile } from "@/lib/auth";
 import { PROJECT_KIND_META, sanitizeBriefHtml, stripHtmlToText } from "@/lib/brief-doc";
 import { isValidIsoDate, isValidProjectId } from "@/lib/format";
 import { buildLocalBrief } from "@/lib/heuristics";
@@ -77,9 +77,8 @@ export async function PATCH(
       const store = await readStore();
       const target = store.projects.find((p) => p.id === id);
       if (!target) return { kind: "not_found" as const };
-      const isOwner = Boolean(target.picId && target.picId === activeProfile.id);
-      const privileged = isPrivilegedRole(activeProfile.roles ?? activeProfile.role);
-      // ponytail: unlocked temporarily for team bulk-input even after ACC.
+      const authCheck = assertCanMutateProject(target, activeProfile);
+      if (!authCheck.ok) return { kind: "auth_error" as const, status: authCheck.status, error: authCheck.error };
 
       const now = new Date().toISOString();
       if (parsed.data.title !== undefined) target.title = parsed.data.title;
@@ -127,6 +126,9 @@ export async function PATCH(
 
     if (result.kind === "not_found") {
       return NextResponse.json({ ok: false, error: "Proyek tidak ditemukan." }, { status: 404 });
+    }
+    if (result.kind === "auth_error") {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }
 
     let storyboard = listStoryboardScenes(id);

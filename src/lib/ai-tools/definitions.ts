@@ -327,7 +327,23 @@ export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = [
           projectKind: { type: "string", enum: ["carousel", "reels", "poster", "custom"] },
           format: { type: "string", enum: ["4:5", "9:16"] },
           category: { type: "string", enum: ["A", "B", "C", "D", "E", "F", "G"] },
-          seedText: { type: "string", description: "Isi brief awal lengkap (maks 4000 karakter)." },
+          seedText: { type: "string", description: "Isi brief awal lengkap (maks 12000 karakter)." },
+          briefSections: {
+            type: "array",
+            description:
+              "Disarankan untuk Carousel/Reels: daftar terstruktur per slide/scene agar tiap bagian brief langsung terisi rapi (bukan menumpuk di Slide 01).",
+            items: {
+              type: "object",
+              properties: {
+                label: { type: "string", description: "Misal 'SLIDE 01 · HOOK' atau '0–3 DTK · HOOK'." },
+                title: { type: "string" },
+                html: { type: "string", description: "HTML sederhana aman (<p>, <strong>, <ul>, <li>, <br>)." },
+                accent: { type: "string", enum: ["red", "yellow", "mint", "orange", "green"] },
+                durationSec: { type: "number" },
+              },
+              required: ["title", "html"],
+            },
+          },
           caption: { type: "string", description: "Draf caption awal (maks 1800 karakter)." },
           dueDate: { type: "string", description: "Opsional tenggat YYYY-MM-DD." },
           opd: { type: "string", description: "Opsional unit OPD." },

@@ -158,6 +158,7 @@ export function useChatSessions(opts: UseChatSessionsOpts) {
   }, [refreshSessions]);
 
   const handleNewSession = () => {
+    loadSeqRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     flushStreamBuffer();
@@ -190,6 +191,7 @@ export function useChatSessions(opts: UseChatSessionsOpts) {
   };
 
   const handleDeleteSession = async (id: string): Promise<boolean> => {
+    loadSeqRef.current += 1;
     try {
       const res = await fetch(`/api/ai/sessions/${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -240,6 +242,7 @@ export function useChatSessions(opts: UseChatSessionsOpts) {
       const res = await fetch(`/api/ai/sessions/${encodeURIComponent(activeSessionId)}/compact`, {
         method: "POST",
       });
+      if (!res.ok) return;
       const data = (await res.json()) as {
         ok?: boolean;
         compacted?: boolean;

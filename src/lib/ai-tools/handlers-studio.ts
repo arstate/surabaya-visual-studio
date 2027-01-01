@@ -195,12 +195,9 @@ export async function executeStudioTool(
         const ref = String(args.ref || "").trim().toLowerCase();
         if (!ref) throw new Error("Referensi proyek kosong.");
         const store = await readStore();
-        const hit = store.projects.find(
-          (p) =>
-            p.id.toLowerCase() === ref ||
-            p.code.toLowerCase() === ref ||
-            p.title.toLowerCase().includes(ref),
-        );
+        const hit =
+          store.projects.find((p) => p.id.toLowerCase() === ref || p.code.toLowerCase() === ref) ??
+          store.projects.find((p) => p.title.toLowerCase().includes(ref));
         if (!hit) {
           return {
             result: { ok: false, error: `Proyek "${ref}" tidak ditemukan.` },
@@ -385,6 +382,94 @@ export async function executeStudioTool(
             },
           };
         }
+        const title = String(args.title || "").trim().slice(0, 120);
+        if (title.length < 3) {
+          return {
+            result: { ok: false, error: "Judul proyek minimal 3 karakter." },
+            traceNode: {
+              id: `tool-create-proj-${Date.now()}`,
+              type: "action",
+              label: "Buat proyek baru",
+              detail: "Judul terlalu pendek",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const rawKind = String(args.projectKind || "");
+        const projectKind: ProjectKind | undefined = ["carousel", "reels", "poster", "custom"].includes(rawKind)
+          ? (rawKind as ProjectKind)
+          : undefined;
+        const format: SlideFormat = args.format === "9:16" ? "9:16" : "4:5";
+        const rawCat = String(args.category || "A");
+        const category = (["A", "B", "C", "D", "E", "F", "G"].includes(rawCat) ? rawCat : "A") as ContentCategory;
+        const seedText = typeof args.seedText === "string" ? args.seedText.trim().slice(0, 12_000) : undefined;
+        const briefSections = Array.isArray(args.briefSections)
+          ? args.briefSections
+              .slice(0, 20)
+              .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+              .map((s) => ({
+                label: typeof s.label === "string" ? s.label.trim().slice(0, 80) : undefined,
+                title: String(s.title || "").trim().slice(0, 160),
+                html: String(s.html || "").trim(),
+                accent: (["red", "yellow", "mint", "orange", "green"].includes(String(s.accent))
+                  ? String(s.accent)
+                  : undefined) as "red" | "yellow" | "mint" | "orange" | "green" | undefined,
+                durationSec:
+                  s.durationSec !== undefined && Number.isFinite(Number(s.durationSec))
+                    ? Number(s.durationSec)
+                    : undefined,
+              }))
+              .filter((s) => s.title.length > 0)
+          : undefined;
+        const caption = typeof args.caption === "string" ? args.caption.trim().slice(0, 1800) : undefined;
+        const dueDate =
+          typeof args.dueDate === "string" && isValidIsoDate(args.dueDate.trim())
+            ? args.dueDate.trim()
+            : undefined;
+        const opd = typeof args.opd === "string" ? args.opd.trim().slice(0, 100) : undefined;
+
+        const rawMoodboard = Array.isArray(args.moodboard) ? args.moodboard.slice(0, 20) : [];
+        const moodboard: Array<{
+          kind: "image" | "link" | "palette" | "note";
+          title: string;
+          url?: string;
+          hex?: string;
+          note?: string;
+        }> = [];
+        for (let idx = 0; idx < rawMoodboard.length; idx++) {
+          const m = rawMoodboard[idx];
+          if (!m || typeof m !== "object") continue;
+          const rec = m as Record<string, unknown>;
+          const rawMbKind = String(rec.kind || "");
+          if (!["image", "link", "palette", "note"].includes(rawMbKind)) {
+            return {
+              result: {
+                ok: false,
+                error: `moodboard[${idx}].kind harus salah satu dari image, link, palette, atau note.`,
+              },
+              traceNode: {
+                id: `tool-create-proj-${Date.now()}`,
+                type: "action",
+                label: "Buat proyek baru",
+                detail: "Moodboard kind invalid",
+                status: "error",
+                durationMs: Date.now() - started,
+              },
+            };
+          }
+          moodboard.push({
+            kind: rawMbKind as "image" | "link" | "palette" | "note",
+            title: String(rec.title || "").trim().slice(0, 120) || "Referensi",
+            url: typeof rec.url === "string" ? rec.url.trim().slice(0, 1000) : undefined,
+            hex: typeof rec.hex === "string" ? rec.hex.trim().slice(0, 12) : undefined,
+            note: typeof rec.note === "string" ? rec.note.trim().slice(0, 800) : undefined,
+          });
+        }
+
+        if (options.signal?.aborted) {
+          throw new Error("Permintaan dibatalkan.");
+        }
         if (!checkProfileRateLimit(projectCreateRateBucket, options.activeProfile.id, 6)) {
           return {
             result: { ok: false, error: "Batas pembuatan proyek sementara tercapai (maks 6/menit)." },
@@ -398,38 +483,6 @@ export async function executeStudioTool(
             },
           };
         }
-        const title = String(args.title || "").trim().slice(0, 120);
-        const rawKind = String(args.projectKind || "");
-        const projectKind: ProjectKind | undefined = ["carousel", "reels", "poster", "custom"].includes(rawKind)
-          ? (rawKind as ProjectKind)
-          : undefined;
-        const format: SlideFormat = args.format === "9:16" ? "9:16" : "4:5";
-        const rawCat = String(args.category || "A");
-        const category = (["A", "B", "C", "D", "E", "F", "G"].includes(rawCat) ? rawCat : "A") as ContentCategory;
-        const seedText = typeof args.seedText === "string" ? args.seedText.trim().slice(0, 4000) : undefined;
-        const caption = typeof args.caption === "string" ? args.caption.trim().slice(0, 1800) : undefined;
-        const dueDate =
-          typeof args.dueDate === "string" && isValidIsoDate(args.dueDate.trim())
-            ? args.dueDate.trim()
-            : undefined;
-        const opd = typeof args.opd === "string" ? args.opd.trim().slice(0, 100) : undefined;
-
-        const moodboard = Array.isArray(args.moodboard)
-          ? args.moodboard
-              .slice(0, 20)
-              .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === "object"))
-              .map((m) => ({
-                kind: (["image", "link", "palette", "note"].includes(String(m.kind)) ? String(m.kind) : "note") as
-                  | "image"
-                  | "link"
-                  | "palette"
-                  | "note",
-                title: String(m.title || "").trim().slice(0, 120) || "Referensi",
-                url: typeof m.url === "string" ? m.url.trim().slice(0, 1000) : undefined,
-                hex: typeof m.hex === "string" ? m.hex.trim().slice(0, 12) : undefined,
-                note: typeof m.note === "string" ? m.note.trim().slice(0, 800) : undefined,
-              }))
-          : undefined;
 
         const storyboard = Array.isArray(args.storyboard)
           ? args.storyboard
@@ -469,10 +522,11 @@ export async function executeStudioTool(
           format,
           category,
           seedText,
+          briefSections: briefSections?.length ? briefSections : undefined,
           caption,
           dueDate,
           opd,
-          moodboard,
+          moodboard: moodboard.length ? moodboard : undefined,
           storyboard,
         });
         if (!createdRes.ok) {
@@ -538,13 +592,38 @@ export async function executeStudioTool(
       }
       case "ask_user_questions": {
         const rawList = Array.isArray(args.questions) ? args.questions : [];
+        if (rawList.length === 0) {
+          return {
+            result: {
+              ok: false,
+              error:
+                'questions wajib array berisi 1–5 objek { header, question, options: [{ label, description? }, ...] (min 2 opsi) }.',
+            },
+            traceNode: {
+              id: `tool-ask-${Date.now()}`,
+              type: "action",
+              label: "Pertanyaan interaktif tidak valid",
+              detail: "questions kosong",
+              status: "error",
+              durationMs: Date.now() - started,
+            },
+          };
+        }
+        const validationErrors: string[] = [];
         const questions: ChatQuestionItem[] = rawList
           .slice(0, 5)
           .map((item, idx) => {
-            if (!item || typeof item !== "object") return null;
+            if (!item || typeof item !== "object") {
+              validationErrors.push(`questions[${idx}] bukan objek`);
+              return null;
+            }
             const rec = item as Record<string, unknown>;
             const header = String(rec.header || `Tanya ${idx + 1}`).trim().slice(0, 32);
             const question = String(rec.question || "").trim().slice(0, 260);
+            if (!question) {
+              validationErrors.push(`questions[${idx}].question wajib diisi`);
+              return null;
+            }
             const rawOpts = Array.isArray(rec.options) ? rec.options : [];
             const optionsList = rawOpts
               .slice(0, 5)
@@ -560,7 +639,10 @@ export async function executeStudioTool(
                 return { label, description };
               })
               .filter((x): x is NonNullable<typeof x> => x !== null);
-            if (!question || optionsList.length < 2) return null;
+            if (optionsList.length < 2) {
+              validationErrors.push(`questions[${idx}].options minimal 2 item dengan field label`);
+              return null;
+            }
             return {
               id: `q_${idx + 1}`,
               header: header || `Tanya ${idx + 1}`,
@@ -571,13 +653,15 @@ export async function executeStudioTool(
           })
           .filter((x): x is NonNullable<typeof x> => x !== null);
 
-        if (questions.length === 0) {
+        if (questions.length === 0 || validationErrors.length > 0) {
+          const errDetail = validationErrors.slice(0, 3).join("; ") || "Minimal 1 pertanyaan valid dengan minimal 2 opsi diperlukan.";
           return {
-            result: { ok: false, error: "Minimal 1 pertanyaan valid dengan minimal 2 opsi diperlukan." },
+            result: { ok: false, error: errDetail },
             traceNode: {
               id: `tool-ask-${Date.now()}`,
               type: "action",
               label: "Pertanyaan interaktif tidak valid",
+              detail: errDetail.slice(0, 100),
               status: "error",
               durationMs: Date.now() - started,
             },

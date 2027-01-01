@@ -199,7 +199,7 @@ export async function safeFetchPublicImageDataUrl(
     maxBytes,
     timeoutMs: 10_000,
     allowHost: (url) =>
-      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.protocol === "https:" &&
       !url.username &&
       !url.password &&
       ALLOWED_PORTS.has(url.port) &&

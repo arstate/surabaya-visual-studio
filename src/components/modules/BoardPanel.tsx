@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { isPrivilegedUserRole } from "@/lib/roles";
 import { MoodboardSection } from "./board/MoodboardSection";
 import { StoryboardSection } from "./board/StoryboardSection";
 import { formatDurationTotal, formatSingleDuration } from "./board/board-utils";
@@ -48,9 +49,11 @@ export function BoardPanel({
   const patchSeqRef = useRef(0);
   const patchQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  // ponytail: unlocked temporarily for team bulk-input even after ACC
-  const isLocked = false;
-  const canManage = (_createdById?: string) => true;
+  const isPrivileged = isPrivilegedUserRole(activeProfile?.roles ?? activeProfile?.role);
+  const isOwner = Boolean(project.picId && activeProfile?.id && project.picId === activeProfile.id);
+  const isLocked = (project.status === "acc" && !isPrivileged) || (!isOwner && !isPrivileged);
+  const canManage = (createdById?: string) =>
+    !isLocked && (isPrivileged || isOwner || Boolean(createdById && activeProfile?.id && createdById === activeProfile.id));
 
   // Keep BoardPanel state aligned without firing cross-project updates
   const safePatchStoryboard = async (
@@ -231,8 +234,6 @@ export function BoardPanel({
         if (!res.ok || !json.ok) throw new Error(json.error || "Gagal memperbarui scene.");
         if (currentProjectIdRef.current === targetProjId && seq >= patchSeqRef.current && Array.isArray(json.storyboard)) {
           onStoryboardChange(json.storyboard);
-        } else if (currentProjectIdRef.current === targetProjId && Array.isArray(json.storyboard)) {
-          onStoryboardChange(json.storyboard);
         }
         ok = true;
       } catch (e) {
@@ -280,7 +281,9 @@ export function BoardPanel({
       onFeedback(`Kurasi Moodboard tersimpan ke web${statsInfo}.`);
       return true;
     } catch (e) {
-      onError(e instanceof Error ? e.message : "Gagal mengkurasi Moodboard AI.");
+      if (currentProjectIdRef.current === targetProjId) {
+        onError(e instanceof Error ? e.message : "Gagal mengkurasi Moodboard AI.");
+      }
       return false;
     } finally {
       setGeneratingMoodboard(false);
@@ -301,8 +304,16 @@ export function BoardPanel({
     const matchUtf8 = dispo.match(/filename\*=UTF-8''([^;]+)/i);
     const matchQuoted = dispo.match(/filename="([^"]+)"/i);
     const matchPlain = dispo.match(/filename=([^;\s]+)/i);
+    let decodedUtf8 = "";
+    if (matchUtf8?.[1]) {
+      try {
+        decodedUtf8 = decodeURIComponent(matchUtf8[1]);
+      } catch {
+        decodedUtf8 = matchUtf8[1];
+      }
+    }
     a.download =
-      (matchUtf8?.[1] ? decodeURIComponent(matchUtf8[1]) : "") ||
+      decodedUtf8 ||
       matchQuoted?.[1] ||
       matchPlain?.[1] ||
       fallbackFilename;
@@ -447,14 +458,16 @@ export function BoardPanel({
   };
 
   const handleDelete = async (targetBoard: "moodboard" | "storyboard", itemId: string) => {
+    const targetProjId = project.id;
     setBusy(true);
     onError("");
     try {
       const res = await fetch(
-        `/api/reviews/${project.id}/board?board=${targetBoard}&itemId=${encodeURIComponent(itemId)}`,
+        `/api/reviews/${targetProjId}/board?board=${targetBoard}&itemId=${encodeURIComponent(itemId)}`,
         { method: "DELETE" },
       );
       const json = await res.json().catch(() => ({}));
+      if (currentProjectIdRef.current !== targetProjId) return;
       if (!res.ok || !json.ok) throw new Error(json.error || "Gagal menghapus item.");
       if (targetBoard === "moodboard" && Array.isArray(json.moodboard)) {
         onMoodboardChange(json.moodboard);
@@ -463,16 +476,23 @@ export function BoardPanel({
       }
       onFeedback("Item berhasil dihapus.");
     } catch (e) {
-      onError(e instanceof Error ? e.message : "Gagal menghapus item.");
+      if (currentProjectIdRef.current === targetProjId) {
+        onError(e instanceof Error ? e.message : "Gagal menghapus item.");
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const handlePaste = async (e: React.ClipboardEvent) => {
-    if (isLocked) return;
+    if (isLocked || busy) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('[role="dialog"]')) return;
+    if (
+      target?.closest('[role="dialog"]') ||
+      (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable))
+    ) {
+      return;
+    }
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((it) => it.type.startsWith("image/"));
     if (imgItem) {
@@ -485,7 +505,6 @@ export function BoardPanel({
     }
     const text = e.clipboardData?.getData("text/plain")?.trim();
     if (text && /^https?:\/\//i.test(text) && IMAGE_URL_RE.test(text)) {
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (mode === "moodboard") {
         e.preventDefault();
         await addMoodboardJson({ kind: "image", title: "Referensi Tempelan", url: text });

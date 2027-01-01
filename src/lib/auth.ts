@@ -3,7 +3,7 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { cookies } from "next/headers";
 import { getOrCreateAppSecret, getPublicProfileById, getRawProfileById } from "@/lib/sqlite";
 import { isPrivilegedUserRole } from "@/lib/roles";
-import type { PublicUserProfile } from "@/types/studio";
+import type { PublicUserProfile, ReviewProject } from "@/types/studio";
 
 export const PROFILE_COOKIE_NAME = "svs_session";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -70,7 +70,9 @@ export function verifySessionToken(token: string | undefined): string | null {
 export function buildSessionCookieOptions(req?: Request) {
   let isHttps = false;
   if (req) {
-    const proto = (req.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
+    const proto = TRUST_PROXY
+      ? (req.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase()
+      : "";
     if (proto === "https") {
       isHttps = true;
     } else {
@@ -92,6 +94,22 @@ export function buildSessionCookieOptions(req?: Request) {
 
 export function isPrivilegedRole(role: string | string[] | undefined): boolean {
   return isPrivilegedUserRole(role);
+}
+
+export function assertCanMutateProject(
+  project: Pick<ReviewProject, "picId" | "status">,
+  profile: Pick<PublicUserProfile, "id" | "role" | "roles">,
+  opts?: { allowWhenApproved?: boolean },
+): { ok: true } | { ok: false; status: 403 | 423; error: string } {
+  const isOwner = Boolean(project.picId && project.picId === profile.id);
+  const privileged = isPrivilegedUserRole(profile.roles ?? profile.role);
+  if (!isOwner && !privileged) {
+    return { ok: false, status: 403, error: "Hanya PIC proyek atau Reviewer / Admin IKP yang dapat mengubah proyek ini." };
+  }
+  if (!opts?.allowWhenApproved && project.status === "acc" && !privileged) {
+    return { ok: false, status: 423, error: "Proyek sudah berstatus ACC. Minta Reviewer / Admin IKP membuka kunci revisi terlebih dahulu." };
+  }
+  return { ok: true };
 }
 
 // Simple in-memory login throttle per client+profile (local studio guardrail)
@@ -118,10 +136,10 @@ export function isLoginRateLimited(key: string): boolean {
   const entry = loginAttempts.get(key);
   if (entry && now <= entry.resetAt && entry.count >= MAX_LOGIN_FAILS) return true;
   if (entry && now > entry.resetAt) loginAttempts.delete(key);
-  // Also enforce global per-identifier limit regardless of client IP header
+  // Global per-identifier threshold stays higher (4x) so one attacker cannot lock out all peers behind shared IP
   const idOnly = `id:${key.slice(key.indexOf(":") + 1)}`;
   const idEntry = loginAttempts.get(idOnly);
-  if (idEntry && now <= idEntry.resetAt && idEntry.count >= MAX_LOGIN_FAILS * 2) return true;
+  if (idEntry && now <= idEntry.resetAt && idEntry.count >= MAX_LOGIN_FAILS * 4) return true;
   if (idEntry && now > idEntry.resetAt) loginAttempts.delete(idOnly);
   return false;
 }

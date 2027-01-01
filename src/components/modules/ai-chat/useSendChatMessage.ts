@@ -371,6 +371,7 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
               curate_moodboard: "Mengkurasi moodboard",
               update_project_brief_storyboard: "Memperbarui brief/shotlist",
               generate_storyboard_frame: "Membuat frame storyboard",
+              generate_storyboard_frames_batch: "Generate batch frame storyboard",
               save_reference: "Menyimpan ke koleksi",
               ask_user_questions: "Menyiapkan pertanyaan klarifikasi",
               emit_ui_action: "Menyiapkan aksi UI",
@@ -395,7 +396,8 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
                     (ev.toolName === "create_project" ||
                       ev.toolName === "curate_moodboard" ||
                       ev.toolName === "update_project_brief_storyboard" ||
-                      ev.toolName === "generate_storyboard_frame") &&
+                      ev.toolName === "generate_storyboard_frame" ||
+                      ev.toolName === "generate_storyboard_frames_batch") &&
                     !didNotifyProjectsChanged
                   ) {
                     didNotifyProjectsChanged = true;
@@ -409,7 +411,7 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
                   curTrace.push(...filtered);
                 } else if (ev.phase === "model_switch" && ev.model) {
                   curTrace.push({
-                    id: `switch-${Date.now()}`,
+                    id: `switch-${Date.now()}-${curTrace.length}`,
                     type: "reasoning",
                     label: `Alih model ke ${ev.model}`,
                     status: "done",
@@ -535,7 +537,8 @@ export function useSendChatMessage(o: UseSendChatMessageOpts) {
                 t.id.startsWith("tool-mb-") ||
                 t.id.startsWith("tool-brf-") ||
                 t.id.startsWith("tool-sl-") ||
-                t.id.startsWith("tool-frm-")),
+                t.id.startsWith("tool-frm-") ||
+                t.id.startsWith("tool-frmb-")),
           )
         ) {
           didNotifyProjectsChanged = true;

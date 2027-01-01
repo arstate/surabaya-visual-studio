@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -389,16 +390,17 @@ export function ReviewListView({
         </div>
       </section>
 
-      {modalOpen ? (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setModalOpen(false);
-              onClearSeed?.();
-            }
-          }}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
-        >
+      {modalOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setModalOpen(false);
+                  onClearSeed?.();
+                }
+              }}
+              className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
+            >
           <form
             onSubmit={handleCreate}
             role="dialog"
@@ -524,8 +526,10 @@ export function ReviewListView({
               </button>
             </div>
           </form>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

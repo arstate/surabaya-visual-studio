@@ -36,7 +36,9 @@ type MoodboardFilter = "all" | "image" | "palette" | "note" | "link" | "pdf";
 
 function safeMoodboardUrl(raw?: string): string | null {
   if (!raw) return null;
-  if (raw.startsWith("/api/media/")) return raw;
+  if (/^\/api\/media\/[a-z0-9][a-z0-9_-]{0,119}\/[a-z0-9_-]+\.(png|jpg|jpeg|webp|gif|pdf)$/i.test(raw)) {
+    return raw;
+  }
   return safeExternalUrl(raw) ? raw : null;
 }
 
@@ -237,6 +239,11 @@ export function MoodboardSection({
 
   const activeLightbox =
     lightboxIdx !== null && grouped.images[lightboxIdx] ? grouped.images[lightboxIdx] : null;
+
+  useEffect(() => {
+    setConfirmDeleteId(null);
+    setLightboxIdx(null);
+  }, [moodboard]);
 
   useEffect(() => {
     if (lightboxIdx !== null && !grouped.images[lightboxIdx]) {

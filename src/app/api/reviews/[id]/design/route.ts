@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readStore, withStoreLock, writeStore } from "@/lib/store";
-import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { assertCanMutateProject, getActiveProfile } from "@/lib/auth";
 import { sniffImageExt } from "@/lib/file-magic";
 import { isValidProjectId } from "@/lib/format";
 
@@ -83,8 +83,8 @@ export async function PATCH(
       const store = await readStore();
       const project = store.projects.find((p) => p.id === id);
       if (!project) return "not_found" as const;
-      const isOwner = Boolean(project.picId && project.picId === activeProfile.id);
-      // ponytail: unlocked temporarily for team bulk-input even after ACC.
+      const authCheck = assertCanMutateProject(project, activeProfile);
+      if (!authCheck.ok) return authCheck;
 
       if (parsed.data.designApp !== undefined) {
         project.designApp = parsed.data.designApp || undefined;
@@ -105,6 +105,9 @@ export async function PATCH(
 
     if (result === "not_found") {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
+    }
+    if ("ok" in result && !result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }
     return NextResponse.json({ ok: true, project: result });
   } catch {

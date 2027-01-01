@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { assertCanMutateProject, getActiveProfile, isPrivilegedRole } from "@/lib/auth";
 import { isPdfBuffer, sniffImageExt } from "@/lib/file-magic";
 import { isValidProjectId } from "@/lib/format";
 import {
@@ -305,7 +305,10 @@ export async function POST(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    // ponytail: unlocked temporarily for team bulk-input even after ACC; restore role/ACC lock before final production.
+    const authCheck = assertCanMutateProject(project, activeProfile);
+    if (!authCheck.ok) {
+      return NextResponse.json({ ok: false, error: authCheck.error }, { status: authCheck.status });
+    }
 
     const contentType = (req.headers.get("content-type") || "").toLowerCase();
 
@@ -546,7 +549,10 @@ export async function PATCH(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    // ponytail: unlocked temporarily for team bulk-input even after ACC.
+    const authCheck = assertCanMutateProject(project, activeProfile);
+    if (!authCheck.ok) {
+      return NextResponse.json({ ok: false, error: authCheck.error }, { status: authCheck.status });
+    }
 
     let body: unknown;
     try {
@@ -562,15 +568,11 @@ export async function PATCH(
       );
     }
 
-    const isProjectOwner = Boolean(project.picId && project.picId === activeProfile.id);
-    const privileged = isPrivilegedRole(activeProfile.roles ?? activeProfile.role);
-
     if (parsed.data.board === "moodboard") {
       const existing = getMoodboardItemById(id, parsed.data.id);
       if (!existing) {
         return NextResponse.json({ ok: false, error: "Item moodboard tidak ditemukan." }, { status: 404 });
       }
-      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       const nextUrl =
         parsed.data.url !== undefined
           ? parsed.data.url === ""
@@ -602,7 +604,6 @@ export async function PATCH(
     if (!existing) {
       return NextResponse.json({ ok: false, error: "Scene tidak ditemukan." }, { status: 404 });
     }
-    // ponytail: unlocked temporarily for team bulk-input even after ACC.
     if (parsed.data.move) {
       const next = moveStoryboardScene(id, parsed.data.id, parsed.data.move, Boolean(parsed.data.nonPdfOnly));
       // Apply any accompanying field edits in the same PATCH instead of silently dropping them
@@ -683,7 +684,10 @@ export async function DELETE(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    // ponytail: unlocked temporarily for team bulk-input even after ACC.
+    const authCheck = assertCanMutateProject(project, activeProfile);
+    if (!authCheck.ok) {
+      return NextResponse.json({ ok: false, error: authCheck.error }, { status: authCheck.status });
+    }
     const url = new URL(req.url);
     const board = url.searchParams.get("board");
     const itemId = (url.searchParams.get("itemId") || "").trim();
@@ -691,15 +695,11 @@ export async function DELETE(
       return NextResponse.json({ ok: false, error: "ID item tidak valid." }, { status: 400 });
     }
 
-    const isProjectOwner = Boolean(project.picId && project.picId === activeProfile.id);
-    const privileged = isPrivilegedRole(activeProfile.roles ?? activeProfile.role);
-
     if (board === "moodboard") {
       const existing = getMoodboardItemById(id, itemId);
       if (!existing) {
         return NextResponse.json({ ok: false, error: "Item tidak ditemukan." }, { status: 404 });
       }
-      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       deleteMoodboardItem(id, itemId);
       safeUnlinkLocalMedia(id, existing.url);
       return NextResponse.json({ ok: true, moodboard: listMoodboardItems(id) });
@@ -710,7 +710,6 @@ export async function DELETE(
       if (!existing) {
         return NextResponse.json({ ok: false, error: "Scene tidak ditemukan." }, { status: 404 });
       }
-      // ponytail: unlocked temporarily for team bulk-input even after ACC.
       deleteStoryboardScene(id, itemId);
       safeUnlinkLocalMedia(id, existing.frameUrl);
       return NextResponse.json({ ok: true, storyboard: listStoryboardScenes(id) });

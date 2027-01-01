@@ -2,6 +2,7 @@ import "server-only";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -17,13 +18,33 @@ const MAX_SINGLE_EMBED_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_EMBED_BYTES = 40 * 1024 * 1024;
 const MAX_MOODBOARD_PDF_IMAGES = 35;
 const MAX_CONCURRENT_PDF_RENDERS = 2;
+const MAX_PDF_QUEUE_WAITERS = 16;
 
 let activePdfRenders = 0;
 const pdfWaitQueue: Array<() => void> = [];
 
 async function withPdfRenderSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (activePdfRenders >= MAX_CONCURRENT_PDF_RENDERS) {
-    await new Promise<void>((resolve) => pdfWaitQueue.push(resolve));
+    if (pdfWaitQueue.length >= MAX_PDF_QUEUE_WAITERS) {
+      throw new Error("Antrean render PDF penuh. Coba lagi sebentar.");
+    }
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const idx = pdfWaitQueue.indexOf(wake);
+        if (idx >= 0) pdfWaitQueue.splice(idx, 1);
+        reject(new Error("Antrean render PDF habis waktu."));
+      }, 30_000);
+      const wake = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      pdfWaitQueue.push(wake);
+    });
   }
   activePdfRenders += 1;
   try {
@@ -51,8 +72,14 @@ function safeHex(raw?: string): string {
 
 export function resolveChromeBinary(): string {
   const fromEnv = (process.env.CHROME_BIN || "").trim();
-  if (fromEnv) return fromEnv;
-  return "/opt/google/chrome/chrome";
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  const candidates = [
+    "/opt/google/chrome/chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ];
+  return candidates.find((c) => existsSync(c)) || "/opt/google/chrome/chrome";
 }
 
 function resolveLocalImageDataUrl(
@@ -409,7 +436,6 @@ export function buildMoodboardHtmlFromItems(params: {
   const budget = { usedBytes: 0 };
   const images = items
     .filter((i) => i.kind === "image" && i.url)
-    .slice(0, MAX_MOODBOARD_PDF_IMAGES)
     .map((i, idx) => {
       const dataUrl = resolveLocalImageDataUrl(project.id, i.url, budget);
       if (!dataUrl) return null;
@@ -417,7 +443,8 @@ export function buildMoodboardHtmlFromItems(params: {
       const label = parts.length > 1 ? parts[0] : String(idx + 1).padStart(2, "0");
       return { label, title: i.title, dataUrl };
     })
-    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .slice(0, MAX_MOODBOARD_PDF_IMAGES);
 
   return buildMoodboardBoardHtml({ project, profile, plan, images });
 }
@@ -425,8 +452,8 @@ export function buildMoodboardHtmlFromItems(params: {
 export async function renderHtmlToPdfBuffer(html: string, prefix: string): Promise<Buffer> {
   const safePrefix = /^[a-z0-9-]+$/i.test(prefix) ? prefix : "svs-pdf";
   return withPdfRenderSlot(async () => {
-    const baseTmp = "/tmp/opencode";
-    mkdirSync(baseTmp, { recursive: true });
+    const baseTmp = path.join(os.tmpdir(), "svs-pdf");
+    mkdirSync(baseTmp, { recursive: true, mode: 0o700 });
     const jobDir = mkdtempSync(path.join(baseTmp, `${safePrefix}-`));
     const userDataDir = path.join(jobDir, "chrome-profile");
     mkdirSync(userDataDir, { recursive: true });

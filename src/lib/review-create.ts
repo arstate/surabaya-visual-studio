@@ -1,8 +1,9 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { getInitials } from "@/lib/auth";
 import { slugifyId } from "@/lib/format";
 import { readStore, withStoreLock, writeStore } from "@/lib/store";
-import { insertMoodboardItem, insertStoryboardScene } from "@/lib/sqlite";
+import { deleteProjectBoard, insertMoodboardItem, insertStoryboardScene } from "@/lib/sqlite";
 import {
   escapeHtml,
   PROJECT_KIND_META,
@@ -12,6 +13,7 @@ import {
   stripHtmlToText,
 } from "@/lib/brief-doc";
 import type {
+  BriefAccent,
   CarouselSlide,
   ContentCategory,
   MoodboardItem,
@@ -28,6 +30,13 @@ export interface CreateReviewProjectInput {
   projectKind?: ProjectKind;
   category?: ContentCategory;
   seedText?: string;
+  briefSections?: Array<{
+    label?: string;
+    title: string;
+    html: string;
+    accent?: BriefAccent;
+    durationSec?: number;
+  }>;
   opd?: string;
   caption?: string;
   dueDate?: string;
@@ -73,6 +82,15 @@ function isSafeHttpUrl(val?: string): string | undefined {
   }
 }
 
+function isSafeMediaOrHttpUrl(val?: string): string | undefined {
+  if (!val) return undefined;
+  const trimmed = val.trim();
+  if (/^\/api\/media\/[a-z0-9][a-z0-9_-]{0,119}\/[a-z0-9_-]+\.(png|jpg|jpeg|webp|gif|pdf)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return isSafeHttpUrl(trimmed);
+}
+
 export async function createReviewProject(
   activeProfile: PublicUserProfile,
   input: CreateReviewProjectInput,
@@ -113,9 +131,35 @@ export async function createReviewProject(
     const picName = activeProfile.name;
     const opdName = input.opd?.trim() || activeProfile.opd || store.settings.defaultOpd || "Bidang IKP Diskominfo Surabaya";
     const initials = getInitials(picName);
+    const structuredSections = Array.isArray(input.briefSections)
+      ? input.briefSections
+          .filter((s) => s && typeof s.title === "string" && s.title.trim())
+          .slice(0, 20)
+          .map((s, idx) => {
+            const accents: BriefAccent[] = ["red", "yellow", "mint", "orange", "green"];
+            const accent = accents.includes(s.accent as BriefAccent)
+              ? (s.accent as BriefAccent)
+              : accents[idx % accents.length];
+            const cleanTitleSec = s.title.trim().slice(0, 160);
+            const cleanHtml = sanitizeBriefHtml((s.html || "").trim()) || `<p>${escapeHtml(cleanTitleSec)}</p>`;
+            const dur =
+              s.durationSec !== undefined && Number.isFinite(Number(s.durationSec)) && Number(s.durationSec) > 0
+                ? Math.min(86_400, Math.max(0.5, Number(s.durationSec)))
+                : undefined;
+            return {
+              id: `sec_${randomUUID().slice(0, 8)}`,
+              label: (s.label || `SLIDE ${String(idx + 1).padStart(2, "0")}`).trim().slice(0, 80),
+              title: cleanTitleSec,
+              accent,
+              html: cleanHtml,
+              ...(dur ? { durationSec: dur } : {}),
+            };
+          })
+      : [];
+
     const parsedSeed = input.seedText
       ? parseSeedBriefText(
-          input.seedText.slice(0, 4000),
+          input.seedText.slice(0, 12_000),
           input.projectKind ?? (requestedFormat === "9:16" ? "reels" : "carousel"),
           cleanTitle,
           input.category ?? "A",
@@ -131,9 +175,20 @@ export async function createReviewProject(
 
     const defaultSlides: CarouselSlide[] =
       input.slides ??
-      (parsedSeed?.parsedSlides && parsedSeed.slides.length >= 2
-        ? parsedSeed.slides
-        : [
+      (structuredSections.length >= 1
+        ? structuredSections.map((sec, idx) => ({
+            index: idx + 1,
+            eyebrow: sec.label.slice(0, 40),
+            headline: sec.title.slice(0, 120),
+            subheadline: "",
+            body: stripHtmlToText(sec.html).slice(0, 320),
+            footer: idx === structuredSections.length - 1 ? "@surabaya · #BanggaSurabaya" : "@surabaya",
+            tone: (["red", "cream", "yellow", "mint", "dark"] as const)[idx % 5],
+            wordCount: sec.title.split(/\s+/).filter(Boolean).length,
+          }))
+        : parsedSeed?.parsedSlides && parsedSeed.slides.length >= 1
+          ? parsedSeed.slides
+          : [
             {
               index: 1,
               eyebrow: resolvedFormat === "9:16" ? "Reels 9:16" : "Info Warga",
@@ -172,7 +227,11 @@ export async function createReviewProject(
       resolvedTitle,
       resolvedCategory,
     );
-    if (parsedSeed?.parsedSlides && parsedSeed.sections.length >= 2) {
+    if (structuredSections.length >= 1) {
+      defaultBriefDoc.sections = structuredSections;
+      defaultBriefDoc.category = resolvedCategory;
+      if (parsedSeed?.hashtags.length) defaultBriefDoc.hashtags = parsedSeed.hashtags;
+    } else if (parsedSeed?.parsedSlides && parsedSeed.sections.length >= 1) {
       defaultBriefDoc.sections = parsedSeed.sections;
       defaultBriefDoc.category = resolvedCategory;
       if (parsedSeed.hashtags.length > 0) defaultBriefDoc.hashtags = parsedSeed.hashtags;
@@ -283,7 +342,7 @@ export async function createReviewProject(
           visual: sb.visual,
           onScreenText: sb.onScreenText,
           voiceover: sb.voiceover,
-          frameUrl: isSafeHttpUrl(sb.frameUrl),
+          frameUrl: isSafeMediaOrHttpUrl(sb.frameUrl),
           status: "draft",
           createdById: activeProfile.id,
           createdBy: activeProfile.name,
@@ -291,8 +350,22 @@ export async function createReviewProject(
         }),
       );
     }
-  } catch {
-    boardWarning = "Proyek tersimpan, tetapi sebagian item board awal gagal disimpan.";
+  } catch (err) {
+    // Rollback half-created project & SQLite board so failed create leaves zero orphan
+    try {
+      deleteProjectBoard(project.id);
+      await withStoreLock(async () => {
+        const st = await readStore();
+        st.projects = st.projects.filter((p) => p.id !== project.id);
+        await writeStore(st);
+      });
+    } catch {
+      // ignore rollback error
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Gagal menyimpan board proyek awal.",
+    };
   }
 
   return {

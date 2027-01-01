@@ -3,7 +3,7 @@ import { createWriteStream, existsSync, mkdirSync, renameSync, statSync, unlinkS
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getActiveProfile, isPrivilegedRole } from "@/lib/auth";
+import { assertCanMutateProject, getActiveProfile, isPrivilegedRole } from "@/lib/auth";
 import { sniffImageExt, sniffVideoExt } from "@/lib/file-magic";
 import { readStore, withStoreLock, writeStore } from "@/lib/store";
 import type { ReviewMediaAsset } from "@/types/studio";
@@ -277,8 +277,10 @@ export async function POST(
     if (!preProject) {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
     }
-    const isOwner = Boolean(preProject.picId && preProject.picId === activeProfile.id);
-    // ponytail: unlocked temporarily for team bulk-input even after ACC.
+    const authCheck = assertCanMutateProject(preProject, activeProfile);
+    if (!authCheck.ok) {
+      return NextResponse.json({ ok: false, error: authCheck.error }, { status: authCheck.status });
+    }
     const preVer =
       (rawVersion ? preProject.versions.find((v) => v.version === rawVersion) : undefined) ??
       preProject.versions[preProject.versions.length - 1];
@@ -484,8 +486,8 @@ export async function DELETE(
       const store = await readStore();
       const project = store.projects.find((p) => p.id === id);
       if (!project) return "not_found" as const;
-      const isOwner = Boolean(project.picId && project.picId === activeProfile.id);
-      // ponytail: unlocked temporarily for team bulk-input even after ACC.
+      const authCheck = assertCanMutateProject(project, activeProfile);
+      if (!authCheck.ok) return authCheck;
       const targetVer =
         (rawVersion ? project.versions.find((v) => v.version === rawVersion) : undefined) ??
         project.versions[project.versions.length - 1];
@@ -507,6 +509,9 @@ export async function DELETE(
 
     if (result === "not_found") {
       return NextResponse.json({ ok: false, error: "Ruang review tidak ditemukan." }, { status: 404 });
+    }
+    if ("ok" in result && !result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }
     for (const u of removedUrls) safeUnlinkMedia(id, u);
     return NextResponse.json({ ok: true, project: result });

@@ -73,6 +73,9 @@ export async function curateAndSaveMoodboardWeb(params: {
       : Math.min(18, Math.max(5, uniqueSceneCount));
 
   const curated = await searchAndCurateMoodboard(project, prompt, resolvedTarget, signal);
+  if (signal?.aborted) {
+    throw new Error("Permintaan dibatalkan.");
+  }
   const existingItems = listMoodboardItems(project.id);
   const previousToRemove = replaceExisting
     ? existingItems.filter((it) => it.kind !== "pdf")
@@ -87,6 +90,7 @@ export async function curateAndSaveMoodboardWeb(params: {
   try {
     const addedHexes: string[] = [...existingPaletteHexes];
     for (const sw of curated.plan.palette) {
+      if (signal?.aborted) throw new Error("Permintaan dibatalkan.");
       const upperHex = sw.hex.trim().toUpperCase();
       // Skip duplicate or near-identical hexes (e.g. #F6BA42 vs #F5B800, #FFFFFF vs #F4F6F9)
       if (addedHexes.some((h) => h === upperHex || hexDistance(h, upperHex) < 28)) continue;
@@ -104,6 +108,7 @@ export async function curateAndSaveMoodboardWeb(params: {
       );
     }
 
+    if (signal?.aborted) throw new Error("Permintaan dibatalkan.");
     createdItems.push(
       insertMoodboardItem(project.id, {
         kind: "note",
@@ -123,6 +128,7 @@ export async function curateAndSaveMoodboardWeb(params: {
     );
 
     for (const img of curated.images) {
+      if (signal?.aborted) throw new Error("Permintaan dibatalkan.");
       // Never fall back to raw external URL (prevents broken/SSRF remote refs in moodboard PDF)
       const persisted = persistDataUrlToMedia(project.id, img.dataUrl);
       if (!persisted) continue;
@@ -159,8 +165,9 @@ export async function curateAndSaveMoodboardWeb(params: {
     throw err;
   }
 
-  // Delete old non-PDF items only after all new curated items are safely saved
-  if (previousToRemove.length > 0 && createdItems.length > 0) {
+  // Delete old non-PDF items only if at least 1 new image was saved and request is still active
+  const savedImageCount = createdItems.filter((it) => it.kind === "image").length;
+  if (previousToRemove.length > 0 && savedImageCount > 0 && !signal?.aborted) {
     for (const old of previousToRemove) {
       try {
         deleteMoodboardItem(project.id, old.id);

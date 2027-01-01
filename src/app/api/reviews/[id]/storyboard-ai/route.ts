@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { IMAGE_MODELS, type LocalImageModelOption } from "@/lib/ai";
-import { getActiveProfile } from "@/lib/auth";
+import { assertCanMutateProject, getActiveProfile } from "@/lib/auth";
 import { isValidProjectId } from "@/lib/format";
 import { MAX_SAFE_DURATION_SEC } from "@/lib/sqlite";
 import {
@@ -13,6 +13,26 @@ import {
 import { getProjectById } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
+
+const SB_RATE_WINDOW_MS = 60_000;
+const sbRateBuckets = new Map<string, number[]>();
+const activeSbProjectLocks = new Set<string>();
+
+function consumeStoryboardQuota(profileId: string, maxPerMin: number): boolean {
+  const now = Date.now();
+  if (sbRateBuckets.size > 200) {
+    for (const [k, ts] of sbRateBuckets) {
+      const alive = ts.filter((t) => now - t < SB_RATE_WINDOW_MS);
+      if (alive.length === 0) sbRateBuckets.delete(k);
+      else sbRateBuckets.set(k, alive);
+    }
+  }
+  const recent = (sbRateBuckets.get(profileId) ?? []).filter((t) => now - t < SB_RATE_WINDOW_MS);
+  if (recent.length >= maxPerMin) return false;
+  recent.push(now);
+  sbRateBuckets.set(profileId, recent);
+  return true;
+}
 
 const requestSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -62,6 +82,10 @@ export async function POST(
     if (!project) {
       return NextResponse.json({ ok: false, error: "Proyek tidak ditemukan." }, { status: 404 });
     }
+    const authCheck = assertCanMutateProject(project, activeProfile);
+    if (!authCheck.ok) {
+      return NextResponse.json({ ok: false, error: authCheck.error }, { status: authCheck.status });
+    }
 
     let body: unknown;
     try {
@@ -78,41 +102,60 @@ export async function POST(
     }
 
     const data = parsed.data;
-
-    if (data.mode === "generate_frame") {
-      const out = await generateProjectStoryboardFrame({
-        project,
-        sceneId: data.sceneId,
-        prompt: data.prompt,
-        model: data.model as LocalImageModelOption,
-        style: data.style,
-        aspect: data.aspect,
-        signal: req.signal,
-      });
-      return NextResponse.json({ ok: true, ...out });
+    const isFrameGen = data.mode === "generate_frame";
+    if (!consumeStoryboardQuota(activeProfile.id, isFrameGen ? 30 : 10)) {
+      return NextResponse.json(
+        { ok: false, error: "Batas permintaan AI storyboard tercapai. Tunggu sebentar lalu coba lagi." },
+        { status: 429 },
+      );
     }
 
-    if (data.mode === "revise_storyboard" || data.mode === "generate_shotlist") {
-      const out = await reviseProjectStoryboardOrShotlist({
+    const lockKey = isFrameGen ? `frm:${project.id}:${data.sceneId}` : `sb:${project.id}`;
+    if (activeSbProjectLocks.has(lockKey)) {
+      return NextResponse.json(
+        { ok: false, error: "Proses AI storyboard untuk proyek ini sedang berjalan." },
+        { status: 429 },
+      );
+    }
+    activeSbProjectLocks.add(lockKey);
+    try {
+      if (data.mode === "generate_frame") {
+        const out = await generateProjectStoryboardFrame({
+          project,
+          sceneId: data.sceneId,
+          prompt: data.prompt,
+          model: data.model as LocalImageModelOption,
+          style: data.style,
+          aspect: data.aspect,
+          signal: req.signal,
+        });
+        return NextResponse.json({ ok: true, ...out });
+      }
+
+      if (data.mode === "revise_storyboard" || data.mode === "generate_shotlist") {
+        const out = await reviseProjectStoryboardOrShotlist({
+          project,
+          activeProfile,
+          mode: data.mode,
+          prompt: data.prompt,
+          targetDurationSec: data.targetDurationSec,
+          writeMode: data.writeMode,
+          signal: req.signal,
+        });
+        return NextResponse.json({ ok: true, ...out });
+      }
+
+      const out = await reviseProjectBrief({
         project,
         activeProfile,
-        mode: data.mode,
         prompt: data.prompt,
-        targetDurationSec: data.targetDurationSec,
-        writeMode: data.writeMode,
+        syncStoryboard: data.syncStoryboard,
         signal: req.signal,
       });
       return NextResponse.json({ ok: true, ...out });
+    } finally {
+      activeSbProjectLocks.delete(lockKey);
     }
-
-    const out = await reviseProjectBrief({
-      project,
-      activeProfile,
-      prompt: data.prompt,
-      syncStoryboard: data.syncStoryboard,
-      signal: req.signal,
-    });
-    return NextResponse.json({ ok: true, ...out });
   } catch (err) {
     if (req.signal.aborted) {
       return NextResponse.json({ ok: false, error: "Permintaan dibatalkan." }, { status: 499 });

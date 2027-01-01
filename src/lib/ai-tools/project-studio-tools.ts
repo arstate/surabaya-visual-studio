@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCanMutateProject } from "@/lib/auth";
 import { isValidProjectId } from "@/lib/format";
 import { listStoryboardScenes, MAX_SAFE_DURATION_SEC } from "@/lib/sqlite";
 import { curateAndSaveMoodboardWeb } from "@/lib/moodboard-ai-service";
@@ -14,9 +15,9 @@ import type { AiToolDefinition } from "./types";
 
 const RATE_WINDOW_MS = 60_000;
 const studioToolRateBuckets = new Map<string, number[]>();
-const activeProfileLocks = new Set<string>();
+const activeProjectLocks = new Set<string>();
 
-function consumeToolQuota(key: string, maxPerMin: number): boolean {
+function consumeToolQuota(key: string, maxPerMin: number, cost = 1): boolean {
   const now = Date.now();
   if (studioToolRateBuckets.size > 200) {
     for (const [k, ts] of studioToolRateBuckets) {
@@ -26,8 +27,8 @@ function consumeToolQuota(key: string, maxPerMin: number): boolean {
     }
   }
   const recent = (studioToolRateBuckets.get(key) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (recent.length >= maxPerMin) return false;
-  recent.push(now);
+  if (recent.length + cost > maxPerMin) return false;
+  for (let i = 0; i < cost; i++) recent.push(now);
   studioToolRateBuckets.set(key, recent);
   return true;
 }
@@ -197,6 +198,10 @@ export async function executeProjectStudioTool(
   if (!project) {
     throw new Error("Proyek tidak ditemukan.");
   }
+  const authCheck = assertCanMutateProject(project, options.activeProfile);
+  if (!authCheck.ok) {
+    throw new Error(authCheck.error);
+  }
 
   const profileId = options.activeProfile.id;
 
@@ -204,11 +209,11 @@ export async function executeProjectStudioTool(
     if (!consumeToolQuota(`mb:${profileId}`, 6)) {
       throw new Error("Terlalu banyak kurasi moodboard dalam 1 menit. Tunggu sebentar lalu coba lagi.");
     }
-    const lockKey = `mb:${profileId}:${project.id}`;
-    if (activeProfileLocks.has(lockKey)) {
+    const lockKey = `mb:${project.id}`;
+    if (activeProjectLocks.has(lockKey)) {
       throw new Error("Kurasi moodboard untuk proyek ini sedang berjalan.");
     }
-    activeProfileLocks.add(lockKey);
+    activeProjectLocks.add(lockKey);
     try {
       const prompt = typeof args.prompt === "string" ? args.prompt.trim().slice(0, 500) : undefined;
       const rawCount = args.targetCount !== undefined ? Number(args.targetCount) : undefined;
@@ -274,7 +279,7 @@ export async function executeProjectStudioTool(
         },
       };
     } finally {
-      activeProfileLocks.delete(lockKey);
+      activeProjectLocks.delete(lockKey);
     }
   }
 
@@ -287,6 +292,12 @@ export async function executeProjectStudioTool(
     if (!consumeToolQuota(`sb:${profileId}`, 10)) {
       throw new Error("Terlalu banyak pembaruan brief/storyboard dalam 1 menit. Tunggu sebentar.");
     }
+    const lockKey = `sb:${project.id}`;
+    if (activeProjectLocks.has(lockKey)) {
+      throw new Error("Pembaruan brief/storyboard untuk proyek ini sedang berjalan.");
+    }
+    activeProjectLocks.add(lockKey);
+    try {
 
     if (target === "brief") {
       const out = await reviseProjectBrief({
@@ -406,79 +417,88 @@ export async function executeProjectStudioTool(
     }
 
     throw new Error("Target harus salah satu dari: brief, storyboard, shotlist.");
+    } finally {
+      activeProjectLocks.delete(lockKey);
+    }
   }
 
   if (name === "generate_storyboard_frame") {
-    if (!consumeToolQuota(`frm:${profileId}`, 30)) {
-      throw new Error("Terlalu banyak generate frame dalam 1 menit. Tunggu sebentar lalu coba lagi.");
-    }
     const sceneId = typeof args.sceneId === "string" ? args.sceneId.trim() : "";
     if (!sceneId || !/^[a-z0-9_-]+$/i.test(sceneId)) {
       throw new Error("sceneId tidak valid. Panggil get_project_detail dulu lalu pakai field storyboard[].id (mis. sb_...).");
     }
-    const style =
-      args.style === "editorial" || args.style === "flat" || args.style === "free"
-        ? args.style
-        : "storyboard";
-    const aspect =
-      args.aspect === "4:5" || args.aspect === "9:16" || args.aspect === "1:1" || args.aspect === "16:9"
-        ? args.aspect
-        : undefined;
-    const out = await generateProjectStoryboardFrame({
-      project,
-      sceneId,
-      prompt: typeof args.prompt === "string" ? args.prompt.trim().slice(0, 1500) : undefined,
-      style,
-      aspect,
-      signal: options.signal,
-    });
-    const frameLinks = out.scene.frameUrl
-      ? compactTraceLinks([
-          makeTraceLink(out.scene.title, out.scene.frameUrl, {
-            source: project.code,
-            kind: "data",
-            meta: `${style} · ${out.model}`,
-            thumb: out.scene.frameUrl,
-            allowInternal: true,
-          }),
-        ])
-      : [];
-    return {
-      result: {
-        ok: true,
-        projectId: project.id,
-        projectCode: project.code,
-        sceneId: out.scene.id,
-        frameUrl: out.scene.frameUrl,
-        model: out.model,
-      },
-      suggestedAction: {
-        type: "navigate",
-        target: "review",
-        payload: `${project.id}?tab=storyboard`,
-        label: `Lihat Frame ${project.code}`,
-      },
-      traceNode: {
-        id: `tool-frm-${Date.now()}`,
-        type: "tool",
-        label: `Frame ${out.scene.title.slice(0, 28)}`,
-        detail: out.model,
-        links: frameLinks.length > 0 ? frameLinks : undefined,
-        status: "done",
-        durationMs: Date.now() - started,
-      },
-    };
+    if (!consumeToolQuota(`img:${profileId}`, 45, 1)) {
+      throw new Error("Terlalu banyak generate frame dalam 1 menit. Tunggu sebentar lalu coba lagi.");
+    }
+    const lockKey = `frm:${project.id}:${sceneId}`;
+    if (activeProjectLocks.has(lockKey)) {
+      throw new Error("Generate frame untuk shot ini sedang berjalan.");
+    }
+    activeProjectLocks.add(lockKey);
+    try {
+      const style =
+        args.style === "editorial" || args.style === "flat" || args.style === "free"
+          ? args.style
+          : "storyboard";
+      const aspect =
+        args.aspect === "4:5" || args.aspect === "9:16" || args.aspect === "1:1" || args.aspect === "16:9"
+          ? args.aspect
+          : undefined;
+      const out = await generateProjectStoryboardFrame({
+        project,
+        sceneId,
+        prompt: typeof args.prompt === "string" ? args.prompt.trim().slice(0, 1500) : undefined,
+        style,
+        aspect,
+        signal: options.signal,
+      });
+      const frameLinks = out.scene.frameUrl
+        ? compactTraceLinks([
+            makeTraceLink(out.scene.title, out.scene.frameUrl, {
+              source: project.code,
+              kind: "data",
+              meta: `${style} · ${out.model}`,
+              thumb: out.scene.frameUrl,
+              allowInternal: true,
+            }),
+          ])
+        : [];
+      return {
+        result: {
+          ok: true,
+          projectId: project.id,
+          projectCode: project.code,
+          sceneId: out.scene.id,
+          frameUrl: out.scene.frameUrl,
+          model: out.model,
+        },
+        suggestedAction: {
+          type: "navigate",
+          target: "review",
+          payload: `${project.id}?tab=storyboard`,
+          label: `Lihat Frame ${project.code}`,
+        },
+        traceNode: {
+          id: `tool-frm-${Date.now()}`,
+          type: "tool",
+          label: `Frame ${out.scene.title.slice(0, 28)}`,
+          detail: out.model,
+          links: frameLinks.length > 0 ? frameLinks : undefined,
+          status: "done",
+          durationMs: Date.now() - started,
+        },
+      };
+    } finally {
+      activeProjectLocks.delete(lockKey);
+    }
   }
 
   if (name === "generate_storyboard_frames_batch") {
-    if (!consumeToolQuota(`frmb:${profileId}`, 4)) {
-      throw new Error("Terlalu banyak batch generate frame dalam 1 menit. Tunggu sebentar lalu coba lagi.");
-    }
-    const lockKey = `frmb:${profileId}:${project.id}`;
-    if (activeProfileLocks.has(lockKey)) {
+    const lockKey = `frmb:${project.id}`;
+    if (activeProjectLocks.has(lockKey)) {
       throw new Error("Batch generate frame untuk proyek ini sedang berjalan.");
     }
-    activeProfileLocks.add(lockKey);
+    activeProjectLocks.add(lockKey);
     try {
       const { listStoryboardScenes } = await import("@/lib/sqlite");
       const allScenes = listStoryboardScenes(project.id).filter((s) => s.kind !== "pdf");
@@ -512,6 +532,9 @@ export async function executeProjectStudioTool(
         : allScenes.filter((s) => overwrite || !s.frameUrl);
 
       const targets = candidates.slice(0, limit);
+      if (targets.length > 0 && !consumeToolQuota(`img:${profileId}`, 45, targets.length)) {
+        throw new Error("Kuota generate gambar sementara tercapai (maks 45 frame/menit). Tunggu sebentar lalu coba lagi.");
+      }
       if (targets.length === 0) {
         return {
           result: {
@@ -624,7 +647,7 @@ export async function executeProjectStudioTool(
         },
       };
     } finally {
-      activeProfileLocks.delete(lockKey);
+      activeProjectLocks.delete(lockKey);
     }
   }
 

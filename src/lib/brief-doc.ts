@@ -130,7 +130,7 @@ export function sanitizeBriefHtml(input: string): string {
     prev = out;
     guard += 1;
     out = out
-      .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)[^>]*>[\s\S]*?<\/\1>/gi, "")
+      .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, "")
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(TAG_TOKEN_RE, (match, rawTag: string, rawAttrs: string) => {
         const tag = rawTag.toLowerCase();
@@ -156,7 +156,10 @@ export function sanitizeBriefHtml(input: string): string {
         }
         return `<${tag}>`;
       })
-      .replace(/<[^>]*$/g, "");
+      .replace(/<[a-z!/][^>]*$/gi, "");
+  }
+  if (guard >= 8 && out !== prev) {
+    return escapeHtml(stripHtmlToText(input));
   }
 
   return out.trim();
@@ -548,18 +551,22 @@ export function parseSeedBriefText(
     ),
   );
 
-  // Extract caption block (everything from `Caption:` until end or hashtag-only tail)
-  let captionStartIdx = lines.findIndex((l) => /^\s*(?:\*\*)?caption(?:\*\*)?\s*:/i.test(l.trim()));
+  // Extract standalone `Caption:` block only when no subsequent Slide/Scene headers follow
+  const slideLineRe = /^\s*(?:[-*•]\s*|#{1,4}\s*)?(?:\*\*)?(slide|scene)\s*\d+\b/i;
+  let captionStartIdx = lines.findIndex((l) => /^\s*(?:#{1,4}\s*|[-*•]\s*)?(?:\*\*)?caption(?:\*\*)?\s*:/i.test(l.trim()));
+  if (captionStartIdx >= 0 && lines.slice(captionStartIdx + 1).some((l) => slideLineRe.test(l.trim()))) {
+    captionStartIdx = -1;
+  }
   let caption: string | undefined;
   const contentLines = captionStartIdx >= 0 ? lines.slice(0, captionStartIdx) : lines;
   if (captionStartIdx >= 0) {
-    const capFirst = lines[captionStartIdx].replace(/^\s*(?:\*\*)?caption(?:\*\*)?\s*:\s*/i, "").trim();
+    const capFirst = lines[captionStartIdx].replace(/^\s*(?:#{1,4}\s*|[-*•]\s*)?(?:\*\*)?caption(?:\*\*)?\s*:\s*/i, "").trim();
     const capBody = [capFirst, ...lines.slice(captionStartIdx + 1)].join("\n").trim();
     if (capBody) caption = capBody;
   }
 
-  // Split blocks by `Slide N ...:` or `Scene N ...:` (supports optional trailing `(note)` like `(19 kata)`)
-  const slideHeaderRe = /^\s*(?:\*\*)?(slide|scene)\s*(\d+)\s*(?:\(([^)]+)\)|[-–—·:]\s*(.+?))?\s*:?\s*(?:\*\*)?\s*$/i;
+  // Split blocks by `Slide N ...` or `Scene N ...` (supports bullet `- Slide 1 (...) :`, markdown `### Slide 1`, and inline `: body`)
+  const slideHeaderRe = /^\s*(?:[-*•]\s*|#{1,4}\s*)?(?:\*\*|__)?(slide|scene)\s*(\d+)\s*(?:\(([^)]+)\))?(?:\s*[-–—·]\s*([^:\n]+?))?(?:\*\*|__)?\s*(?::\s*(.*))?$/i;
   const chunks: Array<{ kindWord: string; num: number; tag: string; lines: string[] }> = [];
   const preamble: string[] = [];
   let current: { kindWord: string; num: number; tag: string; lines: string[] } | null = null;
@@ -571,13 +578,25 @@ export function parseSeedBriefText(
       if (current) chunks.push(current);
       const rawTag = (m[3] || m[4] || "")
         .replace(/\(\s*\d+\s*kata[^)]*\)/gi, "")
-        .replace(/[:*]+$/g, "")
+        .replace(/[:*_]+$/g, "")
         .trim();
+      const inlineBody = (m[5] || "").replace(/^\*\*|\*\*$/g, "").trim();
+      const initLines: string[] = [];
+      if (inlineBody) {
+        // Parse `"Headline" — body...` when AI formats a slide on 1 bullet line
+        const quotedInline = /^"([^"]{2,140})"\s*[—–-]\s*(.+)$/.exec(inlineBody);
+        if (quotedInline) {
+          initLines.push(`Judul: ${quotedInline[1].trim()}`);
+          initLines.push(`Isi: ${quotedInline[2].trim()}`);
+        } else {
+          initLines.push(inlineBody);
+        }
+      }
       current = {
         kindWord: m[1].toUpperCase() === "SCENE" ? "SCENE" : "SLIDE",
         num: Number(m[2]) || chunks.length + 1,
         tag: rawTag,
-        lines: [],
+        lines: initLines,
       };
       continue;
     }
@@ -589,20 +608,20 @@ export function parseSeedBriefText(
   }
   if (current) chunks.push(current);
 
-  if (chunks.length >= 2) {
+  if (chunks.length >= 1) {
     const sections: BriefSection[] = chunks.map((ch, i) => {
       const numLabel = String(ch.num).padStart(2, "0");
       const defaultTag =
         i === 0 ? "HOOK" : i === chunks.length - 1 ? "PENUTUP & CTA" : "ISI SLIDE";
-          const tag = trimAtWord((ch.tag || defaultTag).toUpperCase(), 32);
-      const titleLine = ch.lines
-        .map((l) => l.trim().replace(/^[-*•]\s*/, ""))
-        .find((l) => /^(judul|headline|title|hook)\s*:/i.test(l));
+      const tag = trimAtWord((ch.tag || defaultTag).toUpperCase(), 32);
       const cleanLine = (l: string) => l.trim().replace(/^[-*•]\s*/, "");
+      const titleLine = ch.lines
+        .map(cleanLine)
+        .find((l) => /^(judul|headline|title|hook)\s*:/i.test(l));
       const secTitle = titleLine
         ? titleLine.replace(/^(judul|headline|title|hook)\s*:\s*/i, "").trim()
         : ch.lines
-            .map((l) => l.trim())
+            .map((l) => cleanLine(l))
             .find((l) => l && !/^teks\s*layar\b.*:$/i.test(l) && l !== "---") || `${ch.kindWord} ${ch.num}`;
 
       // Omit wrapper `Teks Layar (N kata):`, `---` dividers, and duplicate `Judul:`/`Hook:` from body HTML
@@ -611,7 +630,7 @@ export function parseSeedBriefText(
         if (!t || t === "---") return false;
         if (/^teks\s*layar\b.*:$/i.test(t)) return false;
         const c = cleanLine(t);
-        if (/^(?:judul|headline|title)\s*:/i.test(c)) return false;
+        if (/^(?:judul|headline|title|hook)\s*:/i.test(c)) return false;
         return true;
       });
       const html = linesToBriefHtml(bodyLines);

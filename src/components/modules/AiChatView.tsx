@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Menu,
   MessageSquarePlus,
@@ -170,6 +171,9 @@ export function AiChatView({
     setSelectedModel,
   });
 
+  const activeSessionIdRef = useRef(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
+
   const activeTool = CHAT_TOOLS.find((t) => t.id === selectedToolId);
   const activeModelMeta =
     MODEL_OPTIONS.find((m) => m.id === selectedModel) ?? MODEL_OPTIONS[0];
@@ -266,10 +270,13 @@ export function AiChatView({
           setLightboxImage(null);
           return;
         }
-        if (mobileSessionsOpen) setMobileSessionsOpen(false);
-        if (skillMenuOpen) setSkillMenuOpen(false);
-        if (toolMenuOpen) setToolMenuOpen(false);
-        if (modelMenuOpen) setModelMenuOpen(false);
+        if (mobileSessionsOpen || skillMenuOpen || toolMenuOpen || modelMenuOpen) {
+          setMobileSessionsOpen(false);
+          setSkillMenuOpen(false);
+          setToolMenuOpen(false);
+          setModelMenuOpen(false);
+          return;
+        }
         if (loading) {
           abortRef.current?.abort();
           abortRef.current = null;
@@ -319,23 +326,41 @@ export function AiChatView({
     flushStreamBuffer();
     setLoading(false);
     setStreamingMsgId(null);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `s_${Date.now()}`,
-        role: "assistant",
-        content: "Permintaan dihentikan.",
-        trace: [
-          {
-            id: "stopped",
-            type: "reasoning",
-            label: "Dihentikan pengguna",
-            status: "error",
-          },
-        ],
-        createdAt: new Date().toISOString(),
-      },
-    ]);
+    setMessages((prev) => {
+      const hasPlaceholder = streamingMsgId && prev.some((m) => m.id === streamingMsgId);
+      if (hasPlaceholder) {
+        return prev.map((m) =>
+          m.id === streamingMsgId
+            ? {
+                ...m,
+                content: m.content.trim()
+                  ? `${m.content.trim()}\n\n*(Permintaan dihentikan.)*`
+                  : "Permintaan dihentikan.",
+                trace: (m.trace ?? []).map((t) =>
+                  t.status === "running" ? { ...t, status: "done" as const } : t,
+                ),
+              }
+            : m,
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `s_${Date.now()}`,
+          role: "assistant",
+          content: "Permintaan dihentikan.",
+          trace: [
+            {
+              id: "stopped",
+              type: "reasoning",
+              label: "Dihentikan pengguna",
+              status: "error",
+            },
+          ],
+          createdAt: new Date().toISOString(),
+        },
+      ];
+    });
     textareaRef.current?.focus();
   };
 
@@ -492,7 +517,7 @@ export function AiChatView({
       }}
       onSelectProject={(proj) => {
         const nextId = proj ? proj.id : null;
-        const targetSession = activeSessionId;
+        const targetSession = activeSessionIdRef.current;
         setActiveProjectId(nextId);
         if (targetSession) {
           void fetch(`/api/ai/sessions/${encodeURIComponent(targetSession)}`, {
@@ -501,7 +526,7 @@ export function AiChatView({
             body: JSON.stringify({ activeProjectId: nextId }),
           })
             .then((r) => {
-              if (r.ok && activeSessionId === targetSession) {
+              if (r.ok && activeSessionIdRef.current === targetSession) {
                 setSessions((prev) =>
                   prev.map((s) =>
                     s.id === targetSession ? { ...s, activeProjectId: nextId } : s,
@@ -533,50 +558,56 @@ export function AiChatView({
         onClose={() => setMcpDrawerOpen(false)}
         onSummaryChange={setMcpSummary}
       />
-      {isDraggingFiles ? (
-        <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA] p-6">
-          <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#BE2930] bg-white px-10 py-8 text-center shadow-2xl">
-            <Paperclip className="h-7 w-7 text-[#BE2930]" />
-            <p className="text-sm font-bold text-[#141414]">Lepaskan berkas di sini</p>
-            <p className="text-xs text-[#5C5752]">Gambar, PDF, TXT, CSV, JSON, atau dokumen Office (maks 10 MB)</p>
-          </div>
-        </div>
-      ) : null}
+      {isDraggingFiles && typeof document !== "undefined"
+        ? createPortal(
+            <div className="ai-backdrop-in pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#F2EFEA] p-6">
+              <div className="flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-[#BE2930] bg-white px-10 py-8 text-center shadow-2xl">
+                <Paperclip className="h-7 w-7 text-[#BE2930]" />
+                <p className="text-sm font-bold text-[#141414]">Lepaskan berkas di sini</p>
+                <p className="text-xs text-[#5C5752]">Gambar, PDF, TXT, CSV, JSON, atau dokumen Office (maks 10 MB)</p>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {/* Image lightbox */}
-      {lightboxImage ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Pratinjau ${lightboxImage.name}`}
-          onClick={() => setLightboxImage(null)}
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/65 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="ai-msg-in relative flex max-h-[88vh] max-w-[92vw] flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
-          >
-            <div className="flex w-0 min-w-full items-center justify-between gap-3 border-b border-[#EAE6E0] px-4 py-2.5">
-              <p className="min-w-0 flex-1 truncate text-xs font-semibold text-[#141414]">{lightboxImage.name}</p>
-              <button
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                aria-label="Tutup pratinjau"
-                className="ai-btn-press inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
+      {lightboxImage && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Pratinjau ${lightboxImage.name}`}
+              onClick={() => setLightboxImage(null)}
+              className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/65 p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="ai-msg-in relative flex max-h-[88vh] max-w-[92vw] flex-col overflow-hidden rounded-[24px] border border-[#EAE6E0] bg-white shadow-2xl"
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex items-center justify-center bg-[#F7F5F2]">
-              <img
-                src={lightboxImage.url}
-                alt={lightboxImage.name}
-                className="mx-auto block max-h-[78vh] max-w-[90vw] object-contain"
-              />
-            </div>
-          </div>
-        </div>
-      ) : null}
+                <div className="flex w-0 min-w-full items-center justify-between gap-3 border-b border-[#EAE6E0] px-4 py-2.5">
+                  <p className="min-w-0 flex-1 truncate text-xs font-semibold text-[#141414]">{lightboxImage.name}</p>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImage(null)}
+                    aria-label="Tutup pratinjau"
+                    className="ai-btn-press inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#5C5752] hover:bg-[#F7F5F2] hover:text-[#141414]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-center bg-[#F7F5F2]">
+                  <img
+                    src={lightboxImage.url}
+                    alt={lightboxImage.name}
+                    className="mx-auto block max-h-[78vh] max-w-[90vw] object-contain"
+                  />
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       {/* Desktop Left Sessions Sidebar */}
       <aside
         aria-hidden={!sidebarOpen}
@@ -588,17 +619,20 @@ export function AiChatView({
       </aside>
 
       {/* Mobile Sessions Drawer */}
-      {mobileSessionsOpen ? (
-        <div className="fixed inset-0 z-50 flex md:hidden">
-          <div
-            className="ai-backdrop-in fixed inset-0 bg-[#141414]/50"
-            onClick={() => setMobileSessionsOpen(false)}
-          />
-          <div className="ai-drawer-in relative z-10 h-full w-[264px] overflow-hidden rounded-r-[24px] border-r border-[#EAE6E0] bg-white shadow-xl">
-            {sessionSidebarContent}
-          </div>
-        </div>
-      ) : null}
+      {mobileSessionsOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div className="fixed inset-0 z-50 flex md:hidden">
+              <div
+                className="ai-backdrop-in fixed inset-0 bg-[#141414]/50"
+                onClick={() => setMobileSessionsOpen(false)}
+              />
+              <div className="ai-drawer-in relative z-10 h-full w-[264px] overflow-hidden rounded-r-[24px] border-r border-[#EAE6E0] bg-white shadow-xl">
+                {sessionSidebarContent}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {/* Main Chat Pane */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#FCFBF9]">

@@ -347,7 +347,6 @@ const ChatMessageRow = memo(function ChatMessageRow({
           <AiThinkingTrace
             nodes={m.trace && m.trace.length > 0 ? m.trace : liveNodes}
             isWorking={isStreamingThis}
-            onOpenImage={onOpenImage}
           />
         ) : null}
 

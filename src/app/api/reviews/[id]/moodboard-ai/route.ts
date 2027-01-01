@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getActiveProfile } from "@/lib/auth";
+import { assertCanMutateProject, getActiveProfile } from "@/lib/auth";
 import { isValidProjectId } from "@/lib/format";
 import { curateAndSaveMoodboardWeb } from "@/lib/moodboard-ai-service";
 import { getProjectById } from "@/lib/store";
@@ -52,6 +52,10 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Proyek tidak ditemukan." }, { status: 404 });
     }
 
+    const authCheck = assertCanMutateProject(project, activeProfile);
+    if (!authCheck.ok) {
+      return NextResponse.json({ ok: false, error: authCheck.error }, { status: authCheck.status });
+    }
     if (!checkMoodboardRateLimit(activeProfile.id)) {
       return NextResponse.json(
         { ok: false, error: "Batas kurasi moodboard sementara tercapai (maks 6/menit)." },
@@ -110,11 +114,9 @@ export async function POST(
       activeCurations.delete(activeProfile.id);
     }
   } catch (err) {
+    console.error("[moodboard-ai] error:", err);
     return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : "Gagal mengkurasi Moodboard AI.",
-      },
+      { ok: false, error: "Gagal mengkurasi Moodboard AI." },
       { status: 500 },
     );
   }

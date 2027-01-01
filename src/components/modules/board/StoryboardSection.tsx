@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDown,
   ArrowUp,
@@ -127,12 +128,12 @@ export function StoryboardSection({
     if (!visualModalScene && !reviseModal) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (visualModalScene) setVisualModalScene(null);
+      if (visualModalScene && !generatingIds[visualModalScene.id]) setVisualModalScene(null);
       else if (reviseModal && !revisingMode) setReviseModal(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [visualModalScene, reviseModal, revisingMode]);
+  }, [visualModalScene, reviseModal, revisingMode, generatingIds]);
 
   const openVisualModal = (scene: StoryboardScene) => {
     setVisualModalScene(scene);
@@ -564,7 +565,7 @@ export function StoryboardSection({
                           src={safeFrame}
                           alt={scene.title}
                           className="h-full w-full object-contain bg-white"
-                          loading="lazy"
+                          loading={idx < 6 ? "eager" : "lazy"}
                         />
                       ) : (
                         <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-[#5C5752]">
@@ -729,134 +730,145 @@ export function StoryboardSection({
         }}
       />
 
-      {visualModalScene ? (
-        <div
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sb-visual-modal-title"
-          onClick={() => {
-            if (!generatingIds[visualModalScene.id]) setVisualModalScene(null);
-          }}
-        >
-          <form
-            onSubmit={(e) => void handleGenerateSubmit(e)}
-            onClick={(e) => e.stopPropagation()}
-            className="ai-modal-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-xl"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 id="sb-visual-modal-title" className="text-sm font-bold text-[#141414]">
-                  Bikin Visual Frame — Sc {visualModalScene.sceneNumber ?? visualModalScene.order} · Sh {visualModalScene.shotNumber ?? 1}
-                </h3>
-                <p className="mt-0.5 text-[11px] text-[#5C5752]">
-                  Terhubung ke aistudio2api. Jika model limit, otomatis rotasi ke model gambar lain.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setVisualModalScene(null)}
-                aria-label="Tutup modal"
-                className="rounded-lg p-1 text-[#5C5752] hover:bg-[#F7F5F2] cursor-pointer"
+      {visualModalScene && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="sb-visual-modal-title"
+              onClick={() => {
+                if (!generatingIds[visualModalScene.id]) setVisualModalScene(null);
+              }}
+            >
+              <form
+                onSubmit={(e) => void handleGenerateSubmit(e)}
+                onClick={(e) => e.stopPropagation()}
+                className="ai-modal-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[24px] border border-[#EAE6E0] bg-white p-5 shadow-xl"
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-3">
-              <label className="block">
-                <span className="mb-1 block text-xs font-semibold text-[#141414]">Prompt Visual</span>
-                <textarea
-                  rows={4}
-                  required
-                  value={visualPrompt}
-                  onChange={(e) => setVisualPrompt(e.target.value)}
-                  placeholder="Jelaskan komposisi, objek, suasana, pencahayaan..."
-                  className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 text-xs leading-relaxed text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
-                />
-              </label>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div className="block sm:col-span-1">
-                  <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Model (Auto Rotasi)</span>
-                  <CustomDropdown
-                    ariaLabel="Model gambar AI"
-                    value={visualModel}
-                    options={IMAGE_MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))}
-                    onChange={setVisualModel}
-                    portal
-                    size="sm"
-                    minMenuWidth={180}
-                    triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
-                  />
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 id="sb-visual-modal-title" className="text-sm font-bold text-[#141414]">
+                      Bikin Visual Frame — Sc {visualModalScene.sceneNumber ?? visualModalScene.order} · Sh {visualModalScene.shotNumber ?? 1}
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-[#5C5752]">
+                      Terhubung ke aistudio2api. Jika model limit, otomatis rotasi ke model gambar lain.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={Boolean(generatingIds[visualModalScene.id])}
+                    onClick={() => setVisualModalScene(null)}
+                    aria-label="Tutup modal"
+                    className="rounded-lg p-1 text-[#5C5752] hover:bg-[#F7F5F2] disabled:opacity-50 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
 
-                <div className="block">
-                  <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Gaya</span>
-                  <CustomDropdown
-                    ariaLabel="Gaya visual frame"
-                    value={visualStyle}
-                    options={IMAGE_STYLE_OPTIONS.map((st) => ({
-                      value: st.id as "free" | "storyboard" | "editorial" | "flat",
-                      label: st.label,
-                    }))}
-                    onChange={setVisualStyle}
-                    portal
-                    size="sm"
-                    minMenuWidth={160}
-                    triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
-                  />
+                <div className="mt-4 space-y-3">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-[#141414]">Prompt Visual</span>
+                    <textarea
+                      rows={4}
+                      required
+                      value={visualPrompt}
+                      onChange={(e) => setVisualPrompt(e.target.value)}
+                      placeholder="Jelaskan komposisi, objek, suasana, pencahayaan..."
+                      className="w-full rounded-xl border border-[#EAE6E0] bg-[#F7F5F2] p-3 text-xs leading-relaxed text-[#141414] focus:border-[#BE2930] focus:bg-white focus:outline-none"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="block sm:col-span-1">
+                      <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Model (Auto Rotasi)</span>
+                      <CustomDropdown
+                        ariaLabel="Model gambar AI"
+                        value={visualModel}
+                        options={IMAGE_MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))}
+                        onChange={setVisualModel}
+                        portal
+                        size="sm"
+                        minMenuWidth={180}
+                        triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
+                      />
+                    </div>
+
+                    <div className="block">
+                      <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Gaya</span>
+                      <CustomDropdown
+                        ariaLabel="Gaya visual frame"
+                        value={visualStyle}
+                        options={IMAGE_STYLE_OPTIONS.map((st) => ({
+                          value: st.id as "free" | "storyboard" | "editorial" | "flat",
+                          label: st.label,
+                        }))}
+                        onChange={setVisualStyle}
+                        portal
+                        size="sm"
+                        minMenuWidth={160}
+                        triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
+                      />
+                    </div>
+
+                    <div className="block">
+                      <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Rasio</span>
+                      <CustomDropdown
+                        ariaLabel="Rasio aspek frame"
+                        value={visualAspect}
+                        options={[
+                          { value: "4:5", label: "4:5 (Feed)" },
+                          { value: "9:16", label: "9:16 (Reels)" },
+                          { value: "1:1", label: "1:1 (Persegi)" },
+                          { value: "16:9", label: "16:9 (Lanskap)" },
+                        ]}
+                        onChange={setVisualAspect}
+                        portal
+                        size="sm"
+                        minMenuWidth={140}
+                        triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div className="block">
-                  <span className="mb-1 block text-[11px] font-semibold text-[#141414]">Rasio</span>
-                  <CustomDropdown
-                    ariaLabel="Rasio aspek frame"
-                    value={visualAspect}
-                    options={[
-                      { value: "4:5", label: "4:5 (Feed)" },
-                      { value: "9:16", label: "9:16 (Reels)" },
-                      { value: "1:1", label: "1:1 (Persegi)" },
-                      { value: "16:9", label: "16:9 (Lanskap)" },
-                    ]}
-                    onChange={setVisualAspect}
-                    portal
-                    size="sm"
-                    minMenuWidth={140}
-                    triggerClassName="rounded-xl border-[#EAE6E0] px-2.5 py-2"
-                  />
+                <div className="mt-5 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(generatingIds[visualModalScene.id])}
+                    onClick={() => setVisualModalScene(null)}
+                    className="rounded-full border border-[#EAE6E0] px-4 py-2 text-xs font-semibold text-[#141414] disabled:opacity-50 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={Boolean(generatingIds[visualModalScene.id])}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] disabled:opacity-60 cursor-pointer"
+                  >
+                    {generatingIds[visualModalScene.id] ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>{generatingIds[visualModalScene.id] ? "Memproses..." : "Generate Frame"}</span>
+                  </button>
                 </div>
-              </div>
-            </div>
+              </form>
+            </div>,
+            document.body,
+          )
+        : null}
 
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setVisualModalScene(null)}
-                className="rounded-full border border-[#EAE6E0] px-4 py-2 text-xs font-semibold text-[#141414] cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#BE2930] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8E1E24] cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Generate Frame</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
-      {reviseModal ? (
-        <div
-          className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sb-revise-modal-title"
-          onClick={() => !revisingMode && setReviseModal(null)}
-        >
+      {reviseModal && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="ai-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/45 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="sb-revise-modal-title"
+              onClick={() => !revisingMode && setReviseModal(null)}
+            >
           <form
             onSubmit={(e) => void handleReviseSubmit(e)}
             onClick={(e) => e.stopPropagation()}
@@ -989,8 +1001,10 @@ export function StoryboardSection({
               </button>
             </div>
           </form>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

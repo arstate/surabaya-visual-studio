@@ -393,18 +393,10 @@ export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> 
         if (rendered.description && !description) description = rendered.description;
         if (rendered.imageUrl && !imageUrl) {
           try {
-            const imgU = new URL(rendered.imageUrl);
-            if (
-              (imgU.protocol === "http:" || imgU.protocol === "https:") &&
-              ALLOWED_PORTS.has(imgU.port) &&
-              !imgU.username &&
-              !imgU.password &&
-              !isBlockedHostname(imgU.hostname)
-            ) {
-              imageUrl = imgU.toString();
-            }
+            await resolveSafeTarget(rendered.imageUrl);
+            imageUrl = new URL(rendered.imageUrl).toString();
           } catch {
-            // ignore invalid rendered image url
+            // ignore invalid or private/internal rendered image url
           }
         }
         if (rendered.textExcerpt && rendered.textExcerpt.length > textExcerpt.length) {
@@ -413,9 +405,14 @@ export async function safeFetchWebPage(rawUrl: string): Promise<WebPageSummary> 
       }
     }
   }
-  // Strip query/hash before third-party Jina fallback to avoid leaking tokens/params
+  // Third-party Jina Reader fallback only when explicitly enabled via SVS_ENABLE_JINA_FALLBACK=1
   const cleanUrlForJina = `${finalParsed.origin}${finalParsed.pathname}`;
-  if (!isPinterest && textExcerpt.length < 220 && !description) {
+  if (
+    process.env.SVS_ENABLE_JINA_FALLBACK === "1" &&
+    !isPinterest &&
+    textExcerpt.length < 220 &&
+    !description
+  ) {
     const jinaUrl = `https://r.jina.ai/${cleanUrlForJina}`;
     const jinaRes = await safeFetchBytes(jinaUrl, {
       maxBytes: 256 * 1024,

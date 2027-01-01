@@ -98,6 +98,13 @@ export function ReviewDetailClient({
   const kindMeta = PROJECT_KIND_META[inferProjectKind(project)];
 
   useEffect(() => {
+    setDesignApp(project.designApp || "Figma");
+    setDesignLink(project.designLink || "");
+    setDesignNotes(project.designNotes || "");
+    setCaptionDraft(project.caption || "");
+  }, [project.id, project.designApp, project.designLink, project.designNotes, project.caption]);
+
+  useEffect(() => {
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     };
@@ -252,10 +259,10 @@ export function ReviewDetailClient({
   const isSelfProject = Boolean(project.picId && activeProfile?.id && project.picId === activeProfile.id);
   const isPrivilegedUser = isPrivilegedUserRole(activeProfile?.roles ?? activeProfile?.role);
   const hasReviewerRole = hasRole(activeProfile?.roles ?? activeProfile?.role, "Reviewer / Atasan");
-  const canEditCaption = true;
+  const canEditCaption = !isApproved && (isSelfProject || isPrivilegedUser);
   const canApprove = hasReviewerRole && !isSelfProject;
-  const canRevoke = true;
-  const canRequestRevisi = true;
+  const canRevoke = isPrivilegedUser;
+  const canRequestRevisi = !isApproved ? (hasReviewerRole || isSelfProject) : isPrivilegedUser;
   const headerPct = project.format === "9:16" ? 15.625 : 10;
   const bottomPct = project.format === "9:16" ? 27.08 : 10;
   const igStageCaption = (project.caption || "").trim();
@@ -310,6 +317,15 @@ export function ReviewDetailClient({
       setBriefDirty(false);
     }
     setDetailTab(next);
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", next);
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      } catch {
+        // ignore history error
+      }
+    }
   };
 
   const handleSaveCaption = async () => {
